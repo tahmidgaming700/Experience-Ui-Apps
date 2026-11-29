@@ -121,95 +121,29 @@ def gradient_text(size, text, font, shift=0.0):
 
 
 def frame(ti, fonts):
-    """Landscape mirror of the boot animation: starfield -> the mark orbits ->
-    spiral vortex -> lens-flare reveal -> EXPERIENCE UI with a particle wave,
-    fading to black at the end for a seamless loop."""
-    big, small = fonts
-    cx, cy = 0.5, 0.46
-    cell, r0 = 0.11, 0.085
-    ar = H / W                                            # keep the cluster circular in landscape
-    INTRO_END, ORB_END, VORTEX_END, REVEAL_AT = 1.0, 2.9, 3.8, 3.7
-    fade_out = ease((ti - (SECONDS - 0.5)) / 0.5)         # fade to black for a seamless loop
-
-    base = Image.new("RGBA", (W, H), (0, 0, 0, 255))
-    G._draw_starfield(base, G.STARS, ti, dim=1.0 if ti < REVEAL_AT else 0.7)
-    out = base.convert("RGB")
-
-    # the mark springs in, orbits upright, then dissolves into the vortex
-    shapes, blob_alpha, word_alpha = [], 1.0, 0.0
-    if ti < ORB_END + 0.2:
-        if ti < INTRO_END:
-            for kind, dx, dy, colour, phase in G.MARK:
-                s = G.spring(ti - phase)
-                if s <= 0.001:
-                    continue
-                shapes.append((kind, cx + dx * cell * ar, cy + dy * cell,
-                               r0 * min(1.0, s), colour, (1 - min(1.0, s)) * 1.2))
-            word_alpha = G.ease((ti - 0.6) / 0.5)
-        else:
-            sp = min(1.0, (ti - INTRO_END) / (ORB_END - INTRO_END))
-            blob_alpha = 1.0 if ti < ORB_END else max(0.0, 1.0 - (ti - ORB_END) / 0.15)
-            if blob_alpha > 0.003:
-                for kind, dx, dy, colour, phase in G.MARK:
-                    ang = math.atan2(dy, dx) + 2 * math.pi * 2.0 * sp
-                    rad = math.hypot(dx, dy)
-                    shapes.append((kind, cx + cell * rad * math.cos(ang) * ar,
-                                   cy + cell * rad * math.sin(ang), r0, colour, 0.0))
-    if shapes:
-        blobs = G.render((W, H), "#000000", shapes)
-        if blob_alpha < 1.0:
-            blobs = Image.eval(blobs, lambda v: int(v * blob_alpha))
-        out = ImageChops.screen(out, blobs)
-
-    if ORB_END - 0.1 <= ti < VORTEX_END + 0.35:
-        vp = (ti - ORB_END) / (VORTEX_END - ORB_END)
-        out = ImageChops.screen(out, G._draw_vortex((W, H), G.VORTEX, max(0.0, min(1.0, vp)), cx, cy))
-
-    img = out.convert("RGBA")
-
-    if word_alpha > 0.001:
-        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        d = ImageDraw.Draw(layer)
-        bb = d.textbbox((0, 0), "Experience", font=small)
-        d.text(((W - (bb[2] - bb[0])) / 2 - bb[0], H * 0.72), "Experience", font=small,
-               fill=G.rgb(G.INDIGO[90]) + (int(255 * min(1.0, word_alpha)),))
-        img = Image.alpha_composite(img, layer)
-
-    rt = ti - REVEAL_AT
-    if rt > -0.2:
-        fl = (math.sin(math.pi * min(1.0, rt / 0.6)) if rt < 0.6 else max(0.0, 1 - (rt - 0.6) / 0.5))
-        fl *= (1 - fade_out)
-        if fl > 0.001:
-            img = G._screen_over(img.convert("RGB"), G._draw_lensflare((W, H), 0.5, 0.5, fl)).convert("RGBA")
-        logo_in = ease(rt / 0.45)
-        logo_alpha = logo_in * (1 - fade_out)
-        if logo_alpha > 0.001:
-            s = spring(rt, damping=0.6, freq=2.2)
-            scale = 0.6 + 0.4 * min(1.25, s)
-            ui = G.gradient_text((W, H), "UI", big, UI_GRADIENT, max(0.0, rt) * 0.12)
-            if scale != 1.0:
-                ui = ui.resize((int(W * scale), max(1, int(H * scale))), Image.LANCZOS)
-            a = ui.split()[3].point(lambda v: int(v * logo_alpha))
-            ui.putalpha(a)
-            img.alpha_composite(ui, ((W - ui.width) // 2, (H - ui.height) // 2 + int(H * 0.04)))
-            label_alpha = ease((rt - 0.35) / 0.5) * (1 - fade_out)
-            if label_alpha > 0.001:
-                layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-                d = ImageDraw.Draw(layer)
-                t = "E X P E R I E N C E"
-                bb = d.textbbox((0, 0), t, font=small)
-                d.text(((W - (bb[2] - bb[0])) / 2 - bb[0], H * 0.24), t, font=small,
-                       fill=LABEL + (int(255 * min(1.0, label_alpha)),))
-                img = Image.alpha_composite(img, layer)
-        wstr = ease((rt - 0.3) / 0.6) * 0.8 * (1 - fade_out)
-        if wstr > 0.001:
-            img = G._screen_over(img.convert("RGB"),
-                                 G._draw_wave((W, H), G.WAVE, max(0.0, rt), 0.62, wstr)).convert("RGBA")
-
-    res = img.convert("RGB")
-    if fade_out > 0.001:
-        res = Image.eval(res, lambda v: int(v * (1 - fade_out)))
-    return res
+    """Landscape mirror of the Android-TV boot animation, flattened for a looping
+    clip: 'powered by Experience UI' -> blobs fly out -> float across a horizontal
+    band -> pairs merge into the pink gradient -> 'Experience UI' logo, then fades
+    to black for a seamless loop."""
+    size = (W, H)
+    T0f, T0h, T1, T2, T3 = 0.5, 1.6, 1.0, 2.0, 2.1    # fade-in, hold, break, loop, reveal
+    e0, e1, e2, e3 = T0f + T0h, T0f + T0h + T1, T0f + T0h + T1 + T2, T0f + T0h + T1 + T2 + T3
+    if ti < T0f:
+        img = G._bt_part0(size, fonts, ti / T0f)
+    elif ti < e0:
+        img = G._bt_part0(size, fonts, 1.0)
+    elif ti < e1:
+        img = G._bt_part1(size, fonts, (ti - e0) / T1)
+    elif ti < e2:
+        img = G._bt_part2(size, fonts, (ti - e1) / T2)
+    elif ti < e3:
+        img = G._bt_part3(size, fonts, (ti - e2) / T3)
+    else:
+        img = G._bt_part4(size, fonts)
+    fade = ease((ti - (SECONDS - 0.4)) / 0.4)           # fade to black for a seamless loop
+    if fade > 0.001:
+        img = Image.eval(img, lambda v: int(v * (1 - fade)))
+    return img
 
 
 def main():
@@ -220,17 +154,23 @@ def main():
     a = ap.parse_args()
     if not os.path.exists(a.font):
         sys.exit(f"font not found: {a.font}")
-    big_path = os.path.join(os.path.dirname(a.font), "Inter-ExtraBold.otf")
-    big = ImageFont.truetype(big_path if os.path.exists(big_path) else a.font, 300)
-    small = ImageFont.truetype(a.font, 36)
+    # Poppins (Product-Sans-like, OFL) — the same faces the boot animation uses.
+    fdir = os.path.join(os.path.dirname(_GEN), "fonts")
+
+    def _pop(name, px, fallback):
+        p = os.path.join(fdir, name)
+        return ImageFont.truetype(p if os.path.exists(p) else fallback, px)
+    fonts = (_pop("Poppins-Regular.ttf", int(0.030 * H), a.font),
+             _pop("Poppins-Medium.ttf", int(0.065 * H), a.font),
+             _pop("Poppins-SemiBold.ttf", int(0.11 * H), a.font))
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     n = FPS * SECONDS
     with tempfile.TemporaryDirectory() as tmp:
         for i in range(n):
-            frame(i / FPS, (big, small)).save(os.path.join(tmp, f"f{i:04d}.png"))
+            frame(i / FPS, fonts).save(os.path.join(tmp, f"f{i:04d}.png"))
             if a.preview_dir and i in (FPS // 2, int(1.6 * FPS), int(2.5 * FPS), n - 8):
                 os.makedirs(a.preview_dir, exist_ok=True)
-                frame(i / FPS, (big, small)).save(os.path.join(a.preview_dir, f"welcome_{i}.jpg"), quality=88)
+                frame(i / FPS, fonts).save(os.path.join(a.preview_dir, f"welcome_{i}.jpg"), quality=88)
         cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-framerate", str(FPS),
                "-i", os.path.join(tmp, "f%04d.png"),
                "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.1",
