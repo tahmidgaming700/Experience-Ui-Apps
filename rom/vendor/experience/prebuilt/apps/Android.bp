@@ -117,8 +117,8 @@ android_app_import {
     name: "ExperienceDesktop",
     apk: "ExperienceDesktop/ExperienceDesktop.apk",
     certificate: "platform",
-    privileged: true,
     // Desktop Mode: a DeX/macOS-style desktop shown on an external display (HDMI /
-    // wireless display / cast), with the phone as a trackpad. Privileged so it can
-    // place activities on a secondary display. Also published as a standalone APK.
+    // wireless display / cast), with the phone as a trackpad. A plain system app:
+    // platform-signed already grants the signature permissions it needs, and it
+    // requests no privileged permissions. Also published as a standalone APK.
 }
