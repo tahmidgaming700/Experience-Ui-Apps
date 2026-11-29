@@ -45,7 +45,8 @@ FIXED_TIME = "@1230768000"  # 2009-01-01, the timestamp AOSP uses for reproducib
 
 PRIV_APPS = ["ExperienceLauncher", "ExperienceSettings", "ExperienceSetupWizard", "ExperienceDialer"]
 APPS = ["ExperienceMessages", "ExperienceFiles", "ExperienceContacts", "ExperienceNotes", "ExperienceClock",
-        "ExperienceCalendar", "ExperienceCalculator", "ExperienceGallery", "ExperienceCamera", "ExperienceConverter"]
+        "ExperienceCalendar", "ExperienceCalculator", "ExperienceGallery", "ExperienceCamera", "ExperienceConverter",
+        "ExperienceDesktop"]
 
 # Apps replaced by Experience apps. Paths that do not exist in a given base are skipped.
 REPLACED = [

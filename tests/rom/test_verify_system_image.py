@@ -34,7 +34,7 @@ ro.config.alarm_alert=Experience_Daybreak.ogg
 """
 PRIV = ["ExperienceLauncher", "ExperienceSettings", "ExperienceSetupWizard", "ExperienceDialer"]
 APPS = ["ExperienceMessages", "ExperienceFiles", "ExperienceContacts", "ExperienceNotes", "ExperienceClock", "ExperienceCalendar",
-        "ExperienceCalculator", "ExperienceGallery", "ExperienceCamera", "ExperienceConverter"]
+        "ExperienceCalculator", "ExperienceGallery", "ExperienceCamera", "ExperienceConverter", "ExperienceDesktop"]
 ACCENTS = ["Indigo", "Azure", "Teal", "Verdant", "Amber", "Coral", "Rose", "Violet", "Graphite"]
 
 
@@ -132,7 +132,7 @@ class VerifySystemImageTest(unittest.TestCase):
         r = run(self.image(broken=True))
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("[FAIL] SDK 30", r.stdout)
-        self.assertIn("[FAIL] app ExperienceConverter", r.stdout)
+        self.assertIn("[FAIL] app ExperienceDesktop", r.stdout)
         self.assertIn("[FAIL] replaced app LineageSetupWizard not installed", r.stdout)
 
 

@@ -39,7 +39,8 @@ _spec.loader.exec_module(rg)
 
 PRIV_APPS = ["ExperienceLauncher", "ExperienceSettings", "ExperienceSetupWizard", "ExperienceDialer"]
 APPS = ["ExperienceMessages", "ExperienceFiles", "ExperienceContacts", "ExperienceNotes", "ExperienceClock",
-        "ExperienceCalendar", "ExperienceCalculator", "ExperienceGallery", "ExperienceCamera", "ExperienceConverter"]
+        "ExperienceCalendar", "ExperienceCalculator", "ExperienceGallery", "ExperienceCamera", "ExperienceConverter",
+        "ExperienceDesktop"]
 
 # Apps replaced by Experience on a LineageOS 18.1 device build (vanilla). Missing paths skip.
 REPLACED = [
