@@ -45,7 +45,8 @@ PRODUCT_PACKAGES += \
     ExperienceFiles \
     ExperienceGallery \
     ExperienceCamera \
-    ExperienceConverter
+    ExperienceConverter \
+    ExperienceDesktop
 
 PRODUCT_COPY_FILES += \
     vendor/experience/permissions/privapp-permissions-experience.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/privapp-permissions-experience.xml \

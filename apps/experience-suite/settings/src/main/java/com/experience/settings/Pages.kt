@@ -4,6 +4,7 @@ package com.experience.settings
 enum class Page(val title: String, val summary: String) {
     NETWORK("Network & internet", "Wi-Fi, mobile data, airplane mode"),
     CONNECTED("Connected devices", "Bluetooth, pairing"),
+    DESKTOP("Desktop Mode", "Cast to a TV or PC, use your phone as a trackpad"),
     DISPLAY("Display", "Brightness, dark theme, timeout, font size"),
     STYLE("Style & wallpaper", "Colours, icon shape, font, wallpaper"),
     SOUND("Sound & vibration", "Volume, ringer mode, ringtones"),
@@ -33,6 +34,9 @@ object SettingsSearch {
         e("VPN", Page.NETWORK)
         e("Bluetooth", Page.CONNECTED, "pair", "headphones", "bt")
         e("Paired devices", Page.CONNECTED, "bonded")
+        e("Desktop Mode", Page.DESKTOP, "dex", "desktop", "monitor", "external display", "second screen")
+        e("Cast screen", Page.DESKTOP, "cast", "mirror", "wireless display", "miracast", "chromecast", "tv")
+        e("Use phone as trackpad", Page.DESKTOP, "trackpad", "touchpad", "mouse")
         e("Brightness", Page.DISPLAY, "screen", "dim", "adaptive")
         e("Dark theme", Page.DISPLAY, "night", "dark mode")
         e("Screen timeout", Page.DISPLAY, "sleep", "screen off")

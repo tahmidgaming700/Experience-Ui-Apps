@@ -19,7 +19,7 @@ declare -A MODULES=(
     [dialer]=ExperienceDialer [messages]=ExperienceMessages [contacts]=ExperienceContacts
     [notes]=ExperienceNotes [clock]=ExperienceClock [calendar]=ExperienceCalendar
     [calculator]=ExperienceCalculator [files]=ExperienceFiles [gallery]=ExperienceGallery
-    [camera]=ExperienceCamera [converter]=ExperienceConverter
+    [camera]=ExperienceCamera [converter]=ExperienceConverter [desktop]=ExperienceDesktop
 )
 
 if [[ "${EXPERIENCE_SKIP_GRADLE:-0}" != 1 ]]; then

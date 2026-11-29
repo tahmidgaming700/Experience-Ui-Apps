@@ -69,7 +69,7 @@ mkdir -p "$OUT/apks"
 declare -A MODS=( [ExperienceLauncher]=launcher [ExperienceSettings]=settings [ExperienceSetupWizard]=setupwizard
   [ExperienceDialer]=dialer [ExperienceMessages]=messages [ExperienceContacts]=contacts [ExperienceNotes]=notes
   [ExperienceClock]=clock [ExperienceCalendar]=calendar [ExperienceCalculator]=calculator [ExperienceFiles]=files
-  [ExperienceGallery]=gallery [ExperienceCamera]=camera [ExperienceConverter]=converter )
+  [ExperienceGallery]=gallery [ExperienceCamera]=camera [ExperienceConverter]=converter [ExperienceDesktop]=desktop )
 for M in "${!MODS[@]}"; do
   "$BT/zipalign" -p -f 4 "$OUT/unsigned/$M/$M.apk" "$OUT/apks/$M.a" >/dev/null 2>&1 || "$BT/zipalign" -p -f 4 "$OUT/unsigned/$M/$M.apk" "$OUT/apks/$M.a"
   "$BT/apksigner" sign --v4-signing-enabled false --key "$keys/platform.pk8" --cert "$keys/platform.x509.pem" --out "$OUT/apks/$M.apk" "$OUT/apks/$M.a"

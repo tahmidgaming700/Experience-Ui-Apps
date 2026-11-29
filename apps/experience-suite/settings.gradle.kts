@@ -23,5 +23,6 @@ include(":core-design")
 val experienceApps = listOf(
     "launcher", "settings", "setupwizard", "dialer", "messages", "contacts",
     "notes", "clock", "calendar", "calculator", "files", "gallery", "camera", "converter",
+    "desktop",
 )
 experienceApps.filter { file(it).isDirectory }.forEach { include(":$it") }

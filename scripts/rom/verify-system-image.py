@@ -30,7 +30,7 @@ import tempfile
 SPARSE_MAGIC = 0xED26FF3A
 EXT4_MAGIC = 0xEF53
 
-PRIV_APPS = ["ExperienceLauncher", "ExperienceSettings", "ExperienceSetupWizard", "ExperienceDialer"]
+PRIV_APPS = ["ExperienceLauncher", "ExperienceSettings", "ExperienceSetupWizard", "ExperienceDialer", "ExperienceDesktop"]
 APPS = ["ExperienceMessages", "ExperienceFiles", "ExperienceContacts", "ExperienceNotes", "ExperienceClock", "ExperienceCalendar",
         "ExperienceCalculator", "ExperienceGallery", "ExperienceCamera", "ExperienceConverter"]
 REPLACED = ["LineageSetupWizard", "Provision", "Updater", "Contacts", "DeskClock", "Etar", "ExactCalculator"]

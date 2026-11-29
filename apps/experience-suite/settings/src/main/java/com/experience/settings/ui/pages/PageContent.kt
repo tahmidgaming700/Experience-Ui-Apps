@@ -9,6 +9,7 @@ fun PageContent(page: Page, onBack: (() -> Unit)?, onOpen: (Page) -> Unit) {
     when (page) {
         Page.NETWORK -> NetworkPage(onBack)
         Page.CONNECTED -> ConnectedPage(onBack)
+        Page.DESKTOP -> DesktopModePage(onBack)
         Page.DISPLAY -> DisplayPage(onBack)
         Page.STYLE -> StylePage(onBack)
         Page.SOUND -> SoundPage(onBack)

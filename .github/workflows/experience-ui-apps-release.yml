@@ -64,7 +64,8 @@ jobs:
           mkdir -p out
           declare -A N=( [launcher]=Launcher [settings]=Settings [setupwizard]=SetupWizard [dialer]=Dialer
             [messages]=Messages [contacts]=Contacts [notes]=Notes [clock]=Clock [calendar]=Calendar
-            [calculator]=Calculator [files]=Files [gallery]=Gallery [camera]=Camera [converter]=Converter )
+            [calculator]=Calculator [files]=Files [gallery]=Gallery [camera]=Camera [converter]=Converter
+            [desktop]=Desktop )
           for m in "${!N[@]}"; do
             in="apps/experience-suite/$m/build/outputs/apk/release/$m-release-unsigned.apk"
             out="out/Experience${N[$m]}.apk"

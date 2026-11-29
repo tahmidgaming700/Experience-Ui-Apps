@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.BatteryFull
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.BrightnessMedium
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Notifications
@@ -53,6 +54,7 @@ val Page.icon: ImageVector
     get() = when (this) {
         Page.NETWORK -> Icons.Outlined.Wifi
         Page.CONNECTED -> Icons.Outlined.Bluetooth
+        Page.DESKTOP -> Icons.Outlined.DesktopWindows
         Page.DISPLAY -> Icons.Outlined.BrightnessMedium
         Page.STYLE -> Icons.Outlined.Palette
         Page.SOUND -> Icons.AutoMirrored.Outlined.VolumeUp
@@ -69,7 +71,7 @@ val Page.icon: ImageVector
     }
 
 private val sections = listOf(
-    "Connectivity" to listOf(Page.NETWORK, Page.CONNECTED),
+    "Connectivity" to listOf(Page.NETWORK, Page.CONNECTED, Page.DESKTOP),
     "Personalise" to listOf(Page.STYLE, Page.DISPLAY, Page.SOUND, Page.NOTIFICATIONS),
     "Device" to listOf(Page.APPS, Page.BATTERY, Page.STORAGE),
     "Privacy & safety" to listOf(Page.SECURITY, Page.LOCATION, Page.ACCESSIBILITY),
