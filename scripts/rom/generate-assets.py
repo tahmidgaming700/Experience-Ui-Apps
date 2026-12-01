@@ -143,21 +143,55 @@ WALLPAPERS = {
 }
 
 
+def glass_wallpaper(size):
+    """experience_glass: the Liquid Glass default. A deep indigo->violet->pink field
+    with large blurred colour blooms, and a few translucent glass discs with a specular
+    rim, so the launcher's glass dock and drawer have depth to refract."""
+    w, h = size
+    base = Image.new("RGB", (1, h))
+    stops = [rgb("#0E0F1F"), rgb("#1E1A4A"), rgb("#4A2A7A"), rgb("#7A3FF2"), rgb("#F56ED6")]
+    n = len(stops) - 1
+    for y in range(h):
+        f = (y / (h - 1)) * n
+        i = min(int(f), n - 1)
+        base.putpixel((0, y), _lerp(stops[i], stops[i + 1], f - i))
+    img = base.resize((w, h))
+    blooms = Image.new("RGB", (w, h), (0, 0, 0))
+    bd = ImageDraw.Draw(blooms)
+    for cx, cy, r, col in [(0.78, 0.18, 0.55, "#53DBC9"), (0.15, 0.50, 0.45, "#4355B9"),
+                           (0.70, 0.80, 0.50, "#FFB4A5"), (0.30, 0.90, 0.40, "#DDB8FF")]:
+        rr = r * w
+        bd.ellipse([cx * w - rr, cy * h - rr, cx * w + rr, cy * h + rr], fill=rgb(col))
+    blooms = blooms.filter(ImageFilter.GaussianBlur(w * 0.22))
+    img = Image.blend(img, ImageChops.screen(img, blooms), 0.55)
+    glass = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glass)
+    for cx, cy, r in [(0.72, 0.30, 0.26), (0.26, 0.62, 0.20), (0.62, 0.74, 0.14)]:
+        rr = r * w
+        box = [cx * w - rr, cy * h - rr, cx * w + rr, cy * h + rr]
+        gd.ellipse(box, fill=(255, 255, 255, 34), outline=(255, 255, 255, 110), width=max(2, int(w * 0.004)))
+        # specular rim: brighter arc on the upper-left
+        gd.arc(box, 200, 300, fill=(255, 255, 255, 200), width=max(3, int(w * 0.006)))
+    img = Image.alpha_composite(img.convert("RGBA"), glass).convert("RGB")
+    return img
+
+
 def make_wallpapers(vendor, preview_dir):
     out = os.path.join(vendor, "wallpapers")
     os.makedirs(out, exist_ok=True)
     size = (1440, 2560)
-    for name, (bg, shapes) in WALLPAPERS.items():
-        img = render(size, bg, shapes)
+    items = list(WALLPAPERS.items()) + [("experience_glass", None)]
+    for name, spec in items:
+        img = glass_wallpaper(size) if spec is None else render(size, spec[0], spec[1])
         path = os.path.join(out, f"{name}.png")
         img.save(path, optimize=True)
         if preview_dir:
             img.resize((360, 640), Image.LANCZOS).save(os.path.join(preview_dir, f"{name}.jpg"), quality=88)
-        if name == "experience_bloom":
+        if name == "experience_glass":
             dw = os.path.join(vendor, "overlay/static/frameworks/base/core/res/res/drawable-nodpi")
             os.makedirs(dw, exist_ok=True)
             shutil.copyfile(path, os.path.join(dw, "default_wallpaper.png"))
-    print(f"wallpapers: {len(WALLPAPERS)} written to {out} (default: experience_bloom)")
+    print(f"wallpapers: {len(items)} written to {out} (default: experience_glass)")
 
 
 # ---------------------------------------------------------------------------

@@ -115,8 +115,8 @@ fun ClockHeader(modifier: Modifier = Modifier) {
         Text(
             time,
             style = wallpaperTextStyle(MaterialTheme.typography.displayLarge).copy(
-                fontSize = if (compactHeight) 56.sp else 88.sp,
-                lineHeight = if (compactHeight) 60.sp else 92.sp,
+                fontSize = if (compactHeight) 52.sp else 76.sp,
+                lineHeight = if (compactHeight) 56.sp else 80.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = (-2).sp,
             ),

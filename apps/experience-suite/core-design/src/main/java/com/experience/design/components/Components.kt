@@ -1,6 +1,7 @@
 package com.experience.design.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -21,35 +23,40 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.experience.design.theme.ExperienceShape
+import com.experience.design.theme.Glass
+import com.experience.design.theme.glass
 
-/** Section heading above a grouped list. */
+/** Section heading above a grouped list (One UI: small, coloured, left-aligned). */
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp),
+        modifier = modifier.padding(start = 20.dp, top = 26.dp, bottom = 8.dp),
     )
 }
 
-/** Tonal round icon badge used at the start of list rows. */
+/** Tonal squircle icon badge used at the start of list rows. */
 @Composable
 fun IconBadge(icon: ImageVector, container: Color = MaterialTheme.colorScheme.primaryContainer, content: Color = MaterialTheme.colorScheme.onPrimaryContainer) {
-    Surface(shape = CircleShape, color = container, modifier = Modifier.size(40.dp)) {
+    Surface(shape = RoundedCornerShape(14.dp), color = container, modifier = Modifier.size(42.dp)) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(22.dp)) }
     }
 }
 
 /**
- * One row in a grouped (segmented) Expressive list. [index]/[count] choose the
- * corner treatment so a group reads as one rounded card with fine separators.
+ * One row in a grouped list. [index]/[count] choose the corner treatment so a group
+ * reads as one rounded glass card with fine separators.
  */
 @Composable
 fun GroupedRow(
@@ -62,18 +69,18 @@ fun GroupedRow(
     onClick: (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
 ) {
-    Surface(
-        shape = ExperienceShape.grouped(index, count),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier
+    val shape = ExperienceShape.grouped(index, count)
+    Box(
+        modifier
             .fillMaxWidth()
             .padding(vertical = 1.dp)
-            .heightIn(min = 64.dp),
+            .glass(shape, MaterialTheme.colorScheme.surfaceContainerLowest, alpha = Glass.FILL_ALPHA, elevation = 2.dp, sheen = 0.14f)
+            .heightIn(min = 68.dp),
     ) {
         Row(
             Modifier
                 .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 18.dp, vertical = 13.dp)
                 .animateContentSize(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -105,22 +112,41 @@ fun SwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Uni
     )
 }
 
-/** Large tonal hero card with headline, used at the top of hub screens. */
+/** A free-form glass card. */
+@Composable
+fun GlassCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .glass(ExperienceShape.card, MaterialTheme.colorScheme.surfaceContainerLowest, elevation = 4.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(20.dp),
+    ) { content() }
+}
+
+/**
+ * Large hero card at the top of hub screens: glass over the brand gradient (the
+ * Experience pink -> violet), so it stays recognisably "ours" in any accent colour.
+ */
 @Composable
 fun HeroCard(title: String, body: String, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: (() -> Unit)? = null) {
-    Surface(
-        shape = ExperienceShape.hero,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+    val cs = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .fillMaxWidth()
+            .shadow(10.dp, ExperienceShape.hero, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.22f))
+            .clip(ExperienceShape.hero)
+            .background(Brush.linearGradient(listOf(cs.primary, cs.tertiary)))
+            .glass(ExperienceShape.hero, cs.primaryContainer, alpha = 0.55f, elevation = 0.dp, sheen = 0.34f)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
         Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.headlineSmall)
+                Text(title, style = MaterialTheme.typography.headlineSmall, color = cs.onPrimaryContainer)
                 Spacer(Modifier.size(4.dp))
-                Text(body, style = MaterialTheme.typography.bodyMedium)
+                Text(body, style = MaterialTheme.typography.bodyMedium, color = cs.onPrimaryContainer.copy(alpha = 0.85f))
             }
-            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(48.dp))
+            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(48.dp), tint = cs.onPrimaryContainer)
         }
     }
 }
@@ -129,8 +155,8 @@ fun HeroCard(title: String, body: String, modifier: Modifier = Modifier, icon: I
 @Composable
 fun EmptyState(icon: ImageVector, title: String, body: String? = null, modifier: Modifier = Modifier, action: @Composable (() -> Unit)? = null) {
     Column(modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(shape = ExperienceShape.hero, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(96.dp)) {
-            Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer) }
+        Box(Modifier.size(96.dp).glass(ExperienceShape.hero, MaterialTheme.colorScheme.secondaryContainer, alpha = 0.7f), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
         }
         Spacer(Modifier.size(16.dp))
         Text(title, style = MaterialTheme.typography.titleLarge)

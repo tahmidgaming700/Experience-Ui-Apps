@@ -9,6 +9,8 @@ data class LauncherPrefs(
     val showLabels: Boolean = true,
     val dockEnabled: Boolean = true,
     val showClock: Boolean = true,
+    /** One UI Home hides the all-apps button by default (swipe up opens the drawer). */
+    val appsButton: Boolean = false,
 )
 
 /** Persists the home layout and preferences in SharedPreferences. */
@@ -35,6 +37,7 @@ class LauncherStore(context: Context) {
         showLabels = sp.getBoolean(KEY_LABELS, true),
         dockEnabled = sp.getBoolean(KEY_DOCK_ENABLED, true),
         showClock = sp.getBoolean(KEY_CLOCK, true),
+        appsButton = sp.getBoolean(KEY_APPS_BUTTON, false),
     )
 
     fun writePrefs(prefs: LauncherPrefs) {
@@ -43,6 +46,7 @@ class LauncherStore(context: Context) {
             .putBoolean(KEY_LABELS, prefs.showLabels)
             .putBoolean(KEY_DOCK_ENABLED, prefs.dockEnabled)
             .putBoolean(KEY_CLOCK, prefs.showClock)
+            .putBoolean(KEY_APPS_BUTTON, prefs.appsButton)
             .apply()
     }
 
@@ -54,5 +58,6 @@ class LauncherStore(context: Context) {
         const val KEY_LABELS = "labels"
         const val KEY_DOCK_ENABLED = "dock_enabled"
         const val KEY_CLOCK = "clock"
+        const val KEY_APPS_BUTTON = "apps_button"
     }
 }

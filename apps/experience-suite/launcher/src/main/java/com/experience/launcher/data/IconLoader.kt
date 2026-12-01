@@ -85,7 +85,7 @@ class IconLoader(private val context: Context, private val repository: AppReposi
         const val ICON_DP = 60
         const val SHORTCUT_DP = 40
         /** Corner radius as a fraction of the icon size: a soft "squircle-like" square. */
-        const val CORNER_FRACTION = 0.32f
+        const val CORNER_FRACTION = 0.38f
 
         private fun cacheBytes(): Int = (Runtime.getRuntime().maxMemory() / 16).toInt().coerceAtMost(48 * 1024 * 1024)
 

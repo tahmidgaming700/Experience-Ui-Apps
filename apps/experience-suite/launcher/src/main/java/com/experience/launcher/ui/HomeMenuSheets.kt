@@ -58,7 +58,11 @@ fun HomeMenuSheet(onDismiss: () -> Unit, onLauncherSettings: () -> Unit) {
         if (settingsIntent != null) add(Triple("Experience Settings", Icons.Outlined.Settings) { start(Intent(settingsIntent)) })
         add(Triple("Home screen settings", Icons.Outlined.Tune) { onDismiss(); onLauncherSettings() })
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+    ) {
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp)) {
             Text("Home screen", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp))
             rows.forEachIndexed { i, (title, icon, run) -> GroupedRow(title = title, icon = icon, index = i, count = rows.size, onClick = run) }
@@ -74,7 +78,11 @@ fun LauncherSettingsSheet(prefs: LauncherPrefs, onChange: ((LauncherPrefs) -> La
     val width = LocalConfiguration.current.screenWidthDp
     val choices = GridSpec.homeColumnChoices(width)
     val current = GridSpec.effectiveHomeColumns(prefs.homeColumns, width)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+    ) {
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())
@@ -95,9 +103,10 @@ fun LauncherSettingsSheet(prefs: LauncherPrefs, onChange: ((LauncherPrefs) -> La
                 }
             }
             SectionHeader("Appearance")
-            SwitchRow("Show app labels", prefs.showLabels, { v -> onChange { it.copy(showLabels = v) } }, 0, 3)
-            SwitchRow("Show clock and date", prefs.showClock, { v -> onChange { it.copy(showClock = v) } }, 1, 3)
-            SwitchRow("Show dock", prefs.dockEnabled, { v -> onChange { it.copy(dockEnabled = v) } }, 2, 3, summary = "Favourite apps at the bottom of the home screen")
+            SwitchRow("Show app labels", prefs.showLabels, { v -> onChange { it.copy(showLabels = v) } }, 0, 4)
+            SwitchRow("Show clock and date", prefs.showClock, { v -> onChange { it.copy(showClock = v) } }, 1, 4)
+            SwitchRow("Show dock", prefs.dockEnabled, { v -> onChange { it.copy(dockEnabled = v) } }, 2, 4, summary = "Favourite apps at the bottom of the home screen")
+            SwitchRow("Apps button", prefs.appsButton, { v -> onChange { it.copy(appsButton = v) } }, 3, 4, summary = "Show an all-apps button on the dock (swipe up always works)")
             SectionHeader("Layout")
             GroupedRow("Reset home screen", 0, 1, summary = "Restore the default apps on home and dock", icon = Icons.Outlined.RestartAlt, onClick = { confirmReset = true })
         }

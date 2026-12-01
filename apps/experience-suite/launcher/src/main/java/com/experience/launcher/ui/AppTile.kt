@@ -99,7 +99,7 @@ fun AppTile(
     onLaunch: (android.graphics.Rect?, Bundle?) -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
-    iconSize: Dp = 56.dp,
+    iconSize: Dp = 60.dp,
 ) {
     val view = LocalView.current
     val haptics = LocalHapticFeedback.current
