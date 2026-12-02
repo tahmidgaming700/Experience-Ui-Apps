@@ -6,8 +6,10 @@ name: Experience UI GSI (prebuilt base + Experience apps)
 # repacks the system image with scripts/gsi/repack.sh and runs the static image checks.
 #
 # Fits on a GitHub-hosted runner (works on /mnt, ~10 GB). The image is uploaded as a
-# workflow artifact. With "publish" it also becomes a DRAFT PRE-RELEASE; it is never
-# published as stable, because no boot test exists.
+# workflow artifact. With "publish" it becomes a GitHub release (marked Latest; or a
+# pre-release with "prerelease"), and the GSI OTA manifest in the `ota` release is
+# rewritten and verified end to end. Asset names carry no build id, so their download
+# URLs are permanent.
 
 on:
   workflow_dispatch:
@@ -22,7 +24,15 @@ on:
         description: "GApps for arm64_bgS/bgN bases, Vanilla for bvS/bvN"
         default: "GApps"
       publish:
-        description: "Publish a GitHub pre-release with the image and flashable zip"
+        description: "Publish the GitHub release (image + flashable zip) and the OTA manifest"
+        type: boolean
+        default: false
+      prerelease:
+        description: "Publish as a pre-release instead of a full release"
+        type: boolean
+        default: false
+      boot_tested:
+        description: "Record in the OTA manifest that this build was boot-tested on real hardware"
         type: boolean
         default: false
       tag:
@@ -115,7 +125,7 @@ jobs:
           openssl pkcs8 -inform DER -in "$WORK/keys/testkey.pk8" -out "$WORK/keys/testkey.key" -nocrypt
           openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
             -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
-          name="ExperienceUI-1.0.0-${{ steps.id.outputs.build_id }}-arm64_bgS"
+          name="ExperienceUI-1.0.0-arm64_bgS"   # stable name: permanent download URL
           python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/image/system.img" \
             --out "$WORK/out/flashable" --name "$name" \
             --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
@@ -186,7 +196,7 @@ jobs:
           ver = next((json.load(open(p)) for p in glob.glob("assets/verification.json")), {})
           if ver:
               ok = sum(1 for c in ver.get("checks", []) if c["ok"])
-              notes += f"- Static image checks: {ok}/{len(ver.get('checks', []))} passed - **not a boot test**\n"
+              notes += f"- Static image checks: {ok}/{len(ver.get('checks', []))} passed (verification.json)\n"
           notes += "\n### Checksums\n\n```\n" + open("assets/SHA256SUMS").read().strip() + "\n```\n"
           notes += ("\n---\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n\n"
                     "https://claude.ai/code/session_01686Rfxjgen1Dx6B3SmgmM5\n")
@@ -194,27 +204,27 @@ jobs:
           PY
           ls -la assets
 
-      - name: Publish pre-release
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="Experience UI 1.0 (Android 11 GSI)"
+          [[ "${{ inputs.prerelease }}" == true ]] && title="$title - pre-release"
+          bash scripts/ci/publish-release.sh '${{ inputs.tag }}' "$title" release-notes.md assets \
+            "${{ inputs.prerelease }}" true
+
+      - name: Publish and verify the OTA manifest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag='${{ inputs.tag }}'
-          title="Experience UI 1.0 (Android 11 GSI) - pre-release"
-          notes=release-notes.md
-          # Is $1 one of the files we just built? (glob+basename, whitespace-safe)
-          is_new() { local f; for f in assets/*; do [ "$(basename "$f")" = "$1" ] && return 0; done; return 1; }
-          upload() { for t in 1 2 3 4 5; do gh release upload "$tag" assets/* --clobber && return 0; echo "upload retry $t"; sleep $((t*15)); done; return 1; }
-          if gh release view "$tag" >/dev/null 2>&1; then
-            # Upload the new build first (retrying transient GitHub 5xx), THEN drop stale
-            # assets, so a failed upload can never leave the release empty.
-            upload || { echo "::error::asset upload failed after retries"; exit 1; }
-            for a in $(gh release view "$tag" --json assets --jq '.assets[].name'); do
-              is_new "$a" || gh release delete-asset "$tag" "$a" -y || true
-            done
-            gh release edit "$tag" --prerelease --title "$title" --notes-file "$notes"
-          else
-            for t in 1 2 3 4 5; do gh release create "$tag" assets/* --prerelease --title "$title" \
-              --notes-file "$notes" --target "$GITHUB_SHA" && break; echo "create retry $t"; sleep $((t*15)); done
-          fi
-          echo "Published: $(gh release view "$tag" --json url --jq .url)"
+          img="$(ls assets/*.img.xz | head -1)"
+          bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
+          python3 -I scripts/rom/make-ota-manifest.py --file "$img" --target gsi --variant arm64_bgS \
+            --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$img")" \
+            --repack-manifest assets/repack-manifest.json \
+            --changelog "Experience UI 1.0: One UI-style Liquid Glass design, One UI Home launcher, Desktop Mode, 15 native apps." \
+            ${{ inputs.boot_tested && '--boot-tested' || '' }} --out experience-ui-11-gsi.json
+          bash scripts/ci/publish-ota.sh experience-ui-11-gsi.json "$bn" "$tag"

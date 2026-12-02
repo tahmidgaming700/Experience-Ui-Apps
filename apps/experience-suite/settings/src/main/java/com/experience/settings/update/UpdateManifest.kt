@@ -46,7 +46,14 @@ sealed interface UpdateStatus {
  */
 object UpdateLogic {
     const val SUPPORTED_SCHEMA = 1
-    const val DEFAULT_MANIFEST_URL = "https://raw.githubusercontent.com/tahmidgaming700/Experience-Ui-Apps/main/ota/experience-ui-11.json"
+
+    /**
+     * Live manifests are release assets of the permanent `ota` release, rewritten by CI on
+     * every publish. Each build carries its own manifest URL in ro.experience.updater.uri
+     * (GSI and device builds differ); this default is the GSI one.
+     */
+    const val OTA_BASE_URL = "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/"
+    const val DEFAULT_MANIFEST_URL = OTA_BASE_URL + "experience-ui-11-gsi.json"
     val CHANNELS = listOf("stable", "beta")
     private val SHA256 = Regex("^[0-9a-fA-F]{64}$")
 
@@ -107,8 +114,13 @@ object UpdateLogic {
         }
     }
 
-    /** Fastbootd flashing steps for a GSI image (the app never flashes itself). */
-    fun installSteps(compressedName: String): List<String> {
+    /**
+     * How to install a downloaded update (the app never flashes itself): a device
+     * build's recovery zip goes through TWRP / Lineage recovery, a GSI image through
+     * fastbootd.
+     */
+    fun installSteps(compressedName: String, savedTo: String? = null): List<String> {
+        if (compressedName.endsWith(".zip")) return recoveryZipSteps(compressedName, savedTo)
         val img = compressedName.removeSuffix(".xz")
         val steps = mutableListOf<String>()
         steps += "Copy $compressedName to a computer with Android platform-tools installed and back up your data."
@@ -119,6 +131,16 @@ object UpdateLogic {
         steps += "Reboot: fastboot reboot"
         return steps
     }
+
+    private fun recoveryZipSteps(zipName: String, savedTo: String?): List<String> = listOf(
+        "Back up your data. Make sure the battery is above 50%.",
+        "Reboot into recovery (TWRP or Lineage recovery): adb reboot recovery, or hold the device's recovery key combination.",
+        if (savedTo != null) "In TWRP choose Install and select $zipName in $savedTo."
+        else "In TWRP choose Install and select $zipName.",
+        "Or from a computer: choose Apply update › Apply from ADB in recovery, then run adb sideload $zipName.",
+        "Coming from a different ROM? Wipe data and cache in recovery first (this erases all user data).",
+        "Reboot to system. The first boot after an update takes a few minutes.",
+    )
 
     fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 }

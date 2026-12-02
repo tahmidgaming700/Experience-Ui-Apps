@@ -86,6 +86,8 @@ def main():
     ap.add_argument("--base-label", required=True)
     ap.add_argument("--edition", default="Vanilla")
     ap.add_argument("--out-manifest", required=True)
+    ap.add_argument("--channel", default="stable", help="ro.experience.release.channel")
+    ap.add_argument("--ota-manifest-url", required=True, help="this device's OTA manifest (ro.experience.updater.uri)")
     a = ap.parse_args()
     if not re.fullmatch(r"\d{12}", a.build_id):
         sys.exit("--build-id must be YYYYMMDDHHMM")
@@ -188,12 +190,12 @@ def main():
         f"ro.experience.display.version={display}",
         f"ro.experience.build.number={build_number}",
         f"ro.experience.build.id={a.build_id}",
-        "ro.experience.release.channel=development",
+        f"ro.experience.release.channel={a.channel}",
         f"ro.experience.edition={a.edition}",
         f"ro.experience.base={a.base_label}",
         "ro.experience.gsi=0",
         "ro.experience.repack=1",
-        "ro.experience.updater.uri=https://raw.githubusercontent.com/tahmidgaming700/Experience-Ui-Apps/main/ota/experience-ui-11.json",
+        f"ro.experience.updater.uri={a.ota_manifest_url}",
         f"ro.build.display.id={display} ({build_number})",
         "",  # device model/brand kept as-is: honest hardware identity
     ]))

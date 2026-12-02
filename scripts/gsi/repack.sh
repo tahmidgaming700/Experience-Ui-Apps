@@ -70,10 +70,14 @@ python3 -I "$REPO/scripts/gsi/repack-gsi.py" --base "$BASE" --apks "$OUT/apks" -
 
 log "verify"
 python3 -I "$REPO/scripts/rom/verify-system-image.py" "$OUT/image/system.img" --edition "$EXPERIENCE_EDITION" \
-    --expect-build-number "EXP1.0.0.$EXPERIENCE_BUILD_ID.userdebug" --report "$OUT/image/verification.json"
+    --expect-build-number "EXP1.0.0.$EXPERIENCE_BUILD_ID.userdebug" --report "$OUT/image/verification.json" \
+    --expect-channel stable --expect-ota-manifest "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-gsi.json" \
+    --aapt2 "$BT/aapt2"
 
 log "package"
-name="ExperienceUI-1.0.0-$EXPERIENCE_BUILD_ID-arm64_b$( [[ $EXPERIENCE_EDITION == GApps ]] && echo g || echo v )S-repack"
+# Stable file name (no build id) so the release download URL is permanent; the build
+# number lives in the image, repack-manifest.json and the OTA manifest.
+name="ExperienceUI-1.0.0-arm64_b$( [[ $EXPERIENCE_EDITION == GApps ]] && echo g || echo v )S"
 rel="$OUT/release"; rm -rf "$rel"; mkdir -p "$rel"
 img_sha="$(sha256sum "$OUT/image/system.img" | cut -d' ' -f1)"
 echo "$img_sha  $name.img" > "$rel/$name.img.sha256"

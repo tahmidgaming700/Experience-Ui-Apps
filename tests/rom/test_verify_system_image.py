@@ -27,6 +27,8 @@ ro.product.cpu.abilist=arm64-v8a,armeabi-v7a,armeabi
 ro.product.system.model=Experience Device
 ro.experience.display.version=Experience UI 1.0
 ro.experience.base=LineageOS 18.1 + TrebleDroid (Android 11)
+ro.experience.release.channel=stable
+ro.experience.updater.uri=https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-gsi.json
 """
 PROPS_PRODUCT = """ro.config.ringtone=Experience_Horizon.ogg
 ro.config.notification_sound=Experience_Bloom.ogg
@@ -45,10 +47,14 @@ def touch(root, rel, content=b"x"):
         f.write(content if isinstance(content, bytes) else content.encode())
 
 
-def build_tree(root, broken=False):
+def build_tree(root, broken=False, device=False):
     touch(root, "/init", b"#!init")
     touch(root, "/system/etc/prop.default", PROPS_DEFAULT)
-    touch(root, "/system/build.prop", PROPS_BUILD.replace("sdk=30", "sdk=29") if broken else PROPS_BUILD)
+    props = PROPS_BUILD.replace("sdk=30", "sdk=29") if broken else PROPS_BUILD
+    if device:  # a 32-bit device build keeps its real model and its own manifest URL
+        props = (props.replace("arm64-v8a,armeabi-v7a,armeabi", "armeabi-v7a,armeabi")
+                 .replace("Experience Device", "SM-T805").replace("-gsi.json", "-chagalllte.json"))
+    touch(root, "/system/build.prop", props)
     touch(root, "/system/product/build.prop", PROPS_PRODUCT)
     for m in PRIV:
         touch(root, f"/system/priv-app/{m}/{m}.apk")
@@ -63,7 +69,8 @@ def build_tree(root, broken=False):
               "/system/product/media/audio/ringtones/Experience_Horizon.ogg",
               "/system/product/media/audio/notifications/Experience_Bloom.ogg",
               "/system/product/media/audio/alarms/Experience_Daybreak.ogg",
-              "/system/product/media/experience/wallpapers/experience_bloom.png"):
+              "/system/product/media/experience/wallpapers/experience_bloom.png",
+              "/system/product/media/experience/wallpapers/experience_glass.png"):
         touch(root, p)
     for a in ACCENTS:
         touch(root, f"/system/product/overlay/ExperienceAccent{a}/ExperienceAccent{a}.apk")
@@ -96,8 +103,8 @@ def to_sparse(raw, sparse, blk=4096):
                 f.write(data[start * blk:(start + n) * blk])
 
 
-def run(image):
-    return subprocess.run([sys.executable, "-I", SCRIPT, image], capture_output=True, text=True)
+def run(image, *args):
+    return subprocess.run([sys.executable, "-I", SCRIPT, image, *args], capture_output=True, text=True)
 
 
 @unittest.skipIf(shutil.which("mke2fs") is None or shutil.which("debugfs") is None, "e2fsprogs missing")
@@ -108,9 +115,9 @@ class VerifySystemImageTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp)
 
-    def image(self, broken=False, sparse=False):
+    def image(self, broken=False, sparse=False, device=False):
         tree = os.path.join(self.tmp, "tree")
-        build_tree(tree, broken)
+        build_tree(tree, broken, device)
         raw = os.path.join(self.tmp, "system.img")
         mkimg(tree, raw)
         if sparse:
@@ -127,6 +134,23 @@ class VerifySystemImageTest(unittest.TestCase):
         r = run(self.image(sparse=True))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("sparse image converts to raw", r.stdout)
+
+    def test_ota_and_channel_expectations(self):
+        img = self.image()
+        ok = run(img, "--expect-channel", "stable", "--expect-ota-manifest",
+                 "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-gsi.json")
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        bad = run(img, "--expect-channel", "beta")
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("[FAIL] release channel beta", bad.stdout)
+
+    def test_device_profile_accepts_32bit_device_build(self):
+        img = self.image(device=True)
+        self.assertNotEqual(run(img).returncode, 0)  # GSI profile: not arm64, wrong model
+        r = run(img, "--profile", "device", "--expect-ota-manifest",
+                "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-chagalllte.json")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("[PASS] ARM ABI", r.stdout)
 
     def test_broken_image_fails(self):
         r = run(self.image(broken=True))

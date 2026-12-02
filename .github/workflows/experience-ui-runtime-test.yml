@@ -1,0 +1,82 @@
+name: Runtime test (Android 11 emulator)
+
+# Boots a real Android 11 (API 30) x86_64 emulator with KVM, installs the 15 release
+# APKs exactly as shipped (R8-minified; signed with a throwaway key), launches each one
+# and checks it stays up without a crash or ANR, then exercises the launcher drawer,
+# the Desktop preview and Settings › System updates against the live OTA manifest.
+# Screenshots, logcat excerpts and results.md are uploaded as an artifact.
+
+on:
+  # Push (workflow file only) registers the workflow so it can be dispatched by API.
+  push:
+    paths:
+      - ".github/workflows/experience-ui-runtime-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
+
+      - name: Build release APKs
+        working-directory: apps/experience-suite
+        run: ./gradlew --no-daemon --console=plain assembleRelease
+
+      - name: Sign the release APKs with a throwaway test key
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          keytool -genkeypair -keystore t.jks -storepass testtest -keypass testtest -alias t -keyalg RSA \
+            -keysize 2048 -validity 365 -dname "CN=Experience runtime test" >/dev/null 2>&1
+          mkdir -p apks
+          for in in apps/experience-suite/*/build/outputs/apk/release/*-release-unsigned.apk; do
+            m="$(basename "$in" -release-unsigned.apk)"
+            "$BT/zipalign" -p -f 4 "$in" "apks/$m.t"
+            "$BT/apksigner" sign --ks t.jks --ks-pass pass:testtest --out "apks/$m.apk" "apks/$m.t"
+            rm "apks/$m.t"
+          done
+          ls -la apks; test "$(ls apks/*.apk | wc -l)" -eq 15
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot Android 11 and run the smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash scripts/test/runtime-smoke.sh apks runtime-results
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-test-results
+          path: runtime-results/
+          if-no-files-found: warn
+          retention-days: 30

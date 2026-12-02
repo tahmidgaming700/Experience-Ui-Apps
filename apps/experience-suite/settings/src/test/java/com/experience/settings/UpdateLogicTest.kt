@@ -89,6 +89,37 @@ class UpdateLogicTest {
         assertFalse(UpdateLogic.installSteps("eui.img").any { it.contains("xz -d") })
     }
 
+    @Test fun installStepsUseRecoveryForDeviceZips() {
+        val steps = UpdateLogic.installSteps("ExperienceUI-1.0.0-chagalllte.zip", "/sdcard/updates")
+        assertTrue(steps.any { it.contains("adb reboot recovery") })
+        assertTrue(steps.any { it.contains("ExperienceUI-1.0.0-chagalllte.zip in /sdcard/updates") })
+        assertTrue(steps.any { it.contains("adb sideload ExperienceUI-1.0.0-chagalllte.zip") })
+        assertFalse(steps.any { it.contains("fastboot") })
+    }
+
+    /** The manifests CI publishes (scripts/rom/make-ota-manifest.py) must parse and evaluate. */
+    @Test fun parsesPublishedManifestShape() {
+        val sha = "0123456789abcdef".repeat(4)
+        val json = """
+            {"schema_version":1,"product":"Experience UI","android_version":"11","sdk":30,"device":"chagalllte",
+             "channels":{
+               "stable":{"version":"1.0.0","build_number":"EXP1.0.0.202612020101.userdebug","display":"Experience UI 1.0",
+                         "date":"2026-12-02","variant":"chagalllte",
+                         "url":"https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/experience-ui-1.0.0-chagalllte/ExperienceUI-1.0.0-chagalllte.zip",
+                         "size":510000000,"sha256":"$sha","changelog":"First release","boot_tested":false},
+               "beta":{"version":"1.0.0","build_number":"EXP1.0.0.202612020101.userdebug","display":"Experience UI 1.0",
+                       "date":"2026-12-02","variant":"chagalllte",
+                       "url":"https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/experience-ui-1.0.0-chagalllte/ExperienceUI-1.0.0-chagalllte.zip",
+                       "size":510000000,"sha256":"$sha","changelog":"First release","boot_tested":false}}}
+        """.trimIndent()
+        val m = UpdateLogic.parse(json)
+        assertEquals("ExperienceUI-1.0.0-chagalllte.zip", m.channels.getValue("stable").fileName)
+        // Same build installed -> up to date; older build -> update available.
+        assertTrue(UpdateLogic.evaluate(m, "stable", "EXP1.0.0.202612020101.userdebug", 30) is UpdateStatus.UpToDate)
+        assertTrue(UpdateLogic.evaluate(m, "stable", "EXP1.0.0.202611291643.userdebug", 30) is UpdateStatus.Available)
+        assertTrue(UpdateLogic.DEFAULT_MANIFEST_URL.startsWith(UpdateLogic.OTA_BASE_URL))
+    }
+
     @Test fun hexEncoding() {
         assertEquals("00ff10", UpdateLogic.hex(byteArrayOf(0, -1, 16)))
     }

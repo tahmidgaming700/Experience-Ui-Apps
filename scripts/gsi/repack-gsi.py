@@ -223,6 +223,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--build-id", required=True)
     ap.add_argument("--edition", default="GApps")
+    ap.add_argument("--channel", default="stable", help="ro.experience.release.channel (stable, beta, development)")
+    ap.add_argument("--ota-manifest-url", default="https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-gsi.json")
     ap.add_argument("--base-label", default="", help="human description of the base image")
     ap.add_argument("--grow-mb", type=int, default=1024)
     ap.add_argument("--reserve-mb", type=int, default=64)
@@ -333,12 +335,12 @@ def main():
             f"ro.experience.display.version={display}",
             f"ro.experience.build.number={build_number}",
             f"ro.experience.build.id={a.build_id}",
-            "ro.experience.release.channel=development",
+            f"ro.experience.release.channel={a.channel}",
             f"ro.experience.edition={a.edition}",
             f"ro.experience.base={base_label}",
             "ro.experience.gsi=1",
             "ro.experience.repack=1",
-            "ro.experience.updater.uri=https://raw.githubusercontent.com/tahmidgaming700/Experience-Ui-Apps/main/ota/experience-ui-11.json",
+            f"ro.experience.updater.uri={a.ota_manifest_url}",
             f"ro.build.display.id={display} ({build_number})",
             "ro.product.system.brand=Experience",
             "ro.product.system.manufacturer=Experience",

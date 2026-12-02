@@ -25,7 +25,7 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
     ro.experience.release.channel=$(EXPERIENCE_RELEASE_CHANNEL) \
     ro.experience.edition=$(EXPERIENCE_EDITION) \
     ro.experience.gsi=1 \
-    ro.experience.updater.uri=https://raw.githubusercontent.com/tahmidgaming700/Experience-Ui-Apps/main/ota/experience-ui-11.json
+    ro.experience.updater.uri=https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-gsi.json
 
 # ---------------------------------------------------------------------------
 # Experience applications (prebuilt from apps/experience-suite, re-signed with

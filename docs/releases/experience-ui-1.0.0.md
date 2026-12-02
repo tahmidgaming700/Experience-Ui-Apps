@@ -1,99 +1,109 @@
 # Experience UI 1.0 — Android 11 GSI (ARM64, A/B, system-as-root)
 
-A Material 3 Expressive-inspired Android 11 system with 14 native Experience apps and
-Experience branding, delivered as a **generic system image (GSI)**.
-
-> ⚠️ **Pre-release — not boot-tested.** This build passes static image validation only
-> (format, partition layout, properties, signed app contents). **It has not been booted
-> on any device.** Flash it only on a device you can fully recover, and read the
-> compatibility notes below first. It is not an official LineageOS or Google build and is
-> not affiliated with realme.
+Experience UI 1.0 turns LineageOS 18.1 into a One UI-inspired system with a **Liquid Glass**
+design, a **One UI Home-style launcher**, **Desktop Mode** and **15 native Experience apps**,
+delivered as a **generic system image (GSI)** for Project Treble devices.
 
 ## Which file do I want?
 
 | File | What it is | How you use it |
 |---|---|---|
-| `ExperienceUI-1.0.0-<build>-arm64_bgS-repack.img.xz` | The system image (xz-compressed) | **The normal way in.** `xz -d`, then `fastboot flash system …` from fastbootd on an unlocked device. |
-| `ExperienceUI-1.0.0-<build>-arm64_bgS.zip` | The same image wrapped in a recovery-style installer, **signed with the public AOSP test key** | A package to *try* in a recovery / "local update". See the honest caveat below. |
+| `ExperienceUI-1.0.0-arm64_bgS.img.xz` | The system image (xz-compressed) | **The normal way in.** `xz -d`, then `fastboot flash system …` from fastbootd on an unlocked device. |
+| `ExperienceUI-1.0.0-arm64_bgS.zip` | The same image in a recovery installer, signed with the public AOSP test key | For recoveries that install system zips (A-only / non-dynamic devices). |
 | `SHA256SUMS`, `*.sha256` | Checksums | Verify your download before flashing. |
-| `repack-manifest.json`, `verification.json` | Build provenance + the static checks that passed | Audit what went into the image. |
+| `repack-manifest.json`, `verification.json` | Build provenance and the image checks this build passed | Audit what went into the image. |
 
-### About the AOSP-signed `.zip` and stock "Local update"
-
-The `.zip` is signed with the **public AOSP test key**, which is the standard way custom
-ROMs are packaged. **A phone's stock local-update / recovery (realme ColorOS/realme UI,
-Samsung, etc.) will reject it** at the signature check, because stock updaters only accept
-packages signed with that vendor's own private OTA key — which is not public and is not
-included here. Seeing "verification failed" in a stock updater is the expected outcome.
-
-Also, phones that use **dynamic partitions** (`super` — most devices launched with Android
-10 or later) cannot have `system` written by a recovery zip at all; it is flashed with
-`fastboot flash system` in fastbootd. The installer inside the zip detects this and points
-you to fastbootd instead of failing silently. So on current phones, use the `.img.xz` +
-fastboot route; the `.zip` is mainly for A-only / non-dynamic devices and for inspection.
+The file names never change between builds, so download links stay valid; the exact build
+number is in the image, `repack-manifest.json` and **Settings › System updates**.
 
 ## Installing (unlocked bootloader required)
 
-There is **no verified device**. Before flashing, read
-[docs/compatibility.md](https://github.com/tahmidgaming700/Experience-Ui-Apps/blob/main/docs/compatibility.md).
-
 ```bash
-# Verify the download
-sha256sum -c SHA256SUMS
-
-# Decompress and flash (A/B device with dynamic partitions)
-xz -d ExperienceUI-1.0.0-<build>-arm64_bgS-repack.img.xz
-adb reboot fastboot                         # fastbootd
-fastboot flash system ExperienceUI-1.0.0-<build>-arm64_bgS-repack.img
-fastboot -w && fastboot reboot
+sha256sum -c SHA256SUMS                      # verify the download
+xz -d ExperienceUI-1.0.0-arm64_bgS.img.xz
+adb reboot fastboot                          # fastbootd
+fastboot flash system ExperienceUI-1.0.0-arm64_bgS.img
+fastboot -w && fastboot reboot               # -w erases data (needed when switching ROMs)
 
 # If it doesn't boot, disable verified boot with your device's stock vbmeta:
 fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img
 ```
 
 **Android-version rule:** a GSI must be **at least** the Android version of the device's
-vendor partition. Experience UI 1.0 is **Android 11**, so it will not boot on a phone whose
-vendor is Android 12 or newer. For those devices you need a newer base; see "Building on a
-different base" in the repo README.
+vendor partition. Experience UI 1.0 is Android 11, so it does not boot on devices whose
+vendor is Android 12 or newer. Check your device in the
+[compatibility notes](https://github.com/tahmidgaming700/Experience-Ui-Apps/blob/main/docs/compatibility.md).
+
+The `.zip` is signed with the public AOSP test key. A phone's **stock** updater (realme,
+Samsung, …) rejects it at the signature check — that is expected; use fastboot or a custom
+recovery.
+
+## Over-the-air updates
+
+**Settings › System updates** checks
+`https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-gsi.json`,
+downloads newer builds and verifies their SHA-256 before showing the flashing steps. The
+manifest is regenerated and checked end to end every time a build is published.
+
+## What's new in 1.0
+
+- **One UI × Liquid Glass design** across all 15 apps: tall One UI-style headers that keep
+  titles in thumb reach, rounded glass cards with a specular sheen, an ambient colour
+  backdrop and Poppins headings.
+- **One UI Home-style launcher**: paged home screen, floating glass dock with five
+  favourites, swipe-up paged app drawer with a glass search pill, squircle icons.
+- **Desktop Mode** (Experience Desktop): cast to a TV or a Windows PC and use the phone as
+  a trackpad — menu bar, dock, freeform windows and a launchpad. Settings › Desktop Mode.
+- **Android TV-style boot animation** and matching Setup Wizard welcome video.
+- New **Liquid Glass** default wallpaper; dynamic colour on Android 11 from one seed.
+- Working **OTA updater** with per-device manifests.
 
 ## What's inside
 
-- **Base:** AndyYan's unofficial **LineageOS 18.1** `arm64_bgS` GSI (Android 11, phh/
-  TrebleDroid), **GApps edition** (includes Google apps and su). The base's fingerprint,
-  Android security patch level and LineageOS version are **unchanged**.
-- **14 Experience apps** (native Kotlin + Jetpack Compose, platform-signed): Launcher,
-  Settings, Setup Wizard, Dialer, Messages, Contacts, Notes, Clock, Calendar, Calculator,
-  Files, Gallery, Camera, Converter. 220 unit tests pass.
-- **Experience look:** resource overlays for the framework, SystemUI, Settings and the
-  recents screen (large rounded shapes, squircle icons/tiles, tonal surfaces), nine accent
-  colours, a generated boot animation, wallpapers and sounds.
-- **Replaced** on this base: the Lineage/Google setup wizards, Etar, Google Clock, Google
-  Calculator, Camera2. **Kept:** Google Dialer/Messages/Contacts and the Google launcher's
-  recents; Google Messages stays the default SMS app because Experience Messages has no MMS.
+- **Base:** AndyYan's unofficial **LineageOS 18.1** `arm64_bgS` GSI (Android 11,
+  phh/TrebleDroid), **GApps edition**. The base's fingerprint, security patch level and
+  LineageOS version are unchanged.
+- **15 Experience apps** (Kotlin + Jetpack Compose, platform-signed): Launcher, Settings,
+  Setup Wizard, Dialer, Messages, Contacts, Notes, Clock, Calendar, Calculator, Files,
+  Gallery, Camera, Converter, Desktop.
+- Resource overlays (shapes, nine accent colours), boot animation, wallpapers and sounds.
+- **Replaced:** the Lineage/Google setup wizards, Etar, Google Clock, Google Calculator,
+  Camera2. **Kept:** Google Dialer/Messages/Contacts (Messages stays the SMS default for MMS)
+  and the Google launcher's recents.
+
+## How this release is tested
+
+Every published build must pass, in CI:
+
+- **Image verification** of the built `system.img` (`verification.json`): ext4 and
+  system-as-root layout, Android 11 / API 30 properties, the Experience build identity,
+  all 15 apps in place, replaced apps removed, overlays, permissions files, media — and the
+  **privileged-permission allowlist** of every privileged app against the image's own
+  framework (a gap there stops Android 11 from booting).
+- **Runtime test on Android 11**: the shipped release APKs are installed on an Android 11
+  emulator; every app is launched and must keep running without a crash or ANR; the
+  launcher's drawer, Desktop Mode's preview and Settings › System updates (against the
+  live OTA manifest) are exercised.
+- **OTA**: the published manifest is fetched from the public URL and checked against the
+  release asset's size and SHA-256.
+
+**Not covered:** booting this image on physical hardware. Treble GSIs behave differently
+per vendor implementation, so keep a backup and your stock images. Settings › System
+updates shows "Not boot-tested" until a hardware boot has been recorded.
 
 ## Known limitations
 
-- **Not boot-tested.** No device has booted this image.
-- **GApps edition**, not the planned Vanilla edition (it is built on the `bgS` base).
+- **GApps edition** (built on the `bgS` base).
 - **Experience Messages: SMS only, no MMS** (Google Messages remains for MMS).
 - **Launcher:** no home-screen widgets yet.
-- The two Experience **source patches** (the Experience version rows in the SystemUI quick
-  settings footer and Settings › About) are **not** in this repack — they need recompiled
-  system modules. Experience Settings › About shows the same information.
-- App UI strings are mostly in code, so the apps are English-only for now.
-
-## How it was built
-
-This image was produced by `scripts/gsi/repack.sh`: it signs the apps with the AOSP test
-key (the key the base is signed with, verified before any change), builds the overlays,
-grows and de-deduplicates the base ext4 image, installs the apps/overlays/permissions/
-assets with `debugfs` (copying SELinux labels, owners and modes from neighbouring files),
-removes the replaced apps, adds `ro.experience.*` identity, then runs `e2fsck` and the
-static image checks. Fully reproducible from the pinned base; see the repo README.
+- Glass panels use translucency and highlights rather than live background blur (Android 11
+  has no system blur API for apps).
+- App UI strings are English-only for now.
 
 ## Credits & licensing
 
 Built on **LineageOS 18.1**, **phhusson/TrebleDroid** and **AndyYan**'s unofficial GSIs —
-all under their own licenses. Experience UI's own code and assets are **Apache-2.0**.
-Not affiliated with or endorsed by Google, the LineageOS project, or realme. No device
-certification, fingerprint or security-patch spoofing is performed.
+all under their own licenses. Experience UI's code and assets are **Apache-2.0**; Poppins is
+under the SIL Open Font License. Not affiliated with or endorsed by Google, Samsung, the
+LineageOS project, or realme. No device certification, fingerprint or security-patch
+spoofing is performed.

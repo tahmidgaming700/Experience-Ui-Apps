@@ -1,7 +1,7 @@
 name: Publish Experience apps (Android 9+)
 
-# Builds the 14 Experience apps for Android 9 (minSdk 28), test-key signs them, and
-# publishes a GitHub pre-release. Direct release creation is blocked for interactive
+# Builds the 15 Experience apps for Android 9 (minSdk 28), test-key signs them, and
+# publishes a GitHub release. Direct release creation is blocked for interactive
 # sessions, so publishing happens here (GitHub Actions is the permitted path).
 
 on:
@@ -16,9 +16,13 @@ on:
         description: "minSdk (28 = Android 9)"
         default: "28"
       publish:
-        description: "Publish the GitHub pre-release"
+        description: "Publish the GitHub release"
         type: boolean
         default: true
+      prerelease:
+        description: "Publish as a pre-release instead of a full release"
+        type: boolean
+        default: false
       tag:
         description: "Release tag"
         default: "experience-ui-1.0.0-apps-android9"
@@ -86,28 +90,14 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish pre-release
+      - name: Publish release
         if: ${{ inputs.publish }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag='${{ inputs.tag }}'
           title="Experience apps for Android 9+ (1.0.0)"
-          notes=docs/releases/experience-ui-apps-android9.md
-          assets=(out/*.apk out/ExperienceUI-apps-android9.zip out/SHA256SUMS out/README.md)
-          is_new() { local f; for f in "${assets[@]}"; do [ "$(basename "$f")" = "$1" ] && return 0; done; return 1; }
-          upload() { for t in 1 2 3 4 5; do gh release upload "$tag" "${assets[@]}" --clobber && return 0; echo "upload retry $t"; sleep $((t*15)); done; return 1; }
-          if gh release view "$tag" >/dev/null 2>&1; then
-            # Upload the new build first (retrying transient 5xx), THEN drop stale assets,
-            # so a failed upload can never empty the release (whitespace-safe membership test).
-            upload || { echo "::error::asset upload failed after retries"; exit 1; }
-            for a in $(gh release view "$tag" --json assets --jq '.assets[].name'); do
-              is_new "$a" || gh release delete-asset "$tag" "$a" -y || true
-            done
-            gh release edit "$tag" --prerelease --title "$title" --notes-file "$notes"
-          else
-            for t in 1 2 3 4 5; do gh release create "$tag" "${assets[@]}" --prerelease --title "$title" \
-              --notes-file "$notes" --target "$GITHUB_SHA" && break; echo "create retry $t"; sleep $((t*15)); done
-          fi
-          echo "Published: $(gh release view "$tag" --json url --jq .url)"
+          [[ "${{ inputs.prerelease }}" == true ]] && title="$title - pre-release"
+          rm -f out/*.t
+          bash scripts/ci/publish-release.sh '${{ inputs.tag }}' "$title" docs/releases/experience-ui-apps-android9.md out \
+            "${{ inputs.prerelease }}" false

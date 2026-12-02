@@ -1,0 +1,40 @@
+name: Promote Experience UI pre-releases to releases
+
+# Turns tested pre-releases into full releases without rebuilding them: clears the
+# pre-release flag, drops the " - pre-release" title suffix and marks one as Latest.
+
+on:
+  # Push (workflow file only) registers the workflow so it can be dispatched by API.
+  push:
+    paths:
+      - ".github/workflows/experience-ui-promote.yml"
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: "Space-separated release tags to promote"
+        default: "experience-ui-1.0.0 experience-ui-1.0.0-chagalllte experience-ui-1.0.0-apps-android9"
+      latest:
+        description: "Tag to mark as the Latest release"
+        default: "experience-ui-1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for tag in ${{ inputs.tags }}; do
+            title="$(gh release view "$tag" --json name --jq .name)"
+            title="${title% - pre-release}"
+            latest=false; [[ "$tag" == "${{ inputs.latest }}" ]] && latest=true
+            gh release edit "$tag" --prerelease=false "--latest=$latest" --title "$title"
+            gh release view "$tag" --json tagName,name,isPrerelease --jq '"\(.tagName): \(.name) prerelease=\(.isPrerelease)"'
+          done

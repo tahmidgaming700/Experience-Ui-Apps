@@ -96,7 +96,15 @@ log "install Experience into the system image"
 python3 -I "$REPO/scripts/gsi/repack-system-image.py" --image "$work/system.img" --apks "$OUT/apks" \
   --overlays "$OUT/overlays" --platform-cert "$keys/platform.x509.pem" --apksigner "$BT/apksigner" \
   --build-id "$EXPERIENCE_BUILD_ID" --base-label "LineageOS 18.1 chagalllte 20221230 (unofficial) - Android 11" \
-  --edition Vanilla --out-manifest "$OUT/repack-manifest.json"
+  --edition Vanilla --out-manifest "$OUT/repack-manifest.json" \
+  --channel "${EXPERIENCE_CHANNEL:-stable}" \
+  --ota-manifest-url "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-chagalllte.json"
+
+log "verify the system image (device profile)"
+python3 -I "$REPO/scripts/rom/verify-system-image.py" "$work/system.img" --profile device --edition Vanilla \
+  --expect-build-number "EXP1.0.0.$EXPERIENCE_BUILD_ID.userdebug" --expect-channel "${EXPERIENCE_CHANNEL:-stable}" \
+  --expect-ota-manifest "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-chagalllte.json" \
+  --aapt2 "$BT/aapt2" --report "$OUT/verification.json"
 
 log "convert back to block OTA and repackage"
 img2simg "$work/system.img" "$work/system.sparse.img"; rm -f "$work/system.img"
@@ -110,7 +118,7 @@ with open('$work/sdat/system.new.dat','rb') as f, open('$work/sdat/system.new.da
     o.write(c.finish())"
 rm -f "$work/sdat/system.new.dat"
 python3 "$REPO/scripts/gsi/rebuild-block-ota-zip.py" "$work/base.zip" "$work/experience-unsigned.zip" "$work/sdat"
-ZIP="$OUT/ExperienceUI-1.0.0-$EXPERIENCE_BUILD_ID-chagalllte.zip"
+ZIP="$OUT/ExperienceUI-1.0.0-chagalllte.zip"   # stable name: permanent download URL
 python3 -I "$REPO/scripts/gsi/sign-ota-wholefile.py" --in "$work/experience-unsigned.zip" --out "$ZIP" \
   --key "$keys/testkey.pk8" --cert "$keys/testkey.x509.pem"
 ( cd "$OUT" && sha256sum "$(basename "$ZIP")" > "$(basename "$ZIP").sha256" )

@@ -203,14 +203,15 @@ private fun InstallInstructions(state: DownloadState.Ready) {
         Text("Downloaded and verified", style = MaterialTheme.typography.titleMedium)
     }
     Text(
-        "Experience UI is a generic system image: it is installed by flashing from a computer. This app never flashes the device itself.",
+        if (state.file.name.endsWith(".zip")) "Install it from recovery. This app never flashes the device itself."
+        else "Experience UI is a generic system image: it is installed by flashing from a computer. This app never flashes the device itself.",
         style = MaterialTheme.typography.bodyMedium,
     )
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("File: ${state.file.absolutePath}", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
             state.build.sha256?.let { Text("SHA-256: $it", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
-            UpdateLogic.installSteps(state.file.name).forEachIndexed { i, step ->
+            UpdateLogic.installSteps(state.file.name, state.file.parentFile?.absolutePath).forEachIndexed { i, step ->
                 Text("${i + 1}. $step", style = MaterialTheme.typography.bodyMedium)
             }
         }

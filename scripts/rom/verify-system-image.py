@@ -98,6 +98,35 @@ def cat(image, path):
     return out if rc == 0 else None
 
 
+def dump(image, path, dest):
+    """Copy a file out of the ext4 image (debugfs dump); True if it worked."""
+    rc, _ = debugfs(image, f'dump "{path}" "{dest}"')
+    return rc == 0 and os.path.isfile(dest) and os.path.getsize(dest) > 0
+
+
+def privileged_permissions(aapt2, framework_res):
+    """Names of permissions whose protectionLevel has the privileged flag (0x10)."""
+    out = subprocess.run([aapt2, "dump", "xmltree", framework_res, "--file", "AndroidManifest.xml"],
+                         capture_output=True, text=True).stdout
+    priv, name = set(), None
+    for line in out.splitlines():
+        m = re.search(r':name\(0x01010003\)="([^"]+)"', line)
+        if m:
+            name = m.group(1)
+        m = re.search(r':protectionLevel\(0x01010009\)=0x([0-9a-f]+)', line)
+        if m and name:
+            if int(m.group(1), 16) & 0x10:
+                priv.add(name)
+            name = None
+    return priv
+
+
+def requested_permissions(aapt2, apk):
+    out = subprocess.run([aapt2, "dump", "permissions", apk], capture_output=True, text=True).stdout
+    pkg = re.search(r"^package: (\S+)", out, re.M)
+    return (pkg.group(1) if pkg else None), set(re.findall(r"^uses-permission: name='([^']+)'", out, re.M))
+
+
 def parse_props(text):
     props = {}
     for line in (text or "").splitlines():
@@ -114,6 +143,11 @@ def main():
     ap.add_argument("--report")
     ap.add_argument("--expect-build-number")
     ap.add_argument("--edition", default="Vanilla", help="expected ro.experience.edition (Vanilla or GApps)")
+    ap.add_argument("--profile", choices=["gsi", "device"], default="gsi",
+                    help="gsi: generic arm64 image; device: a device build (any ABI, real device model)")
+    ap.add_argument("--expect-channel", help="expected ro.experience.release.channel")
+    ap.add_argument("--expect-ota-manifest", help="expected ro.experience.updater.uri")
+    ap.add_argument("--aapt2", help="aapt2 path: enables the privileged-permission allowlist check")
     a = ap.parse_args()
     if shutil.which("debugfs") is None:
         sys.exit("debugfs (e2fsprogs) is required")
@@ -168,6 +202,7 @@ def main():
             "ro.system.product.cpu.abilist", "ro.product.cpu.abilist", "ro.product.system.model", "ro.product.system.brand",
             "ro.experience.version", "ro.experience.display.version", "ro.experience.build.number",
             "ro.experience.edition", "ro.experience.base", "ro.lineage.version",
+            "ro.experience.release.channel", "ro.experience.updater.uri", "ro.control_privapp_permissions",
             "ro.config.ringtone", "ro.config.notification_sound", "ro.config.alarm_alert")}
         rep.info["properties"] = info
 
@@ -176,7 +211,10 @@ def main():
         # Android 11 system images record the ABI list as ro.product.cpu.abilist in
         # /system/build.prop; some builds also emit the partition-qualified name.
         abilist = info["ro.system.product.cpu.abilist"] or info["ro.product.cpu.abilist"]
-        rep.check("arm64 ABI first", abilist.startswith("arm64-v8a"), abilist)
+        if a.profile == "gsi":
+            rep.check("arm64 ABI first", abilist.startswith("arm64-v8a"), abilist)
+        else:
+            rep.check("ARM ABI", abilist.startswith(("arm64-v8a", "armeabi-v7a")), abilist)
         rep.check("security patch level recorded", re.fullmatch(r"\d{4}-\d{2}-\d{2}", info["ro.build.version.security_patch"] or "") is not None,
                   info["ro.build.version.security_patch"])
         rep.check("Experience version 1.0.0", info["ro.experience.version"] == "1.0.0", info["ro.experience.version"])
@@ -188,7 +226,16 @@ def main():
         rep.check("Experience build number", re.fullmatch(r"EXP1\.0\.0\.\d{12}\.(userdebug|user|eng)", bn) is not None, bn)
         if a.expect_build_number:
             rep.check("build number matches expected", bn == a.expect_build_number, a.expect_build_number)
-        rep.check("system model", info["ro.product.system.model"] == "Experience Device", info["ro.product.system.model"])
+        if a.profile == "gsi":
+            rep.check("system model", info["ro.product.system.model"] == "Experience Device", info["ro.product.system.model"])
+        # --- OTA updater wiring ------------------------------------------------------------
+        uri = info["ro.experience.updater.uri"]
+        rep.check("OTA manifest URL is HTTPS", uri.startswith("https://"), uri)
+        if a.expect_ota_manifest:
+            rep.check("OTA manifest URL matches this build", uri == a.expect_ota_manifest, uri)
+        if a.expect_channel:
+            rep.check(f"release channel {a.expect_channel}", info["ro.experience.release.channel"] == a.expect_channel,
+                      info["ro.experience.release.channel"])
         rep.check(f"edition {a.edition}", info["ro.experience.edition"] == a.edition, info["ro.experience.edition"])
         rep.check("default ringtone", info["ro.config.ringtone"] == "Experience_Horizon.ogg", info["ro.config.ringtone"])
         rep.check("default notification sound", info["ro.config.notification_sound"] == "Experience_Bloom.ogg",
@@ -221,11 +268,39 @@ def main():
         for acc in ACCENTS:
             rep.check(f"accent overlay {acc}", exists(raw, f"/system/product/overlay/ExperienceAccent{acc}/ExperienceAccent{acc}.apk")
                       or exists(raw, f"/system/product/overlay/ExperienceAccent{acc}.apk"))
+        rep.check("file /system/product/media/experience/wallpapers/experience_glass.png",
+                  exists(raw, "/system/product/media/experience/wallpapers/experience_glass.png"))
+
+        # --- privileged permission allowlist (a gap stops Android 11 from booting when
+        #     ro.control_privapp_permissions=enforce) ---------------------------------------
+        rep.info["control_privapp_permissions"] = info["ro.control_privapp_permissions"] or "(unset)"
+        if a.aapt2:
+            fw = os.path.join(tmp, "framework-res.apk")
+            xml = os.path.join(tmp, "privapp.xml")
+            if not dump(raw, "/system/framework/framework-res.apk", fw):
+                rep.check("framework-res.apk readable", False)
+            elif not dump(raw, "/system/etc/permissions/privapp-permissions-experience.xml", xml):
+                rep.check("privapp allowlist readable", False)
+            else:
+                import xml.etree.ElementTree as ET
+                priv = privileged_permissions(a.aapt2, fw)
+                rep.check("platform privileged permissions found", len(priv) > 50, str(len(priv)))
+                allow = {p.get("package"): {q.get("name") for q in p.iter("permission")}
+                         for p in ET.parse(xml).getroot().iter("privapp-permissions")}
+                for m in PRIV_APPS:
+                    apk = os.path.join(tmp, f"{m}.apk")
+                    if not dump(raw, f"/system/priv-app/{m}/{m}.apk", apk):
+                        rep.check(f"privapp allowlist {m}", False, "apk not readable")
+                        continue
+                    pkg, req = requested_permissions(a.aapt2, apk)
+                    missing = sorted((req & priv) - allow.get(pkg, set()))
+                    rep.check(f"privapp allowlist {m}", not missing,
+                              ("missing " + ", ".join(missing)) if missing else f"{len(req & priv)} privileged permissions allowlisted")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
     result = {"image": os.path.basename(a.image), "ok": rep.ok, "info": rep.info, "checks": rep.checks,
-              "note": "Static image validation only; not a boot test."}
+              "note": f"Static image validation ({a.profile} profile); not a boot test."}
     if a.report:
         with open(a.report, "w") as f:
             json.dump(result, f, indent=2)
