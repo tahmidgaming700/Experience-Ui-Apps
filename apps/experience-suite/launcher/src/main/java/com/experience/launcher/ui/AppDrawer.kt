@@ -107,7 +107,7 @@ fun AppDrawer(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.30f), Color.Black.copy(alpha = 0.62f))))
+            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.70f))))
             .then(
                 if (!searching) Modifier.pointerInput(onClose) {
                     var total = 0f

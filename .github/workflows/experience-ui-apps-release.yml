@@ -56,7 +56,7 @@ jobs:
 
       - name: Build release APKs (minSdk ${{ inputs.min_sdk }})
         working-directory: apps/experience-suite
-        run: ./gradlew --no-daemon --console=plain -Pexperience.minSdk=${{ inputs.min_sdk }} lintDebug assembleRelease
+        run: ./gradlew --no-daemon --console=plain -Pexperience.minSdk=${{ inputs.min_sdk }} -Pexperience.setupPreview=true lintDebug assembleRelease
 
       - name: Sign with a throwaway test key
         run: |

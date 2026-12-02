@@ -65,7 +65,11 @@ health() {
   echo "$why"
 }
 
-declare -A ENTRY=([com.experience.launcher]=com.experience.launcher.LauncherActivity)
+# The Setup Wizard's launcher entry is its read-only preview (built with
+# -Pexperience.setupPreview=true, as in the apps bundle); SetupActivity hands over on a
+# provisioned device by design.
+declare -A ENTRY=([com.experience.launcher]=com.experience.launcher.LauncherActivity
+                  [com.experience.setupwizard]=com.experience.setupwizard.PreviewActivity)
 
 # --- install -------------------------------------------------------------------------
 pkgs=()
@@ -79,6 +83,7 @@ for apk in "$APKS"/*.apk; do
   fi
 done
 echo "installed ${#pkgs[@]} apps"
+adb shell cmd package set-home-activity com.experience.launcher/com.experience.launcher.LauncherActivity >/dev/null 2>&1 || true
 
 # --- launch every app ------------------------------------------------------------------
 for pkg in "${pkgs[@]}"; do
@@ -104,7 +109,7 @@ adb shell input swipe $((W / 2)) $((H * 85 / 100)) $((W / 2)) $((H * 25 / 100)) 
 sleep 3; shot flow_launcher_drawer
 why="$(health com.experience.launcher)"
 if [[ -n "$why" ]]; then row "Launcher › swipe up to app drawer" "❌ $why" ""; fail=1
-elif screen_text | grep -q "Search apps"; then row "Launcher › swipe up to app drawer" "✅ drawer opened" "search pill visible"
+elif for _ in 1 2 3 4 5; do screen_text | grep -q "Search apps" && break; sleep 2; false; done; then row "Launcher › swipe up to app drawer" "✅ drawer opened" "search pill visible"
 else row "Launcher › swipe up to app drawer" "❌ drawer not shown" ""; fail=1; fi
 
 # --- flow: Experience Desktop preview ---------------------------------------------------

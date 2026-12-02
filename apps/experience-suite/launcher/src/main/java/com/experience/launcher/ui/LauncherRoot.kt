@@ -2,6 +2,7 @@ package com.experience.launcher.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -19,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.IntOffset
 import com.experience.design.theme.ExperienceMotion
@@ -57,7 +59,15 @@ fun LauncherRoot(viewModel: LauncherViewModel) {
         viewModel.launch(app, bounds, options)
     }
 
+    // One UI hides the home page (clock, grid, dock) behind the drawer rather than
+    // letting it show through the glass.
+    val homeAlpha by animateFloatAsState(
+        targetValue = if (drawerOpen) 0f else 1f,
+        animationSpec = ExperienceMotion.defaultEffects(),
+        label = "homeAlpha",
+    )
     Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = homeAlpha }) {
         HomeScreen(
             homeApps = resolve(layout.home),
             dockApps = resolve(layout.dock),
@@ -73,6 +83,7 @@ fun LauncherRoot(viewModel: LauncherViewModel) {
                 onOpenDrawer = viewModel::openDrawer,
             ),
         )
+        }
         AnimatedVisibility(
             visible = drawerOpen,
             enter = slideInVertically(ExperienceMotion.defaultSpatial<IntOffset>()) { it / 3 } + fadeIn(ExperienceMotion.defaultEffects()),

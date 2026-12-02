@@ -38,7 +38,7 @@ jobs:
 
       - name: Build release APKs
         working-directory: apps/experience-suite
-        run: ./gradlew --no-daemon --console=plain assembleRelease
+        run: ./gradlew --no-daemon --console=plain -Pexperience.setupPreview=true assembleRelease
 
       - name: Sign the release APKs with a throwaway test key
         run: |
