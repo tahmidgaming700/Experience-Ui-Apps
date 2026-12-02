@@ -1,7 +1,7 @@
 name: Runtime test (Android 11 emulator)
 
-# Boots a real Android 11 (API 30) x86_64 emulator with KVM, installs the 15 release
-# APKs exactly as shipped (R8-minified; signed with a throwaway key), launches each one
+# Boots a real Android 11 (API 30) x86_64 emulator with KVM, installs the 15 APKs
+# exactly as published in the apps release (same code the ROMs ship), launches each one
 # and checks it stays up without a crash or ANR, then exercises the launcher drawer,
 # the Desktop preview and Settings › System updates against the live OTA manifest.
 # Screenshots, logcat excerpts and results.md are uploaded as an artifact.
@@ -12,6 +12,10 @@ on:
     paths:
       - ".github/workflows/experience-ui-runtime-test.yml"
   workflow_dispatch:
+    inputs:
+      apps_tag:
+        description: "Apps release whose published APKs are tested"
+        default: "experience-ui-1.0.0-apps-android9"
 
 permissions:
   contents: read
@@ -24,35 +28,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Android SDK packages
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
-          echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
-
-      - name: Build release APKs
-        working-directory: apps/experience-suite
-        run: ./gradlew --no-daemon --console=plain -Pexperience.setupPreview=true assembleRelease
-
-      - name: Sign the release APKs with a throwaway test key
+      - name: Download the published APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          BT="$ANDROID_HOME/build-tools/35.0.0"
-          keytool -genkeypair -keystore t.jks -storepass testtest -keypass testtest -alias t -keyalg RSA \
-            -keysize 2048 -validity 365 -dname "CN=Experience runtime test" >/dev/null 2>&1
           mkdir -p apks
-          for in in apps/experience-suite/*/build/outputs/apk/release/*-release-unsigned.apk; do
-            m="$(basename "$in" -release-unsigned.apk)"
-            "$BT/zipalign" -p -f 4 "$in" "apks/$m.t"
-            "$BT/apksigner" sign --ks t.jks --ks-pass pass:testtest --out "apks/$m.apk" "apks/$m.t"
-            rm "apks/$m.t"
-          done
+          gh release download "${{ inputs.apps_tag }}" --pattern 'Experience*.apk' --dir apks
           ls -la apks; test "$(ls apks/*.apk | wc -l)" -eq 15
 
       - name: Enable KVM
