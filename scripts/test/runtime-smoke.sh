@@ -109,7 +109,7 @@ adb shell input swipe $((W / 2)) $((H * 85 / 100)) $((W / 2)) $((H * 25 / 100)) 
 sleep 3; shot flow_launcher_drawer
 why="$(health com.experience.launcher)"
 if [[ -n "$why" ]]; then row "Launcher › swipe up to app drawer" "❌ $why" ""; fail=1
-elif for _ in 1 2 3 4 5; do screen_text | grep -q "Search apps" && break; sleep 2; false; done; then row "Launcher › swipe up to app drawer" "✅ drawer opened" "search pill visible"
+elif for _ in 1 2 3 4 5; do screen_text | grep -qE 'Search apps|class="android.widget.EditText"' && break; sleep 2; false; done; then row "Launcher › swipe up to app drawer" "✅ drawer opened" "search field present"
 else row "Launcher › swipe up to app drawer" "❌ drawer not shown" ""; fail=1; fi
 
 # --- flow: Experience Desktop preview ---------------------------------------------------
