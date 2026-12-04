@@ -167,7 +167,7 @@ unpack_list() {  # unpack_list <archive> <label>
 }
 unpack_list "$OUT/ramdisk" ramdisk
 [[ -f "$OUT/vendor_ramdisk" ]] && unpack_list "$OUT/vendor_ramdisk" vendor_ramdisk
-rm -rf "$TMP/boot" "$TMP/boot.img" "$TMP/vendor_boot.img" "$TMP"/rd-*
+rm -rf "${TMP:?}/boot" "$TMP/boot.img" "$TMP/vendor_boot.img" "$TMP"/rd-*
 
 # ---- 5. super and its logical partitions ---------------------------------------------
 carve_part super "$TMP/super.img" || die "no 'super' partition"
@@ -204,7 +204,8 @@ pull() {
     fi
   elif [[ "$type" == erofs ]]; then
     command -v fsck.erofs >/dev/null || die "erofs partition: fsck.erofs (erofs-utils) not found"
-    local tree="$TMP/erofs-$(basename "$img")"
+    local tree
+    tree="$TMP/erofs-$(basename "$img")"
     [[ -d "$tree" ]] || fsck.erofs --extract="$tree" --no-preserve --force "$img" >/dev/null 2>&1 || true
     if [[ -e "$tree$path" ]]; then mkdir -p "$(dirname "$dst")"; cp -r "$tree$path" "$dst"; fi
   fi
@@ -216,7 +217,7 @@ for lp in vendor odm system; do
   img="$TMP/lp/$lp$SUFFIX.img"
   [[ -f "$img" ]] || continue
   echo "$lp: $(fs_type "$img"), $(stat -c %s "$img") bytes"
-  echo "$(fs_type "$img")" > "$OUT/config/$lp.fstype"
+  fs_type "$img" > "$OUT/config/$lp.fstype"
   case "$lp" in
     vendor)
       pull "$img" /build.prop "$OUT/config/vendor/build.prop"

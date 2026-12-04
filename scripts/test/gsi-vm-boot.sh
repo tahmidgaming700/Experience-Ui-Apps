@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2054  # QEMU option values contain commas inside array elements
 # Boot attempt of the Experience UI GSI in a virtual machine, graded by milestones.
 #
 #   gsi-vm-boot.sh utm-control --utm DIR --out DIR [--timeout-min N]
@@ -116,7 +117,8 @@ case "$SCENARIO" in
       # Android 11 init does not read bootconfig (added in Android 12), so the VM's
       # bootconfig entries are repeated on the kernel command line for the GSI's init.
       MIRROR="$(grep -v '^[[:space:]]*$' "$UTM/bootconfig.txt" | tr '\n' ' ')"
-      CMDLINE="$CMDLINE androidboot.fstab_suffix=virtio.gsi.vdc $MIRROR"
+      # ignore_loglevel: see the a11-gsi scenario (the GSI lowers the console log level itself).
+      CMDLINE="$CMDLINE androidboot.fstab_suffix=virtio.gsi.vdc ignore_loglevel $MIRROR"
       QEMU+=(-drive "if=none,id=vdc,file=$GSI,format=raw,readonly=on" -device virtio-blk-pci,drive=vdc)
       SYSTEM_DEV="vdc"
       NOTES+=("GSI attached read-only as the third virtio disk (/dev/block/vdc); selected with androidboot.fstab_suffix=virtio.gsi.vdc, the VM's own 'Boot GSI from /dev/block/vdc' entry"
@@ -243,7 +245,9 @@ EOF
 EOF
     dtc -q -I dts -O dtb -o "$WORK/android.dtb" "$WORK/virt.dts"
     cp "$WORK/virt.dts" "$OUT/device-tree.dts"
-    CMDLINE="console=ttyAMA0 androidboot.console=ttyAMA0 androidboot.hardware=ranchu androidboot.selinux=permissive printk.devkmsg=on loglevel=7"
+    # ignore_loglevel: the GSI's own rw-system.sh runs "dmesg -n 1" during post-fs, which would
+    # silence the serial console from then on; this kernel switch keeps the log visible.
+    CMDLINE="console=ttyAMA0 androidboot.console=ttyAMA0 androidboot.hardware=ranchu androidboot.selinux=permissive printk.devkmsg=on loglevel=7 ignore_loglevel"
     INITRD="$A11/ramdisk.img"
     QEMU+=(-M "$MACHINE" -cpu "$CPU" -kernel "$A11/kernel-ranchu" -dtb "$WORK/android.dtb" "${DISKS[@]}" "${EXTRA[@]}")
     SYSTEM_DEV="vda"

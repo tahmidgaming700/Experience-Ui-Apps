@@ -1,0 +1,291 @@
+name: GSI test with the LineageOS UTM VM
+
+# Tests the released Experience UI GSI (the exact file the OTA manifest offers) against
+# two virtual machines, under QEMU TCG (software emulation; GitHub runners have no arm64 KVM):
+#
+#   * the LineageOS UTM VM supplied for testing (third-party LineageOS virtio_arm64only
+#     build): the bundle is taken apart (config.plist, GPT, GRUB, boot/vendor_boot, super,
+#     vendor), compared statically with the GSI (Treble rules), booted unmodified as a
+#     control, then booted with the GSI as /system through the VM's own "Boot GSI from
+#     /dev/block/vdc" mechanism;
+#   * Google's Android 11 arm64 emulator kernel + ramdisk + vendor image, with the GSI as
+#     the system disk.
+#
+# Boot attempts are graded by milestones quoted from the serial log (M1 kernel banner ...
+# M8 sys.boot_completed=1). They never gate the workflow and are never summarised as
+# "boots". What gates: the download must be the file in channels.stable of the live OTA
+# manifest, the manifest checks, the static image verification and the Treble verdicts
+# observed when this workflow was written (see the labels below).
+#
+# This is not a test on a physical device. results.md says what was and was not shown.
+
+on:
+  # Push (workflow file only) registers the workflow so it can be dispatched by API.
+  push:
+    paths:
+      - ".github/workflows/experience-ui-gsi-vmcheck.yml"
+  workflow_dispatch:
+    inputs:
+      gsi_tag:
+        description: "Release tag that holds the GSI"
+        default: "experience-ui-1.0.1"
+      gsi_asset:
+        description: "GSI asset name (.img.xz)"
+        default: "ExperienceUI-1.0.1-arm64_bgS.img.xz"
+      utm_url:
+        description: "LineageOS UTM VM bundle (zip)"
+        default: "https://github.com/jqssun/android-lineage-qemu/releases/download/v2026.11.29/UTM-VM-lineage-24.0-20261129-jqssun-virtio_arm64only.zip"
+      boot_timeout_min:
+        description: "Time limit per boot attempt, minutes"
+        default: "25"
+
+permissions:
+  contents: read
+
+env:
+  OTA_BASE: https://github.com/${{ github.repository }}/releases/download/ota
+  A11_URL: https://dl.google.com/android/repository/sys-img/android/arm64-v8a-30_r02.zip
+  R: vm-results
+
+jobs:
+  vmcheck:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            qemu-system-arm qemu-utils device-tree-compiler erofs-utils mtools e2fsprogs \
+            lz4 cpio unzip xz-utils curl python3 python3-jsonschema
+          qemu-system-aarch64 --version | head -1
+          mkdir -p "$R/status" work
+          df -h . | tail -1
+
+      - name: Validate inputs
+        env:
+          GSI_TAG: ${{ inputs.gsi_tag }}
+          GSI_ASSET: ${{ inputs.gsi_asset }}
+          UTM_URL: ${{ inputs.utm_url }}
+          BOOT_TIMEOUT_MIN: ${{ inputs.boot_timeout_min }}
+        run: |
+          set -euo pipefail
+          [[ "$GSI_TAG" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::bad gsi_tag"; exit 1; }
+          [[ "$GSI_ASSET" =~ ^[A-Za-z0-9._-]+\.img\.xz$ ]] || { echo "::error::gsi_asset must be an .img.xz file name"; exit 1; }
+          [[ "$UTM_URL" =~ ^https://[A-Za-z0-9._~:/?#@!\&=+%-]+\.zip$ ]] || { echo "::error::utm_url must be an https URL of a zip"; exit 1; }
+          if ! [[ "$BOOT_TIMEOUT_MIN" =~ ^[0-9]{1,3}$ ]] || (( BOOT_TIMEOUT_MIN < 1 || BOOT_TIMEOUT_MIN > 40 )); then
+            echo "::error::boot_timeout_min must be 1..40"; exit 1
+          fi
+          {
+            echo "GSI_TAG=$GSI_TAG"; echo "GSI_ASSET=$GSI_ASSET"; echo "UTM_URL=$UTM_URL"
+            echo "BOOT_TIMEOUT_MIN=$BOOT_TIMEOUT_MIN"
+            # The control run only has to show that the harness brings the VM up.
+            echo "CONTROL_TIMEOUT_MIN=$(( BOOT_TIMEOUT_MIN < 15 ? BOOT_TIMEOUT_MIN : 15 ))"
+          } >> "$GITHUB_ENV"
+
+      # run_step <name> <gating|report> <description> -- command...
+      # Records the exit status and output in vm-results/status/ and never stops the job,
+      # so results.md and the artifact are always produced; the last step does the gating.
+      - name: Step helper
+        run: |
+          cat > work/run_step.sh <<'EOF'
+          run_step() {
+            local name="$1" kind="$2" desc="$3"; shift 4
+            echo "::group::$desc"
+            printf '%s\n' "$desc" > "$R/status/$name.desc"
+            [[ "$kind" == gating ]] && : > "$R/status/$name.gating"
+            local rc=0
+            "$@" > >(tee "$R/status/$name.log") 2>&1 || rc=$?
+            echo "$rc" > "$R/status/$name.rc"
+            echo "::endgroup::"
+            if [[ $rc -ne 0 ]]; then echo "::warning::$desc: exit $rc ($kind)"; fi
+            return 0
+          }
+          EOF
+
+      - name: Download the GSI and tie it to the live OTA manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$R/manifest" work/gsi
+          for t in gsi chagalllte; do
+            curl -fsSL --retry 5 --retry-delay 5 -H 'Cache-Control: no-cache' \
+              -o "$R/manifest/experience-ui-11-$t.json" "$OTA_BASE/experience-ui-11-$t.json"
+          done
+          gh release download "$GSI_TAG" --pattern "$GSI_ASSET" --dir work/gsi
+          python3 -I - "work/gsi/$GSI_ASSET" "$R/manifest/experience-ui-11-gsi.json" "$GSI_TAG" "$GSI_ASSET" "$R/gsi.json" <<'EOF'
+          import hashlib, json, os, sys
+          path, manifest, tag, asset, out = sys.argv[1:]
+          h = hashlib.sha256()
+          with open(path, "rb") as f:
+              for block in iter(lambda: f.read(1 << 20), b""):
+                  h.update(block)
+          stable = json.load(open(manifest))["channels"]["stable"]
+          info = {"tag": tag, "asset": asset, "size": os.path.getsize(path), "sha256": h.hexdigest(),
+                  "manifest_version": stable.get("version"), "manifest_build_number": stable.get("build_number"),
+                  "manifest_variant": stable.get("variant"), "manifest_url": stable.get("url"),
+                  "manifest_size": stable.get("size"), "manifest_sha256": stable.get("sha256")}
+          info["matches_manifest"] = (info["size"] == info["manifest_size"]
+                                      and info["sha256"] == str(info["manifest_sha256"]).lower())
+          if not str(info["manifest_url"]).endswith(f"/{tag}/{asset}"):
+              info["note"] = f"channels.stable.url points at {info['manifest_url']}, not at {tag}/{asset}"
+          json.dump(info, open(out, "w"), indent=2)
+          print(json.dumps(info, indent=2))
+          EOF
+          source work/run_step.sh
+          run_step gsi-is-manifest-file gating "Downloaded GSI equals channels.stable of the live gsi OTA manifest (size + sha256)" -- \
+            python3 -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["matches_manifest"] else 1)' "$R/gsi.json"
+          xz -dc -T0 "work/gsi/$GSI_ASSET" | dd of=work/gsi/system.img bs=4M conv=sparse status=none
+          rm -f "work/gsi/$GSI_ASSET"
+          python3 -I - work/gsi/system.img "$R/gsi.json" <<'EOF'
+          import hashlib, json, os, sys
+          h = hashlib.sha256()
+          with open(sys.argv[1], "rb") as f:
+              for block in iter(lambda: f.read(1 << 20), b""):
+                  h.update(block)
+          info = json.load(open(sys.argv[2]))
+          info.update(raw_size=os.path.getsize(sys.argv[1]), raw_sha256=h.hexdigest())
+          json.dump(info, open(sys.argv[2], "w"), indent=2)
+          EOF
+          ls -ls work/gsi/system.img
+
+      - name: OTA manifest checks (own format and LineageOS schema)
+        run: |
+          set -uo pipefail
+          source work/run_step.sh
+          for t in gsi chagalllte; do
+            run_step "ota-manifest-$t" gating "check-ota-manifest.py on the live $t manifest" -- \
+              python3 -I scripts/rom/check-ota-manifest.py "$OTA_BASE/experience-ui-11-$t.json"
+            run_step "lineage-schema-$t" gating "check-lineage-compat.py (LineageOS updater schema) on the live $t manifest" -- \
+              python3 -I scripts/rom/check-lineage-compat.py --manifest "$OTA_BASE/experience-ui-11-$t.json" --target "$t" \
+                --out "$R/manifest/lineage-$t.json" --report "$R/lineage-$t.report.json"
+          done
+
+      - name: Static verification of the system image
+        run: |
+          set -uo pipefail
+          source work/run_step.sh
+          build="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifest_build_number"])' "$R/gsi.json")"
+          # arm64_bgS = GApps edition, arm64_bvS = Vanilla (see scripts/gsi/repack.sh)
+          edition=Vanilla; [[ "$GSI_ASSET" == *_bgS.img.xz ]] && edition=GApps
+          args=(work/gsi/system.img --edition "$edition" --expect-build-number "$build" --expect-channel stable
+                --expect-ota-manifest "$OTA_BASE/experience-ui-11-gsi.json" --report "$R/verify-system-image.json")
+          # aapt2 from the SDK preinstalled on the runner enables the privileged-permission check.
+          BT="$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* 2>/dev/null | sort -V | tail -1 || true)"
+          [[ -n "$BT" && -x "$BT/aapt2" ]] && args+=(--aapt2 "$BT/aapt2")
+          run_step verify-system-image gating "verify-system-image.py (static image checks, no boot)" -- \
+            python3 -I scripts/rom/verify-system-image.py "${args[@]}"
+
+      - name: Extract the UTM bundle
+        run: |
+          set -uo pipefail
+          source work/run_step.sh
+          run_step utm-extract gating "utm-extract.sh: take the UTM bundle apart" -- \
+            bash scripts/test/utm-extract.sh "$UTM_URL" work/utm
+          mkdir -p "$R/utm"
+          cp work/utm/system-info.json work/utm/cmdline.txt work/utm/bootconfig.txt "$R/utm/" 2>/dev/null || true
+          cp -r work/utm/config "$R/utm/config" 2>/dev/null || true
+          df -h . | tail -1
+
+      - name: Android 11 reference vendor (emulator image)
+        run: |
+          set -euo pipefail
+          mkdir -p work/a11
+          curl -fsSL --retry 5 --retry-delay 5 -C - -o work/a11.zip "$A11_URL"
+          sha256sum work/a11.zip | tee "$R/a11-image.sha256"
+          # Everything except the 3.2 GiB system.img, which is not used.
+          unzip -q -o work/a11.zip 'arm64-v8a/kernel-ranchu' 'arm64-v8a/ramdisk.img' 'arm64-v8a/vendor.img' \
+            'arm64-v8a/build.prop' 'arm64-v8a/source.properties' -d work/a11
+          rm -f work/a11.zip
+          cp work/a11/arm64-v8a/build.prop work/a11/arm64-v8a/source.properties "$R/" 2>/dev/null || true
+          ls -l work/a11/arm64-v8a
+
+      - name: Static Treble compatibility
+        run: |
+          set -uo pipefail
+          source work/run_step.sh
+          # Observed when this workflow was written (Experience UI 1.0.0 GSI, SDK 30): the UTM VM's
+          # vendor is Android 17 / vendor API 202604, newer than the GSI, so the pairing is
+          # INCOMPATIBLE by the Treble rules. That is recorded as the expected verdict; the step
+          # fails only if the verdict changes.
+          run_step treble-utm gating "Treble check vs the UTM VM vendor (expected: incompatible, as observed locally)" -- \
+            python3 -I scripts/rom/check-treble-compat.py work/gsi/system.img work/utm/vendor.img \
+              --label "GSI vs LineageOS UTM VM vendor (expected incompatible: vendor newer than the GSI, as observed locally)" \
+              --expect incompatible --report "$R/treble-utm.json"
+          # Observed locally: COMPATIBLE with Google's Android 11 arm64 emulator vendor (all five rules).
+          run_step treble-a11 gating "Treble check vs the Android 11 reference vendor (expected: compatible, as observed locally)" -- \
+            python3 -I scripts/rom/check-treble-compat.py work/gsi/system.img work/a11/arm64-v8a/vendor.img \
+              --label "GSI vs Android 11 arm64 emulator vendor (expected compatible, as observed locally)" \
+              --expect compatible --report "$R/treble-a11.json"
+
+      # ---- Boot attempts: milestone-graded, never gating ---------------------------------
+      - name: "Boot control: unmodified UTM VM"
+        continue-on-error: true
+        run: |
+          bash scripts/test/gsi-vm-boot.sh utm-control --utm work/utm --out "$R/boot-utm-control" \
+            --timeout-min "$CONTROL_TIMEOUT_MIN"
+
+      - name: "Boot A: UTM VM with the GSI as /system"
+        continue-on-error: true
+        run: |
+          bash scripts/test/gsi-vm-boot.sh utm-gsi --utm work/utm --gsi work/gsi/system.img \
+            --out "$R/boot-utm-gsi" --timeout-min "$BOOT_TIMEOUT_MIN"
+
+      - name: "Boot B: Android 11 reference vendor, unmodified, with the GSI as /system"
+        continue-on-error: true
+        run: |
+          bash scripts/test/gsi-vm-boot.sh a11-gsi --a11 work/a11/arm64-v8a --gsi work/gsi/system.img \
+            --out "$R/boot-a11-gsi" --timeout-min "$BOOT_TIMEOUT_MIN"
+
+      - name: "Boot B with the vendor fixture adapted to the harness"
+        continue-on-error: true
+        run: |
+          bash scripts/test/gsi-vm-boot.sh a11-gsi --a11 work/a11/arm64-v8a --gsi work/gsi/system.img \
+            --out "$R/boot-a11-gsi-fixup" --vendor-fixup drop-32bit-selftest,no-logical-fstab \
+            --timeout-min "$BOOT_TIMEOUT_MIN"
+
+      - name: Write results.md
+        if: always()
+        run: |
+          python3 -I scripts/test/vmcheck-report.py "$R" || echo "::warning::could not write results.md"
+          if [[ -f "$R/results.md" ]]; then
+            # The step summary is limited to 1 MiB; results.md is far smaller, cap it anyway.
+            head -c 900000 "$R/results.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          du -sh "$R" || true
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gsi-vmcheck-results
+          path: vm-results/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Gate on the static checks
+        if: always()
+        run: |
+          set -uo pipefail
+          failed=0
+          for g in "$R"/status/*.gating; do
+            [[ -e "$g" ]] || continue
+            name="$(basename "$g" .gating)"
+            rc="$(cat "$R/status/$name.rc" 2>/dev/null || echo missing)"
+            if [[ "$rc" != 0 ]]; then
+              echo "::error::$(cat "$R/status/$name.desc" 2>/dev/null || echo "$name"): exit $rc"
+              failed=1
+            fi
+          done
+          for must in gsi-is-manifest-file ota-manifest-gsi ota-manifest-chagalllte lineage-schema-gsi lineage-schema-chagalllte \
+                      verify-system-image utm-extract treble-utm treble-a11; do
+            [[ -f "$R/status/$must.rc" ]] || { echo "::error::step '$must' did not run"; failed=1; }
+          done
+          [[ $failed -eq 0 ]] && echo "All gating checks passed. Boot attempts are reported in results.md and do not gate."
+          exit $failed
