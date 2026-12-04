@@ -8,11 +8,11 @@ native applications and its own branding on **LineageOS 18.1** with the
 
 | | |
 |---|---|
-| OS | Experience UI 1.0 (`ro.experience.version=1.0.0`) |
+| OS | Experience UI 1.0.1 (`ro.experience.version=1.0.1`) |
 | Platform | Android 11, SDK 30 — base LineageOS 18.1 + TrebleDroid |
 | Target | `lineage_experience_arm64_bvN-userdebug` → `system.img` (ARM64 A/B SAR GSI) |
 | Manufacturer / model (system partition) | Experience / Experience Device |
-| Build display | `Experience UI 1.0 (EXP1.0.0.<UTC build id>.userdebug)` |
+| Build display | `Experience UI 1.0.1 (EXP1.0.1.<UTC build id>.userdebug)` |
 | Distribution | GitHub Releases (draft pre-releases until boot-verified) |
 
 > **Status, honestly stated.** The 14 Experience apps build, pass their 220 unit tests
@@ -140,7 +140,7 @@ image, e.g. AndyYan's `lineage-18.1-20240121-UNOFFICIAL-arm64_bgS.img.xz` (GApps
 ```bash
 export ANDROID_HOME=~/android-sdk     # build-tools 35, platforms;android-30 and 35
 EXPERIENCE_EDITION=GApps scripts/gsi/repack.sh lineage-18.1-20240121-UNOFFICIAL-arm64_bgS.img.xz out/gsi
-# -> out/gsi/release/ExperienceUI-1.0.0-<build id>-arm64_bgS-repack.img.xz (+ SHA256SUMS, reports)
+# -> out/gsi/release/ExperienceUI-1.0.1-<build id>-arm64_bgS-repack.img.xz (+ SHA256SUMS, reports)
 ```
 
 Or run the **Experience UI GSI** workflow (`experience-ui-gsi-repack.yml`, GitHub-hosted),
@@ -260,12 +260,12 @@ There is no verified device yet; read [docs/compatibility.md](docs/compatibility
 On an unlocked A/B device with dynamic partitions:
 
 ```bash
-xz -d ExperienceUI-1.0.0-<build>-arm64_bvN-userdebug.img.xz
-sha256sum -c ExperienceUI-1.0.0-<build>-arm64_bvN-userdebug.img.sha256
+xz -d ExperienceUI-1.0.1-<build>-arm64_bvN-userdebug.img.xz
+sha256sum -c ExperienceUI-1.0.1-<build>-arm64_bvN-userdebug.img.sha256
 adb reboot bootloader
 fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img   # vbmeta from your stock firmware
 fastboot reboot fastboot                       # fastbootd, for dynamic partitions
-fastboot flash system ExperienceUI-1.0.0-<build>-arm64_bvN-userdebug.img
+fastboot flash system ExperienceUI-1.0.1-<build>-arm64_bvN-userdebug.img
 fastboot -w                                    # wipes userdata
 fastboot reboot
 ```

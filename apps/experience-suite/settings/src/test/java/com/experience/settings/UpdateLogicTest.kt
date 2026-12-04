@@ -20,7 +20,7 @@ class UpdateLogicTest {
     private fun manifest(stableUrl: String? = "https://example.org/eui-20250301.img.xz", betaUrl: String? = null, sdk: Int = 30, schema: Int = 1, stableBuild: String = "20250301.1") = """
         {"schema_version":$schema,"product":"Experience UI","android_version":"11","sdk":$sdk,
          "channels":{
-           "stable":{"version":"1.0.0","build_number":"$stableBuild","display":"Experience UI 1.0","date":"2025-03-01",
+           "stable":{"version":"1.0.1","build_number":"$stableBuild","display":"Experience UI 1.0.1","date":"2025-03-01",
                      "variant":"arm64_bvN","url":${stableUrl?.let { "\"$it\"" } ?: "null"},"size":1234,"sha256":"${sha.uppercase()}",
                      "changelog":"First stable","boot_tested":true},
            "beta":{"version":"1.1.0","build_number":"20250410.0","display":"Experience UI 1.1 Beta","date":"2025-04-10",
@@ -90,10 +90,10 @@ class UpdateLogicTest {
     }
 
     @Test fun installStepsUseRecoveryForDeviceZips() {
-        val steps = UpdateLogic.installSteps("ExperienceUI-1.0.0-chagalllte.zip", "/sdcard/updates")
+        val steps = UpdateLogic.installSteps("ExperienceUI-1.0.1-chagalllte.zip", "/sdcard/updates")
         assertTrue(steps.any { it.contains("adb reboot recovery") })
-        assertTrue(steps.any { it.contains("ExperienceUI-1.0.0-chagalllte.zip in /sdcard/updates") })
-        assertTrue(steps.any { it.contains("adb sideload ExperienceUI-1.0.0-chagalllte.zip") })
+        assertTrue(steps.any { it.contains("ExperienceUI-1.0.1-chagalllte.zip in /sdcard/updates") })
+        assertTrue(steps.any { it.contains("adb sideload ExperienceUI-1.0.1-chagalllte.zip") })
         assertFalse(steps.any { it.contains("fastboot") })
     }
 
@@ -103,20 +103,20 @@ class UpdateLogicTest {
         val json = """
             {"schema_version":1,"product":"Experience UI","android_version":"11","sdk":30,"device":"chagalllte",
              "channels":{
-               "stable":{"version":"1.0.0","build_number":"EXP1.0.0.202612020101.userdebug","display":"Experience UI 1.0",
+               "stable":{"version":"1.0.1","build_number":"EXP1.0.1.202612020101.userdebug","display":"Experience UI 1.0.1",
                          "date":"2026-12-02","variant":"chagalllte",
-                         "url":"https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/experience-ui-1.0.0-chagalllte/ExperienceUI-1.0.0-chagalllte.zip",
+                         "url":"https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/experience-ui-1.0.1-chagalllte/ExperienceUI-1.0.1-chagalllte.zip",
                          "size":510000000,"sha256":"$sha","changelog":"First release","boot_tested":false},
-               "beta":{"version":"1.0.0","build_number":"EXP1.0.0.202612020101.userdebug","display":"Experience UI 1.0",
+               "beta":{"version":"1.0.1","build_number":"EXP1.0.1.202612020101.userdebug","display":"Experience UI 1.0.1",
                        "date":"2026-12-02","variant":"chagalllte",
-                       "url":"https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/experience-ui-1.0.0-chagalllte/ExperienceUI-1.0.0-chagalllte.zip",
+                       "url":"https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/experience-ui-1.0.1-chagalllte/ExperienceUI-1.0.1-chagalllte.zip",
                        "size":510000000,"sha256":"$sha","changelog":"First release","boot_tested":false}}}
         """.trimIndent()
         val m = UpdateLogic.parse(json)
-        assertEquals("ExperienceUI-1.0.0-chagalllte.zip", m.channels.getValue("stable").fileName)
+        assertEquals("ExperienceUI-1.0.1-chagalllte.zip", m.channels.getValue("stable").fileName)
         // Same build installed -> up to date; older build -> update available.
-        assertTrue(UpdateLogic.evaluate(m, "stable", "EXP1.0.0.202612020101.userdebug", 30) is UpdateStatus.UpToDate)
-        assertTrue(UpdateLogic.evaluate(m, "stable", "EXP1.0.0.202611291643.userdebug", 30) is UpdateStatus.Available)
+        assertTrue(UpdateLogic.evaluate(m, "stable", "EXP1.0.1.202612020101.userdebug", 30) is UpdateStatus.UpToDate)
+        assertTrue(UpdateLogic.evaluate(m, "stable", "EXP1.0.1.202611291643.userdebug", 30) is UpdateStatus.Available)
         assertTrue(UpdateLogic.DEFAULT_MANIFEST_URL.startsWith(UpdateLogic.OTA_BASE_URL))
     }
 

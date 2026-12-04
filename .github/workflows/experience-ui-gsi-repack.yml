@@ -37,7 +37,7 @@ on:
         default: false
       tag:
         description: "Release tag (when publishing)"
-        default: "experience-ui-1.0.0"
+        default: "experience-ui-1.0.1"
   push:
     paths:
       - "scripts/gsi/**"
@@ -125,7 +125,7 @@ jobs:
           openssl pkcs8 -inform DER -in "$WORK/keys/testkey.pk8" -out "$WORK/keys/testkey.key" -nocrypt
           openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
             -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
-          name="ExperienceUI-1.0.0-arm64_bgS"   # stable name: permanent download URL
+          name="ExperienceUI-1.0.1-arm64_bgS"   # stable name: permanent download URL
           python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/image/system.img" \
             --out "$WORK/out/flashable" --name "$name" \
             --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
@@ -186,7 +186,7 @@ jobs:
           ( cd assets && rm -f SHA256SUMS && sha256sum ./*.img.xz ./*.zip | sed 's# \./# #' > SHA256SUMS )
           python3 - <<'PY'
           import glob, json
-          notes = open("docs/releases/experience-ui-1.0.0.md").read().rstrip() + "\n\n## This build\n\n"
+          notes = open("docs/releases/experience-ui-1.0.1.md").read().rstrip() + "\n\n## This build\n\n"
           man = next((json.load(open(p)) for p in glob.glob("assets/repack-manifest.json")), {})
           if man:
               notes += f"- Build number: `{man.get('build_number','')}`\n"
@@ -209,7 +209,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          title="Experience UI 1.0 (Android 11 GSI)"
+          title="Experience UI 1.0.1 (Android 11 GSI)"
           [[ "${{ inputs.prerelease }}" == true ]] && title="$title - pre-release"
           bash scripts/ci/publish-release.sh '${{ inputs.tag }}' "$title" release-notes.md assets \
             "${{ inputs.prerelease }}" true
@@ -225,6 +225,6 @@ jobs:
           python3 -I scripts/rom/make-ota-manifest.py --file "$img" --target gsi --variant arm64_bgS \
             --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$img")" \
             --repack-manifest assets/repack-manifest.json \
-            --changelog "Experience UI 1.0: One UI-style Liquid Glass design, One UI Home launcher, Desktop Mode, 15 native apps." \
+            --changelog "Experience UI 1.0.1: One UI-style Liquid Glass design, One UI Home launcher, Desktop Mode, 15 native apps." \
             ${{ inputs.boot_tested && '--boot-tested' || '' }} --out experience-ui-11-gsi.json
           bash scripts/ci/publish-ota.sh experience-ui-11-gsi.json "$bn" "$tag"

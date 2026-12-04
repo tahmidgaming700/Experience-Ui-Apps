@@ -15,7 +15,7 @@ on:
     inputs:
       apps_tag:
         description: "Apps release whose published APKs are tested"
-        default: "experience-ui-1.0.0-apps-android9"
+        default: "experience-ui-1.0.1-apps-android9"
 
 permissions:
   contents: read

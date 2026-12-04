@@ -12,10 +12,10 @@ on:
     inputs:
       tags:
         description: "Space-separated release tags to promote"
-        default: "experience-ui-1.0.0 experience-ui-1.0.0-chagalllte experience-ui-1.0.0-apps-android9"
+        default: "experience-ui-1.0.1 experience-ui-1.0.1-chagalllte experience-ui-1.0.1-apps-android9"
       latest:
         description: "Tag to mark as the Latest release"
-        default: "experience-ui-1.0.0"
+        default: "experience-ui-1.0.1"
 
 permissions:
   contents: write

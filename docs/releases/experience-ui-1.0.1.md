@@ -1,6 +1,6 @@
-# Experience UI 1.0 — Android 11 GSI (ARM64, A/B, system-as-root)
+# Experience UI 1.0.1 — Android 11 GSI (ARM64, A/B, system-as-root)
 
-Experience UI 1.0 turns LineageOS 18.1 into a One UI-inspired system with a **Liquid Glass**
+Experience UI 1.0.1 turns LineageOS 18.1 into a One UI-inspired system with a **Liquid Glass**
 design, a **One UI Home-style launcher**, **Desktop Mode** and **15 native Experience apps**,
 delivered as a **generic system image (GSI)** for Project Treble devices.
 
@@ -8,8 +8,8 @@ delivered as a **generic system image (GSI)** for Project Treble devices.
 
 | File | What it is | How you use it |
 |---|---|---|
-| `ExperienceUI-1.0.0-arm64_bgS.img.xz` | The system image (xz-compressed) | **The normal way in.** `xz -d`, then `fastboot flash system …` from fastbootd on an unlocked device. |
-| `ExperienceUI-1.0.0-arm64_bgS.zip` | The same image in a recovery installer, signed with the public AOSP test key | For recoveries that install system zips (A-only / non-dynamic devices). |
+| `ExperienceUI-1.0.1-arm64_bgS.img.xz` | The system image (xz-compressed) | **The normal way in.** `xz -d`, then `fastboot flash system …` from fastbootd on an unlocked device. |
+| `ExperienceUI-1.0.1-arm64_bgS.zip` | The same image in a recovery installer, signed with the public AOSP test key | For recoveries that install system zips (A-only / non-dynamic devices). |
 | `SHA256SUMS`, `*.sha256` | Checksums | Verify your download before flashing. |
 | `repack-manifest.json`, `verification.json` | Build provenance and the image checks this build passed | Audit what went into the image. |
 
@@ -20,9 +20,9 @@ number is in the image, `repack-manifest.json` and **Settings › System updates
 
 ```bash
 sha256sum -c SHA256SUMS                      # verify the download
-xz -d ExperienceUI-1.0.0-arm64_bgS.img.xz
+xz -d ExperienceUI-1.0.1-arm64_bgS.img.xz
 adb reboot fastboot                          # fastbootd
-fastboot flash system ExperienceUI-1.0.0-arm64_bgS.img
+fastboot flash system ExperienceUI-1.0.1-arm64_bgS.img
 fastboot -w && fastboot reboot               # -w erases data (needed when switching ROMs)
 
 # If it doesn't boot, disable verified boot with your device's stock vbmeta:
@@ -30,7 +30,7 @@ fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img
 ```
 
 **Android-version rule:** a GSI must be **at least** the Android version of the device's
-vendor partition. Experience UI 1.0 is Android 11, so it does not boot on devices whose
+vendor partition. Experience UI 1.0.1 is Android 11, so it does not boot on devices whose
 vendor is Android 12 or newer. Check your device in the
 [compatibility notes](https://github.com/tahmidgaming700/Experience-Ui-Apps/blob/main/docs/compatibility.md).
 

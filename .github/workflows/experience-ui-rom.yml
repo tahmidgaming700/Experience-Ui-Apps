@@ -92,7 +92,7 @@ jobs:
         run: |
           python3 -I scripts/rom/verify-system-image.py out/dist/system.img \
             --report out/dist/verification.json \
-            --expect-build-number "EXP1.0.0.${{ steps.id.outputs.build_id }}.userdebug"
+            --expect-build-number "EXP1.0.1.${{ steps.id.outputs.build_id }}.userdebug"
 
       - name: Package release assets
         run: bash scripts/rom/package-release.sh
@@ -134,7 +134,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          if [[ "$GITHUB_REF_TYPE" != tag ]]; then tag="experience-ui-1.0.0-build-$BUILD_ID"; fi
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then tag="experience-ui-1.0.1-build-$BUILD_ID"; fi
           python3 -I - release/build-info.json > notes.md <<'PY'
           import json, sys
           i = json.load(open(sys.argv[1]))
@@ -150,5 +150,5 @@ jobs:
                 "device you can recover; see docs/compatibility.md and the README.")
           PY
           gh release create "$tag" release/* --draft --prerelease \
-            --title "Experience UI 1.0 build $BUILD_ID (unverified pre-release)" \
+            --title "Experience UI 1.0.1 build $BUILD_ID (unverified pre-release)" \
             --notes-file notes.md --target "$GITHUB_SHA"

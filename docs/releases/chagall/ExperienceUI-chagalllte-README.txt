@@ -1,7 +1,7 @@
-Experience UI 1.0 for Samsung Galaxy Tab S 10.5 (chagalllte / SM-T805)
+Experience UI 1.0.1 for Samsung Galaxy Tab S 10.5 (chagalllte / SM-T805)
 =====================================================================
-File: ExperienceUI-1.0.0-202611230505-chagalllte.zip
-Build: EXP1.0.0.202611230505.userdebug   Edition: Vanilla (no Google apps)
+File: ExperienceUI-1.0.1-202611230505-chagalllte.zip
+Build: EXP1.0.1.202611230505.userdebug   Edition: Vanilla (no Google apps)
 Android 11 (SDK 30), 32-bit ARM. NOT boot-tested by me - your tablet is the first.
 
 What this is
@@ -23,13 +23,13 @@ as Home in the Setup Wizard or in Settings > Apps > Default apps.
 Install (bootloader already unlocked; you flashed LineageOS, so you have a recovery)
 -----------------------------------------------------------------------------------
 This is a clean flash of system+boot. BACK UP first.
-  1. Verify the download:   sha256sum -c ExperienceUI-1.0.0-202611230505-chagalllte.zip.sha256
+  1. Verify the download:   sha256sum -c ExperienceUI-1.0.1-202611230505-chagalllte.zip.sha256
   2. Reboot to recovery (LineageOS recovery or TWRP).
   3. Recommended clean install:
        - Wipe > Factory reset (data). (Dirty-flashing over stock Lineage may work but
          clean is safest for a first try.)
   4. Install / Apply update > from this zip (adb sideload or from internal/SD):
-       adb sideload ExperienceUI-1.0.0-202611230505-chagalllte.zip
+       adb sideload ExperienceUI-1.0.1-202611230505-chagalllte.zip
   5. Reboot. First boot takes a few minutes; the Experience Setup Wizard runs.
 
 Notes / honesty

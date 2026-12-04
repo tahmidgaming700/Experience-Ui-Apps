@@ -217,13 +217,13 @@ def main():
             rep.check("ARM ABI", abilist.startswith(("arm64-v8a", "armeabi-v7a")), abilist)
         rep.check("security patch level recorded", re.fullmatch(r"\d{4}-\d{2}-\d{2}", info["ro.build.version.security_patch"] or "") is not None,
                   info["ro.build.version.security_patch"])
-        rep.check("Experience version 1.0.0", info["ro.experience.version"] == "1.0.0", info["ro.experience.version"])
-        rep.check("Experience display version", info["ro.experience.display.version"] == "Experience UI 1.0",
+        rep.check("Experience version 1.0.1", info["ro.experience.version"] == "1.0.1", info["ro.experience.version"])
+        rep.check("Experience display version", info["ro.experience.display.version"] == "Experience UI 1.0.1",
                   info["ro.experience.display.version"])
-        rep.check("display ID starts with Experience UI 1.0", info["ro.build.display.id"].startswith("Experience UI 1.0"),
+        rep.check("display ID starts with Experience UI 1.0.1", info["ro.build.display.id"].startswith("Experience UI 1.0.1"),
                   info["ro.build.display.id"])
         bn = info["ro.experience.build.number"]
-        rep.check("Experience build number", re.fullmatch(r"EXP1\.0\.0\.\d{12}\.(userdebug|user|eng)", bn) is not None, bn)
+        rep.check("Experience build number", re.fullmatch(r"EXP1\.0\.1\.\d{12}\.(userdebug|user|eng)", bn) is not None, bn)
         if a.expect_build_number:
             rep.check("build number matches expected", bn == a.expect_build_number, a.expect_build_number)
         if a.profile == "gsi":

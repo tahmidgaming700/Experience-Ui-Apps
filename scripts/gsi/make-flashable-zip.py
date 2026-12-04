@@ -41,7 +41,7 @@ abort()    { ui_print "$1"; exit 1; }
 
 ui_print " "
 ui_print "============================================"
-ui_print " Experience UI 1.0 (Android 11 GSI)"
+ui_print " Experience UI 1.0.1 (Android 11 GSI)"
 ui_print "============================================"
 ui_print " "
 
@@ -84,11 +84,11 @@ exit 0
 """
 
 UPDATER_SCRIPT = (
-    'ui_print("Experience UI 1.0 (Android 11 GSI)");\n'
+    'ui_print("Experience UI 1.0.1 (Android 11 GSI)");\n'
     'ui_print("Installation is handled by update-binary.");\n'
 )
 
-README = """Experience UI 1.0 - flashable zip ({name})
+README = """Experience UI 1.0.1 - flashable zip ({name})
 ======================================================================
 
 Contents: system.img (Experience UI, Android 11 ARM64 A/B GSI) in a recovery-style

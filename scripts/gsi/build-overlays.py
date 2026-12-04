@@ -87,7 +87,7 @@ def build(a, name, package, manifest_xml, res_dir, work):
     unsigned = os.path.join(mdir, "unsigned.apk")
     run([a.aapt2, "link", "-o", unsigned, "--manifest", manifest, "-I", a.android_jar,
          "--min-sdk-version", "30", "--target-sdk-version", "30",
-         "--version-code", "10000", "--version-name", "1.0.0", flat])
+         "--version-code", "10001", "--version-name", "1.0.1", flat])
     aligned = os.path.join(mdir, "aligned.apk")
     run([a.zipalign, "-p", "-f", "4", unsigned, aligned])
     out = os.path.join(a.out, name + ".apk")

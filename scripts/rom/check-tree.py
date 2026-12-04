@@ -63,7 +63,7 @@ def check_versions():
     vmk = read(os.path.join(VENDOR, "config", "version.mk"))
     major = re.search(r"EXPERIENCE_VERSION_MAJOR := (\d+)", vmk).group(1)
     minor = re.search(r"EXPERIENCE_VERSION_MINOR := (\d+)", vmk).group(1)
-    patch = re.search(r"EXPERIENCE_VERSION_PATCH := (\d+)", vmk).group(1)
+    display = f"Experience UI {version}"
     version = f"{major}.{minor}.{patch}"
     display = f"Experience UI {major}.{minor}"
     prop = read(os.path.join(VENDOR, "config", "experience.prop"))
