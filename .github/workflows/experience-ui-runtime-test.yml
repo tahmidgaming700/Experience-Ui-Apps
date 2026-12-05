@@ -1,0 +1,65 @@
+name: Runtime test (Android 11 emulator)
+
+# Boots a real Android 11 (API 30) x86_64 emulator with KVM, installs the 15 APKs
+# exactly as published in the apps release (same code the ROMs ship), launches each one
+# and checks it stays up without a crash or ANR, then exercises the launcher drawer,
+# the Desktop preview and Settings › System updates against the live OTA manifest.
+# Screenshots, logcat excerpts and results.md are uploaded as an artifact.
+
+on:
+  # Push (workflow file only) registers the workflow so it can be dispatched by API.
+  push:
+    paths:
+      - ".github/workflows/experience-ui-runtime-test.yml"
+  workflow_dispatch:
+    inputs:
+      apps_tag:
+        description: "Apps release whose published APKs are tested"
+        default: "experience-ui-1.0.1-apps-android9"
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download the published APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p apks
+          gh release download "${{ inputs.apps_tag }}" --pattern 'Experience*.apk' --dir apks
+          ls -la apks; test "$(ls apks/*.apk | wc -l)" -eq 15
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot Android 11 and run the smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash scripts/test/runtime-smoke.sh apks runtime-results
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-test-results
+          path: runtime-results/
+          if-no-files-found: warn
+          retention-days: 30

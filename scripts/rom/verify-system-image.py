@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Static validation of an Experience UI system image (no boot involved).
+
+Checks, and records in a JSON report:
+  * image format: Android sparse or raw ext4; ext4 superblock, block size, size
+  * AVB: presence of an AVB footer (hashtree) at the end of the image
+  * system-as-root layout: / holds init, the system/ directory and system/build.prop
+  * build properties: Android 11 / SDK 30 / arm64 ABI list, Experience identity props,
+    display ID, default sounds; the security patch level is reported, never assumed
+  * Experience apps installed in the right partition directories; replaced apps absent
+  * permissions/sysconfig XML, boot animation, wallpapers, sounds, accent overlays
+
+This is image validation only. It says nothing about whether the image boots on a
+device; see docs/compatibility.md for boot-test evidence.
+
+  verify-system-image.py system.img [--report report.json] [--expect-build-number N]
+
+Requires debugfs (e2fsprogs). Exit status is non-zero if any check fails.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+SPARSE_MAGIC = 0xED26FF3A
+EXT4_MAGIC = 0xEF53
+
+PRIV_APPS = ["ExperienceLauncher", "ExperienceSettings", "ExperienceSetupWizard", "ExperienceDialer"]
+APPS = ["ExperienceMessages", "ExperienceFiles", "ExperienceContacts", "ExperienceNotes", "ExperienceClock", "ExperienceCalendar",
+        "ExperienceCalculator", "ExperienceGallery", "ExperienceCamera", "ExperienceConverter", "ExperienceDesktop"]
+REPLACED = ["LineageSetupWizard", "Provision", "Updater", "Contacts", "DeskClock", "Etar", "ExactCalculator"]
+ACCENTS = ["Indigo", "Azure", "Teal", "Verdant", "Amber", "Coral", "Rose", "Violet", "Graphite"]
+
+
+class Report:
+    def __init__(self):
+        self.checks = []
+        self.info = {}
+
+    def check(self, name, ok, detail=""):
+        self.checks.append({"check": name, "ok": bool(ok), "detail": detail})
+        mark = "PASS" if ok else "FAIL"
+        print(f"[{mark}] {name}" + (f": {detail}" if detail else ""))
+        return ok
+
+    @property
+    def ok(self):
+        return all(c["ok"] for c in self.checks)
+
+
+def unsparse(src, dst):
+    """Convert an Android sparse image to a raw image (format v1.0)."""
+    with open(src, "rb") as f, open(dst, "wb") as out:
+        hdr = f.read(28)
+        magic, major, minor, fhs, chs, blk, total_blks, total_chunks, _crc = struct.unpack("<IHHHHIIII", hdr)
+        if magic != SPARSE_MAGIC or major != 1:
+            raise ValueError("not an Android sparse image v1")
+        f.seek(fhs)
+        for _ in range(total_chunks):
+            ctype, _res, csz, tsz = struct.unpack("<HHII", f.read(chs)[:12])
+            data_len = tsz - chs
+            if ctype == 0xCAC1:    # RAW
+                remaining = data_len
+                while remaining:
+                    buf = f.read(min(remaining, 1 << 20))
+                    out.write(buf)
+                    remaining -= len(buf)
+            elif ctype == 0xCAC2:  # FILL
+                pattern = f.read(4)
+                out.write(pattern * (csz * blk // 4))
+            elif ctype == 0xCAC3:  # DONT_CARE
+                out.seek(csz * blk, 1)
+            elif ctype == 0xCAC4:  # CRC32
+                f.read(data_len)
+            else:
+                raise ValueError(f"unknown chunk type {ctype:#x}")
+        out.truncate(total_blks * blk)
+    return blk, total_blks
+
+
+def debugfs(image, command):
+    r = subprocess.run(["debugfs", "-R", command, image], capture_output=True, text=True)
+    return r.returncode, r.stdout
+
+
+def exists(image, path):
+    rc, out = debugfs(image, f"stat {path}")
+    return rc == 0 and "Inode:" in out
+
+
+def cat(image, path):
+    rc, out = debugfs(image, f"cat {path}")
+    return out if rc == 0 else None
+
+
+def dump(image, path, dest):
+    """Copy a file out of the ext4 image (debugfs dump); True if it worked."""
+    rc, _ = debugfs(image, f'dump "{path}" "{dest}"')
+    return rc == 0 and os.path.isfile(dest) and os.path.getsize(dest) > 0
+
+
+def privileged_permissions(aapt2, framework_res):
+    """Names of permissions whose protectionLevel has the privileged flag (0x10)."""
+    out = subprocess.run([aapt2, "dump", "xmltree", framework_res, "--file", "AndroidManifest.xml"],
+                         capture_output=True, text=True).stdout
+    priv, name = set(), None
+    for line in out.splitlines():
+        m = re.search(r':name\(0x01010003\)="([^"]+)"', line)
+        if m:
+            name = m.group(1)
+        m = re.search(r':protectionLevel\(0x01010009\)=0x([0-9a-f]+)', line)
+        if m and name:
+            if int(m.group(1), 16) & 0x10:
+                priv.add(name)
+            name = None
+    return priv
+
+
+def requested_permissions(aapt2, apk):
+    out = subprocess.run([aapt2, "dump", "permissions", apk], capture_output=True, text=True).stdout
+    pkg = re.search(r"^package: (\S+)", out, re.M)
+    return (pkg.group(1) if pkg else None), set(re.findall(r"^uses-permission: name='([^']+)'", out, re.M))
+
+
+def parse_props(text):
+    props = {}
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            props[k] = v  # later definitions win, like init
+    return props
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("image")
+    ap.add_argument("--report")
+    ap.add_argument("--expect-build-number")
+    ap.add_argument("--edition", default="Vanilla", help="expected ro.experience.edition (Vanilla or GApps)")
+    ap.add_argument("--profile", choices=["gsi", "device"], default="gsi",
+                    help="gsi: generic arm64 image; device: a device build (any ABI, real device model)")
+    ap.add_argument("--expect-channel", help="expected ro.experience.release.channel")
+    ap.add_argument("--expect-ota-manifest", help="expected ro.experience.updater.uri")
+    ap.add_argument("--aapt2", help="aapt2 path: enables the privileged-permission allowlist check")
+    a = ap.parse_args()
+    if shutil.which("debugfs") is None:
+        sys.exit("debugfs (e2fsprogs) is required")
+
+    rep = Report()
+    size = os.path.getsize(a.image)
+    rep.info["image_bytes"] = size
+    tmp = tempfile.mkdtemp(prefix="expverify-")
+    try:
+        with open(a.image, "rb") as f:
+            magic = struct.unpack("<I", f.read(4))[0]
+        raw = a.image
+        if magic == SPARSE_MAGIC:
+            raw = os.path.join(tmp, "system.raw.img")
+            blk, blocks = unsparse(a.image, raw)
+            rep.info["format"] = "android-sparse"
+            rep.check("sparse image converts to raw", True, f"{blocks} x {blk} B")
+        else:
+            rep.info["format"] = "raw"
+        with open(raw, "rb") as f:
+            f.seek(1024)
+            sb = f.read(1024)
+        ext4 = struct.unpack_from("<H", sb, 56)[0] == EXT4_MAGIC
+        rep.check("ext4 superblock", ext4)
+        if not ext4:
+            raise SystemExit(1)
+        block_size = 1024 << struct.unpack_from("<I", sb, 24)[0]
+        blocks = struct.unpack_from("<I", sb, 4)[0]
+        rep.info["fs_block_size"] = block_size
+        rep.info["fs_bytes"] = block_size * blocks
+        rep.check("filesystem block size is 4096", block_size == 4096, str(block_size))
+
+        with open(raw, "rb") as f:
+            f.seek(-64, os.SEEK_END)
+            footer = f.read(64)
+        rep.info["avb_footer"] = footer[:4] == b"AVBf"
+        print(f"[INFO] AVB footer present: {rep.info['avb_footer']}")
+
+        # --- system-as-root layout --------------------------------------------------
+        rep.check("SAR layout: /system directory at image root", exists(raw, "/system"))
+        rep.check("SAR layout: /init at image root", exists(raw, "/init"))
+        rep.check("SAR layout: /system/build.prop", exists(raw, "/system/build.prop"))
+
+        props = {}
+        for p in ("/system/etc/prop.default", "/system/build.prop", "/system/product/build.prop"):
+            text = cat(raw, p)
+            rep.check(f"readable {p}", text is not None)
+            props.update(parse_props(text))
+        info = {k: props.get(k, "") for k in (
+            "ro.build.version.release", "ro.build.version.sdk", "ro.build.version.security_patch",
+            "ro.build.display.id", "ro.build.fingerprint", "ro.system.build.fingerprint",
+            "ro.system.product.cpu.abilist", "ro.product.cpu.abilist", "ro.product.system.model", "ro.product.system.brand",
+            "ro.experience.version", "ro.experience.display.version", "ro.experience.build.number",
+            "ro.experience.edition", "ro.experience.base", "ro.lineage.version",
+            "ro.experience.release.channel", "ro.experience.updater.uri", "ro.control_privapp_permissions",
+            "ro.config.ringtone", "ro.config.notification_sound", "ro.config.alarm_alert")}
+        rep.info["properties"] = info
+
+        rep.check("Android 11", info["ro.build.version.release"] == "11", info["ro.build.version.release"])
+        rep.check("SDK 30", info["ro.build.version.sdk"] == "30", info["ro.build.version.sdk"])
+        # Android 11 system images record the ABI list as ro.product.cpu.abilist in
+        # /system/build.prop; some builds also emit the partition-qualified name.
+        abilist = info["ro.system.product.cpu.abilist"] or info["ro.product.cpu.abilist"]
+        if a.profile == "gsi":
+            rep.check("arm64 ABI first", abilist.startswith("arm64-v8a"), abilist)
+        else:
+            rep.check("ARM ABI", abilist.startswith(("arm64-v8a", "armeabi-v7a")), abilist)
+        rep.check("security patch level recorded", re.fullmatch(r"\d{4}-\d{2}-\d{2}", info["ro.build.version.security_patch"] or "") is not None,
+                  info["ro.build.version.security_patch"])
+        rep.check("Experience version 1.0.1", info["ro.experience.version"] == "1.0.1", info["ro.experience.version"])
+        rep.check("Experience display version", info["ro.experience.display.version"] == "Experience UI 1.0.1",
+                  info["ro.experience.display.version"])
+        rep.check("display ID starts with Experience UI 1.0.1", info["ro.build.display.id"].startswith("Experience UI 1.0.1"),
+                  info["ro.build.display.id"])
+        bn = info["ro.experience.build.number"]
+        rep.check("Experience build number", re.fullmatch(r"EXP1\.0\.1\.\d{12}\.(userdebug|user|eng)", bn) is not None, bn)
+        if a.expect_build_number:
+            rep.check("build number matches expected", bn == a.expect_build_number, a.expect_build_number)
+        if a.profile == "gsi":
+            rep.check("system model", info["ro.product.system.model"] == "Experience Device", info["ro.product.system.model"])
+        # --- OTA updater wiring ------------------------------------------------------------
+        uri = info["ro.experience.updater.uri"]
+        rep.check("OTA manifest URL is HTTPS", uri.startswith("https://"), uri)
+        if a.expect_ota_manifest:
+            rep.check("OTA manifest URL matches this build", uri == a.expect_ota_manifest, uri)
+        if a.expect_channel:
+            rep.check(f"release channel {a.expect_channel}", info["ro.experience.release.channel"] == a.expect_channel,
+                      info["ro.experience.release.channel"])
+        rep.check(f"edition {a.edition}", info["ro.experience.edition"] == a.edition, info["ro.experience.edition"])
+        rep.check("default ringtone", info["ro.config.ringtone"] == "Experience_Horizon.ogg", info["ro.config.ringtone"])
+        rep.check("default notification sound", info["ro.config.notification_sound"] == "Experience_Bloom.ogg",
+                  info["ro.config.notification_sound"])
+        rep.check("default alarm", info["ro.config.alarm_alert"] == "Experience_Daybreak.ogg", info["ro.config.alarm_alert"])
+
+        # --- applications ---------------------------------------------------------------
+        for m in PRIV_APPS:
+            rep.check(f"priv-app {m}", exists(raw, f"/system/priv-app/{m}/{m}.apk"))
+        for m in APPS:
+            rep.check(f"app {m}", exists(raw, f"/system/app/{m}/{m}.apk"))
+        for m in REPLACED:
+            present = any(exists(raw, f"{d}/{m}") for d in ("/system/app", "/system/priv-app",
+                                                             "/system/product/app", "/system/product/priv-app",
+                                                             "/system/system_ext/app", "/system/system_ext/priv-app"))
+            rep.check(f"replaced app {m} not installed", not present)
+        rep.check("Launcher3/Trebuchet kept for recents",
+                  any(exists(raw, f"{d}/TrebuchetQuickStep") for d in ("/system/system_ext/priv-app", "/system/product/priv-app", "/system/priv-app")))
+
+        # --- configuration and assets ------------------------------------------------------
+        for p in ("/system/etc/permissions/privapp-permissions-experience.xml",
+                  "/system/etc/default-permissions/default-permissions-experience.xml",
+                  "/system/etc/sysconfig/sysconfig-experience.xml",
+                  "/system/media/bootanimation.zip",
+                  "/system/product/media/audio/ringtones/Experience_Horizon.ogg",
+                  "/system/product/media/audio/notifications/Experience_Bloom.ogg",
+                  "/system/product/media/audio/alarms/Experience_Daybreak.ogg",
+                  "/system/product/media/experience/wallpapers/experience_bloom.png"):
+            rep.check(f"file {p}", exists(raw, p))
+        for acc in ACCENTS:
+            rep.check(f"accent overlay {acc}", exists(raw, f"/system/product/overlay/ExperienceAccent{acc}/ExperienceAccent{acc}.apk")
+                      or exists(raw, f"/system/product/overlay/ExperienceAccent{acc}.apk"))
+        rep.check("file /system/product/media/experience/wallpapers/experience_glass.png",
+                  exists(raw, "/system/product/media/experience/wallpapers/experience_glass.png"))
+
+        # --- privileged permission allowlist (a gap stops Android 11 from booting when
+        #     ro.control_privapp_permissions=enforce) ---------------------------------------
+        rep.info["control_privapp_permissions"] = info["ro.control_privapp_permissions"] or "(unset)"
+        if a.aapt2:
+            fw = os.path.join(tmp, "framework-res.apk")
+            xml = os.path.join(tmp, "privapp.xml")
+            if not dump(raw, "/system/framework/framework-res.apk", fw):
+                rep.check("framework-res.apk readable", False)
+            elif not dump(raw, "/system/etc/permissions/privapp-permissions-experience.xml", xml):
+                rep.check("privapp allowlist readable", False)
+            else:
+                import xml.etree.ElementTree as ET
+                priv = privileged_permissions(a.aapt2, fw)
+                rep.check("platform privileged permissions found", len(priv) > 50, str(len(priv)))
+                allow = {p.get("package"): {q.get("name") for q in p.iter("permission")}
+                         for p in ET.parse(xml).getroot().iter("privapp-permissions")}
+                for m in PRIV_APPS:
+                    apk = os.path.join(tmp, f"{m}.apk")
+                    if not dump(raw, f"/system/priv-app/{m}/{m}.apk", apk):
+                        rep.check(f"privapp allowlist {m}", False, "apk not readable")
+                        continue
+                    pkg, req = requested_permissions(a.aapt2, apk)
+                    missing = sorted((req & priv) - allow.get(pkg, set()))
+                    rep.check(f"privapp allowlist {m}", not missing,
+                              ("missing " + ", ".join(missing)) if missing else f"{len(req & priv)} privileged permissions allowlisted")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    result = {"image": os.path.basename(a.image), "ok": rep.ok, "info": rep.info, "checks": rep.checks,
+              "note": f"Static image validation ({a.profile} profile); not a boot test."}
+    if a.report:
+        with open(a.report, "w") as f:
+            json.dump(result, f, indent=2)
+    failed = [c["check"] for c in rep.checks if not c["ok"]]
+    print(f"\n{len(rep.checks) - len(failed)}/{len(rep.checks)} checks passed")
+    sys.exit(0 if not failed else 1)
+
+
+if __name__ == "__main__":
+    main()

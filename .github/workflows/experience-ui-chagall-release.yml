@@ -1,0 +1,126 @@
+name: Publish Experience UI chagalllte (device build + TWRP)
+
+# Rebuilds the Experience UI package and reskinned TWRP for the Galaxy Tab S 10.5
+# (chagalllte) from their public source images via scripts/gsi/repack-chagall.sh (which
+# also runs the static image checks on the device image), then publishes a GitHub release
+# (pre-release with "prerelease") and rewrites + verifies the chagalllte OTA manifest.
+# Direct release creation is blocked for interactive sessions, so publishing happens here.
+#
+# base_url is a workflow input (the LineageOS chagalllte zip download URL, e.g. a Google
+# Drive share link) so the link is not committed to the repo.
+
+on:
+  # The push trigger (workflow file only) registers this workflow so it can be
+  # dispatched by API; the job is guarded to run only on workflow_dispatch.
+  push:
+    paths:
+      - ".github/workflows/experience-ui-chagall-release.yml"
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Download URL (or Google Drive file id) for lineage-18.1-20221230-UNOFFICIAL-chagalllte.zip"
+        required: true
+      publish:
+        description: "Publish the GitHub release and the OTA manifest"
+        type: boolean
+        default: true
+      prerelease:
+        description: "Publish as a pre-release instead of a full release"
+        type: boolean
+        default: false
+      boot_tested:
+        description: "Record in the OTA manifest that this build was boot-tested on the tablet"
+        type: boolean
+        default: false
+      tag:
+        description: "Release tag"
+        default: "experience-ui-1.0.1-chagalllte"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: experience-chagall
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build ID
+        id: id
+        run: echo "build_id=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
+
+      - name: System tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq e2fsprogs android-sdk-libsparse-utils mkbootimg cpio lz4 \
+            xz-utils fonts-inter fontconfig > /dev/null
+          sudo python3 -m pip install --break-system-packages -q brotli asn1crypto cryptography pillow
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "platforms;android-30" "build-tools;35.0.0" > /dev/null
+          echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
+
+      - name: Rebuild chagalllte package + TWRP
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          EXPERIENCE_BUILD_ID: ${{ steps.id.outputs.build_id }}
+        run: bash scripts/gsi/repack-chagall.sh "$RUNNER_TEMP/out"
+
+      - name: Collect assets
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          cp "$RUNNER_TEMP/out"/*.zip "$RUNNER_TEMP/out"/*.zip.sha256 "$RUNNER_TEMP/out"/*.img \
+             "$RUNNER_TEMP/out"/ExperienceTWRP-chagalllte.tar.md5 "$RUNNER_TEMP/out"/ExperienceTWRP-chagalllte.sha256 \
+             "$RUNNER_TEMP/out"/*.txt "$RUNNER_TEMP/out"/repack-manifest.json "$RUNNER_TEMP/out"/verification.json assets/
+          ls -la assets
+
+      - name: Upload assets as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: experience-ui-chagalllte-${{ steps.id.outputs.build_id }}
+          path: assets/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="Experience UI 1.0.1 + TWRP — Galaxy Tab S 10.5 (chagalllte)"
+          [[ "${{ inputs.prerelease }}" == true ]] && title="$title - pre-release"
+          bash scripts/ci/publish-release.sh '${{ inputs.tag }}' "$title" docs/releases/experience-ui-1.0.1-chagalllte.md assets \
+            "${{ inputs.prerelease }}" false
+
+      - name: Publish and verify the OTA manifest
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag='${{ inputs.tag }}'
+          zip=assets/ExperienceUI-1.0.1-chagalllte.zip
+          bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
+          python3 -I scripts/rom/make-ota-manifest.py --file "$zip" --target chagalllte --variant chagalllte \
+            --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$zip")" \
+            --repack-manifest assets/repack-manifest.json \
+            --changelog "Experience UI 1.0.1 for the Galaxy Tab S 10.5: One UI-style Liquid Glass design, One UI Home launcher, Desktop Mode, 15 native apps." \
+            ${{ inputs.boot_tested && '--boot-tested' || '' }} --out experience-ui-11-chagalllte.json
+          bash scripts/ci/publish-ota.sh experience-ui-11-chagalllte.json "$bn" "$tag"

@@ -1,0 +1,56 @@
+name: Promote Experience UI pre-releases to releases
+
+# Turns tested pre-releases into full releases without rebuilding them: clears the
+# pre-release flag, drops the " - pre-release" title suffix and marks one as Latest.
+# If docs/releases/<tag>.tests.md exists it is added to the release notes as the test
+# record (replacing a record added by an earlier run).
+
+on:
+  # Push (workflow file only) registers the workflow so it can be dispatched by API.
+  push:
+    paths:
+      - ".github/workflows/experience-ui-promote.yml"
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: "Space-separated release tags to promote"
+        default: "experience-ui-1.0.1 experience-ui-1.0.1-chagalllte experience-ui-1.0.1-apps-android9"
+      latest:
+        description: "Tag to mark as the Latest release"
+        default: "experience-ui-1.0.1"
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: docs/releases
+      - name: Promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for tag in ${{ inputs.tags }}; do
+            title="$(gh release view "$tag" --json name --jq .name)"
+            title="${title% - pre-release}"
+            latest=false; [[ "$tag" == "${{ inputs.latest }}" ]] && latest=true
+            gh release edit "$tag" --prerelease=false "--latest=$latest" --title "$title"
+            rec="docs/releases/$tag.tests.md"
+            if [[ -f "$rec" ]]; then
+              gh api "repos/$GH_REPO/releases/tags/$tag" --jq .body > body.md
+              python3 - body.md "$rec" <<'PY'
+          import sys
+          marker = "<!-- test-record -->"
+          body = open(sys.argv[1]).read().split(marker)[0].rstrip()
+          open(sys.argv[1], "w").write(body + "\n\n" + marker + "\n" + open(sys.argv[2]).read().strip() + "\n")
+          PY
+              gh release edit "$tag" --notes-file body.md
+            fi
+            gh release view "$tag" --json tagName,name,isPrerelease --jq '"\(.tagName): \(.name) prerelease=\(.isPrerelease)"'
+          done
