@@ -79,7 +79,7 @@ jobs:
             lz4 cpio unzip xz-utils curl python3 python3-jsonschema
           qemu-system-aarch64 --version | head -1
           # The device set the boot harness uses must be accepted by this QEMU build.
-          qemu-system-aarch64 -M virt,dumpdtb=/dev/null -cpu max -display none -device virtio-rng-pci \
+          qemu-system-aarch64 -M virt,dumpdtb="$RUNNER_TEMP/probe.dtb" -cpu max -display none -device virtio-rng-pci \
             -device virtio-gpu-pci -netdev user,id=n0 -device virtio-net-pci,netdev=n0,romfile= \
             -device qemu-xhci -device usb-kbd -device usb-tablet
           python3 -I -c 'import jsonschema; print("jsonschema", jsonschema.__version__)'
