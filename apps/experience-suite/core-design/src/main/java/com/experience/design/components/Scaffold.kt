@@ -31,6 +31,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.experience.design.theme.AmbientBackdrop
+import com.experience.design.tv.LocalIsTv
+import com.experience.design.tv.tvSafeArea
 
 /**
  * Standard Experience screen in the One UI manner: a tall header that places the title
@@ -52,10 +54,12 @@ fun ExperienceScaffold(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    // TV: a 540dp-tall canvas, so a shorter header, and overscan-safe margins.
+    val tv = LocalIsTv.current
     Box(modifier.fillMaxSize()) {
         AmbientBackdrop()
         Scaffold(
-            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            modifier = Modifier.tvSafeArea().nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
                 LargeTopAppBar(
                     title = {
@@ -75,7 +79,7 @@ fun ExperienceScaffold(
                     },
                     actions = actions,
                     scrollBehavior = scrollBehavior,
-                    expandedHeight = 196.dp,
+                    expandedHeight = if (tv) 112.dp else 196.dp,
                     colors = TopAppBarDefaults.largeTopAppBarColors(
                         containerColor = Color.Transparent,
                         scrolledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),

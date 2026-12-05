@@ -26,3 +26,10 @@ val experienceApps = listOf(
     "desktop",
 )
 experienceApps.filter { file(it).isDirectory }.forEach { include(":$it") }
+
+// Android TV-only modules. Kept out of experienceApps on purpose: that list is
+// cross-checked against the phone/source ROM (collect-app-prebuilts.sh, Android.bp,
+// verify-system-image.py), and the phone images must not install the TV home.
+// The TV GSI pipeline (scripts/gsi/repack-tv.sh) picks these up by name.
+val experienceTvApps = listOf("tvlauncher")
+experienceTvApps.filter { file(it).isDirectory }.forEach { include(":$it") }

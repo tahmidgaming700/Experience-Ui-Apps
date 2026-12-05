@@ -9,6 +9,7 @@ import android.util.TypedValue
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -19,6 +20,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.material3.RippleConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
+import com.experience.design.tv.LocalIsTv
+import com.experience.design.tv.TvFocusIndication
+import com.experience.design.tv.rememberIsTv
 
 /**
  * System-wide theme settings shared by all Experience apps.
@@ -86,6 +95,7 @@ private fun rememberSystemSeed(): Pair<Int, ExperienceColors.Style> {
  *
  * @param seedOverride use a fixed seed instead of the system one (previews, tests).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExperienceTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -95,13 +105,29 @@ fun ExperienceTheme(
     val (systemSeed, style) = rememberSystemSeed()
     val seed = seedOverride ?: systemSeed
     val target = remember(seed, darkTheme, style) { ExperienceColors.scheme(seed, darkTheme, style) }
+    val isTv = rememberIsTv()
     MaterialTheme(
         colorScheme = target.animated(),
         typography = ExperienceTypography,
         shapes = ExperienceShapes,
-        content = content,
-    )
+    ) {
+        if (isTv) {
+            // Ten-foot UI: a strong focus indication for every clickable and Material
+            // component (the default focus state layer is a 10% overlay).
+            val accent = MaterialTheme.colorScheme.primary
+            CompositionLocalProvider(
+                LocalIsTv provides true,
+                LocalIndication provides remember(accent) { TvFocusIndication(accent) },
+                LocalRippleConfiguration provides RippleConfiguration(rippleAlpha = TvRippleAlpha),
+                content = content,
+            )
+        } else {
+            content()
+        }
+    }
 }
+
+private val TvRippleAlpha = RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0.38f, hoveredAlpha = 0.12f, pressedAlpha = 0.24f)
 
 /** Cross-fades the key roles when the palette changes (accent change, dark mode). */
 @Composable

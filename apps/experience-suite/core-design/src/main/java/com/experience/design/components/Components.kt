@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.experience.design.theme.ExperienceShape
 import com.experience.design.theme.Glass
 import com.experience.design.theme.glass
+import com.experience.design.tv.tvFocusRing
 
 /** Section heading above a grouped list (One UI: small, coloured, left-aligned). */
 @Composable
@@ -74,6 +75,7 @@ fun GroupedRow(
         modifier
             .fillMaxWidth()
             .padding(vertical = 1.dp)
+            .then(if (onClick != null) Modifier.tvFocusRing(shape, scale = 1.02f) else Modifier)
             .glass(shape, MaterialTheme.colorScheme.surfaceContainerLowest, alpha = Glass.FILL_ALPHA, elevation = 2.dp, sheen = 0.14f)
             .heightIn(min = 68.dp),
     ) {
@@ -118,6 +120,7 @@ fun GlassCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, cont
     Box(
         modifier
             .fillMaxWidth()
+            .then(if (onClick != null) Modifier.tvFocusRing(ExperienceShape.card, scale = 1.03f) else Modifier)
             .glass(ExperienceShape.card, MaterialTheme.colorScheme.surfaceContainerLowest, elevation = 4.dp)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(20.dp),
@@ -134,6 +137,7 @@ fun HeroCard(title: String, body: String, modifier: Modifier = Modifier, icon: I
     Box(
         modifier
             .fillMaxWidth()
+            .then(if (onClick != null) Modifier.tvFocusRing(ExperienceShape.hero, scale = 1.03f) else Modifier)
             .shadow(10.dp, ExperienceShape.hero, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.22f))
             .clip(ExperienceShape.hero)
             .background(Brush.linearGradient(listOf(cs.primary, cs.tertiary)))
