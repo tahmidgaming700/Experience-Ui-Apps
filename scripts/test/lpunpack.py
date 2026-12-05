@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal pure-Python reader/writer for Android "super" images (liblp metadata).
+"""Minimal pure-Python reader for Android "super" images (liblp metadata).
 
 Own implementation for the GSI VM check (no AOSP binaries needed), written from the
 on-disk format documented in system/core/fs_mgr/liblp/include/liblp/metadata_format.h.
@@ -9,11 +9,6 @@ LineageOS virtio VM images use.
   lpunpack.py info    SUPER [--offset BYTES] [--slot N]      metadata as JSON
   lpunpack.py extract SUPER OUTDIR [--offset BYTES] [--slot N] [--only NAME ...]
         write each logical partition to OUTDIR/<name>.img (holes stay sparse)
-  lpunpack.py make    OUT --size BYTES --like SUPER [--offset BYTES]
-                      --partition NAME=FILE[:ro] ...
-        build a NEW raw super image of the same geometry (metadata size, slot count,
-        group names) holding exactly the given partitions, each a single linear extent.
-        A minimal lpmake equivalent; the input images are copied byte for byte.
 
 --offset lets SUPER be a whole-disk raw image with the super partition at that byte.
 """
@@ -145,78 +140,6 @@ def extract(path, outdir, base=0, slot=0, only=None):
     return meta, written
 
 
-def make(out, size, like, like_base, parts):
-    """parts: list of (name, file, readonly). Writes a raw super image of `size` bytes."""
-    ref = read_metadata(like, like_base)
-    geo = ref["geometry"]
-    max_size, slots, block = geo["metadata_max_size"], geo["metadata_slot_count"], geo["logical_block_size"]
-    alignment = ref["block_devices"][0]["alignment"] or 1048576
-    first_sector = ref["block_devices"][0]["first_logical_sector"]
-    min_first = (LP_RESERVED + 2 * GEOMETRY_SIZE + 2 * max_size * slots + SECTOR - 1) // SECTOR
-    if first_sector < min_first:
-        first_sector = min_first
-    group_names = [g["name"] for g in ref["groups"]]
-    data_group = next((i for i, n in enumerate(group_names) if n != "default"), 0)
-
-    partitions, extents, layout = b"", b"", []
-    cursor = first_sector * SECTOR
-    for name, path, readonly in parts:
-        cursor = (cursor + alignment - 1) // alignment * alignment
-        length = os.path.getsize(path)
-        padded = (length + block - 1) // block * block
-        if cursor + padded > size:
-            raise LpError(f"{name} ({length} bytes) does not fit: super is {size} bytes, "
-                          f"{size - cursor} left after earlier partitions")
-        partitions += struct.pack(PARTITION_FMT, name.encode(), ATTR_READONLY if readonly else 0,
-                                  len(layout), 1, data_group)
-        extents += struct.pack(EXTENT_FMT, padded // SECTOR, TARGET_LINEAR, cursor // SECTOR, 0)
-        layout.append((name, path, cursor, length))
-        cursor += padded
-    groups = b"".join(struct.pack(GROUP_FMT, g["name"].encode(), g["flags"],
-                                  0 if g["name"] == "default" else min(g["maximum_size"] or size, size))
-                      for g in ref["groups"])
-    dev = ref["block_devices"][0]
-    devices = struct.pack(BLOCK_DEVICE_FMT, first_sector, dev["alignment"], dev["alignment_offset"], size,
-                          dev["partition_name"].encode(), dev["flags"])
-    tables = partitions + extents + groups + devices
-    header_size = struct.calcsize(HEADER_V10_FMT)
-    desc, off = [], 0
-    for blob, entry in ((partitions, 52), (extents, 24), (groups, 48), (devices, 64)):
-        desc += [off, len(blob) // entry, entry]
-        off += len(blob)
-    header = bytearray(struct.pack(HEADER_V10_FMT, HEADER_MAGIC, 10, 0, header_size, b"\0" * 32, len(tables),
-                                   hashlib.sha256(tables).digest(), *desc))
-    header[12:44] = hashlib.sha256(bytes(header)).digest()
-    blob = bytes(header) + tables
-    if len(blob) > max_size:
-        raise LpError("metadata does not fit in metadata_max_size")
-    blob += b"\0" * (max_size - len(blob))
-    geometry = bytearray(struct.pack(GEOMETRY_FMT, GEOMETRY_MAGIC, struct.calcsize(GEOMETRY_FMT), b"\0" * 32,
-                                     max_size, slots, block))
-    geometry[8:40] = hashlib.sha256(bytes(geometry)).digest()
-    geometry = bytes(geometry) + b"\0" * (GEOMETRY_SIZE - len(geometry))
-
-    with open(out, "wb") as f:
-        f.truncate(size)
-        f.seek(LP_RESERVED)
-        f.write(geometry * 2)
-        f.write(blob * slots)        # primary copies
-        f.write(blob * slots)        # backup copies
-        for name, path, start, length in layout:
-            f.seek(start)
-            with open(path, "rb") as src:
-                while True:
-                    buf = src.read(4 << 20)
-                    if not buf:
-                        break
-                    if buf.count(0) == len(buf):
-                        f.seek(len(buf), 1)
-                    else:
-                        f.write(buf)
-        f.truncate(size)
-    return [{"name": n, "offset": s, "size": l} for n, _p, s, l in layout]
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -228,28 +151,15 @@ def main():
             p.add_argument("--only", action="append")
         p.add_argument("--offset", type=int, default=0)
         p.add_argument("--slot", type=int, default=0)
-    p = sub.add_parser("make")
-    p.add_argument("out")
-    p.add_argument("--size", type=int, required=True)
-    p.add_argument("--like", required=True)
-    p.add_argument("--offset", type=int, default=0)
-    p.add_argument("--partition", action="append", required=True, metavar="NAME=FILE[:ro]")
     a = ap.parse_args()
     try:
         if a.cmd == "info":
             print(json.dumps(read_metadata(a.super, a.offset, a.slot), indent=2))
-        elif a.cmd == "extract":
+        else:
             meta, written = extract(a.super, a.outdir, a.offset, a.slot, a.only)
             for part in meta["partitions"]:
                 print(f"{part['name']:<16} {part['size']:>12}  group={part['group']}  {'ro' if part['readonly'] else 'rw'}")
             print("wrote: " + ", ".join(written))
-        else:
-            parts = []
-            for spec in a.partition:
-                name, _, path = spec.partition("=")
-                readonly = path.endswith(":ro")
-                parts.append((name, path[:-3] if readonly else path, readonly))
-            print(json.dumps(make(a.out, a.size, a.like, a.offset, parts), indent=2))
     except LpError as e:
         sys.exit(f"lpunpack: {e}")
 

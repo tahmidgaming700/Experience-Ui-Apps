@@ -7,6 +7,7 @@ from an already extracted directory.
 
   check-treble-compat.py GSI_SYSTEM VENDOR [--label TEXT] [--report FILE.json]
                                            [--expect compatible|incompatible]
+                                           [--expect-failing RULE[,RULE...]]
 
   GSI_SYSTEM  raw or Android-sparse ext4 system image (system-as-root or plain), or a
               directory holding the system root
@@ -16,22 +17,32 @@ from an already extracted directory.
 
 Named checks (the verdict is "compatible" only if all five pass):
   treble-version-rule   GSI SDK >= vendor API level (a GSI can be newer than the vendor
-                        it runs on, never older)
+                        it runs on, never older). The vendor level is the highest of
+                        ro.vendor.api_level, ro.board.api_level and
+                        ro.vendor.build.version.sdk (all shown)
   sepolicy-mapping      system/etc/selinux/mapping/<vendor sepolicy version>.cil exists
   vndk                  the VNDK version the vendor links against is shipped by the GSI
-                        (com.android.vndk.v<N>), or the vendor is VNDK-less
+                        (com.android.vndk.v<N>), or the vendor is VNDK-less, which is only
+                        accepted for vendor API level 202404 (Android 15) or later
   framework-matrix      a framework compatibility matrix exists for the vendor manifest's
                         target FCM level
   framework-hals        every HAL the vendor compatibility matrix requires from the
                         framework is declared in the GSI's framework manifests
 
+Each check is PASS, FAIL or UNKNOWN. UNKNOWN means the facts the rule needs could not be
+read from the images (a missing property or file); it is never counted as a failure of
+the rule. If any check is UNKNOWN the verdict is "undetermined".
+
 This is a static comparison of declared interfaces. "compatible" means no declared
 mismatch was found; it is not a boot test. "incompatible" means the pairing breaks a
 Treble rule and is not expected to boot.
 
-Exit status: without --expect, 0 if compatible and 1 if not. With --expect, 0 when the
-verdict matches the expectation (so a known-incompatible pairing can be recorded
-without failing CI) and 1 when it does not. 2 = could not read the inputs.
+Exit status: without --expect, 0 if compatible and 1 if incompatible. With --expect, 0
+when the verdict matches the expectation (so a known-incompatible pairing can be recorded
+without failing CI) and 1 when it does not. --expect-failing (with --expect incompatible)
+also requires that exactly the named rules are the ones that FAIL, so that the
+expectation is met only for the reason it was recorded for.
+2 = could not read the inputs, or the verdict is undetermined (whatever --expect says).
 """
 import argparse
 import io
@@ -448,13 +459,22 @@ def vendor_facts(src):
              "product_first_api_level": props.get("ro.product.first_api_level"),
              "abilist": props.get("ro.vendor.product.cpu.abilist") or props.get("ro.product.cpu.abilist"),
              "vndk_version_prop": props.get("ro.vndk.version")}
-    api, api_from = None, None
-    for key in ("ro.vendor.api_level", "ro.board.api_level", "ro.vendor.build.version.sdk",
-                "ro.board.first_api_level", "ro.product.first_api_level"):
-        if props.get(key, "").isdigit():
-            api, api_from = int(props[key]), key
+    # The level the vendor was built against: the highest of the "current" level properties
+    # (a vendor built from a newer tree than its board API level needs the newer framework).
+    # The first_api_level properties describe the device's launch release and are only a
+    # fallback when none of the others is present.
+    api, api_from, seen = None, None, []
+    for group in (("ro.vendor.api_level", "ro.board.api_level", "ro.vendor.build.version.sdk"),
+                  ("ro.board.first_api_level", "ro.product.first_api_level")):
+        for key in group:
+            if props.get(key, "").isdigit():
+                seen.append(f"{key}={props[key]}")
+                as_sdk = vendor_api_as_sdk(int(props[key]))[0]
+                if api is None or as_sdk > vendor_api_as_sdk(api)[0]:
+                    api, api_from = int(props[key]), key
+        if api is not None:
             break
-    facts["api_level"], facts["api_level_from"] = api, api_from
+    facts["api_level"], facts["api_level_from"], facts["api_level_candidates"] = api, api_from, seen
 
     vers = (src.read("/etc/selinux/plat_sepolicy_vers.txt") or b"").decode("ascii", "replace").strip()
     facts["sepolicy_version"] = vers or None
@@ -499,23 +519,33 @@ def vendor_facts(src):
 
 # --------------------------------------------------------------------------- verdict
 
+CHECK_NAMES = ("treble-version-rule", "sepolicy-mapping", "vndk", "framework-matrix", "framework-hals")
+VNDK_LESS_FROM_SDK = 35      # vendor API level 202404, Android 15: the VNDK was deprecated
+
+
 def evaluate(gsi, gsi_hals, vendor):
     checks = []
 
-    def add(name, ok, detail):
-        checks.append({"check": name, "ok": bool(ok), "detail": detail})
+    def add(name, state, detail):
+        """state: True = pass, False = fail, None = unknown (facts could not be read)."""
+        state = {True: "pass", False: "fail", None: "unknown"}[state]
+        checks.append({"check": name, "state": state, "ok": state == "pass", "detail": detail})
 
     gsi_sdk = int(gsi["sdk"]) if (gsi["sdk"] or "").isdigit() else None
     api_sdk, api_text = vendor_api_as_sdk(vendor["api_level"])
     if gsi_sdk is None or api_sdk is None:
-        add("treble-version-rule", False, f"cannot compare: GSI SDK {gsi['sdk']!r}, vendor API level {vendor['api_level']!r}")
+        add("treble-version-rule", None, f"cannot compare: GSI SDK {gsi['sdk']!r}, vendor API level {vendor['api_level']!r} "
+            "(no ro.vendor.api_level, ro.board.api_level, ro.vendor.build.version.sdk or first_api_level property found)"
+            if api_sdk is None else f"cannot compare: GSI SDK {gsi['sdk']!r} is not a number")
     else:
         add("treble-version-rule", gsi_sdk >= api_sdk,
-            f"GSI SDK {gsi_sdk} {'>=' if gsi_sdk >= api_sdk else '<'} {api_text} (from {vendor['api_level_from']})")
+            f"GSI SDK {gsi_sdk} {'>=' if gsi_sdk >= api_sdk else '<'} {api_text} (from {vendor['api_level_from']}; "
+            f"vendor declares {', '.join(vendor['api_level_candidates'])})")
 
     vers = vendor["sepolicy_version"]
     if not vers:
-        add("sepolicy-mapping", False, "vendor/etc/selinux/plat_sepolicy_vers.txt missing or empty")
+        add("sepolicy-mapping", None, "vendor/etc/selinux/plat_sepolicy_vers.txt missing or empty: the vendor's sepolicy "
+            "version is not known")
     else:
         wanted = f"system/etc/selinux/mapping/{vers}.cil"
         ok = wanted in gsi["sepolicy_mapping_files"]
@@ -524,16 +554,24 @@ def evaluate(gsi, gsi_hals, vendor):
 
     need = vendor["vndk_version"]
     shipped = ", ".join("v" + v for v in gsi["vndk_versions"]) or "none"
-    if not need:
-        add("vndk", True, "vendor is VNDK-less (no ro.vndk.version, no <vendor-ndk> in its matrix): "
-            f"nothing required; GSI ships {shipped}")
-    else:
+    if need:
         ok = need in gsi["vndk_versions"]
         add("vndk", ok, f"vendor needs VNDK v{need}; GSI ships {shipped}")
+    elif api_sdk is not None and api_sdk >= VNDK_LESS_FROM_SDK:
+        add("vndk", True, f"vendor is VNDK-less (no ro.vndk.version, no <vendor-ndk> in its matrix, and {api_text} is "
+            f"202404 / Android 15 or later, where the VNDK no longer exists): nothing required; GSI ships {shipped}")
+    else:
+        add("vndk", None, "vendor declares no VNDK version (no ro.vndk.version in the property files read, no <vendor-ndk> "
+            "in its matrix) although " + (f"its {api_text} is older than 202404 / Android 15" if api_sdk is not None
+                                          else "its API level is not known")
+            + ": such a vendor is not VNDK-less; the version it links against could not be determined")
 
     level = vendor["manifest_target_level"]
     levels = ", ".join(gsi["framework_matrix_levels"]) or "none"
-    if not level:
+    if not vendor["manifest_files"]:
+        add("framework-matrix", None, "no readable vendor VINTF manifest (vendor/etc/vintf/manifest.xml or manifest/*.xml): "
+            "the target FCM level is not known")
+    elif not level:
         legacy = any(m["file"].endswith("compatibility_matrix.legacy.xml") for m in gsi["framework_matrices"])
         add("framework-matrix", legacy, "vendor manifest has no target-level (legacy); GSI "
             + ("ships" if legacy else "does NOT ship") + " compatibility_matrix.legacy.xml")
@@ -542,7 +580,8 @@ def evaluate(gsi, gsi_hals, vendor):
         add("framework-matrix", ok, f"vendor manifest target-level {level}; GSI has framework matrices for levels {levels}")
 
     if not vendor["has_compatibility_matrix"]:
-        add("framework-hals", False, "vendor/etc/vintf/compatibility_matrix.xml missing or unreadable")
+        add("framework-hals", None, "vendor/etc/vintf/compatibility_matrix.xml missing or unreadable: the framework HALs "
+            "the vendor requires are not known")
     else:
         missing, total = [], 0
         for req in vendor["required_framework_hals"]:
@@ -571,7 +610,18 @@ def main():
     ap.add_argument("--label", default="")
     ap.add_argument("--report")
     ap.add_argument("--expect", choices=["compatible", "incompatible"])
+    ap.add_argument("--expect-failing", metavar="RULE[,RULE...]",
+                    help="with --expect incompatible: the expectation is met only if exactly these rules fail")
     a = ap.parse_args()
+    expect_failing = None
+    if a.expect_failing is not None:
+        expect_failing = sorted(set(filter(None, a.expect_failing.split(","))))
+        if a.expect != "incompatible":
+            ap.error("--expect-failing needs --expect incompatible")
+        unknown_names = [n for n in expect_failing if n not in CHECK_NAMES]
+        if unknown_names or not expect_failing:
+            ap.error(f"--expect-failing: unknown rule(s) {', '.join(unknown_names) or '(none given)'}; "
+                     f"rules are {', '.join(CHECK_NAMES)}")
 
     with tempfile.TemporaryDirectory(prefix="treble-compat-") as tmp:
         try:
@@ -592,20 +642,30 @@ def main():
         warnings.append(f"ABI lists differ: the GSI declares {', '.join(sorted(gsi_abis - vendor_abis))} which the vendor does "
                         f"not ({vendor['abilist']}). Vendor init scripts or HALs keyed on ro.product.cpu.abilist32 may look "
                         "for 32-bit vendor binaries that do not exist.")
-    verdict = "compatible" if all(c["ok"] for c in checks) else "incompatible"
-    matches = None if not a.expect else (verdict == a.expect)
+    unknown = [c["check"] for c in checks if c["state"] == "unknown"]
+    failing = sorted(c["check"] for c in checks if c["state"] == "fail")
+    if unknown:
+        verdict = "undetermined"
+    else:
+        verdict = "incompatible" if failing else "compatible"
+    matches, mismatch = None, ""
+    if a.expect:
+        matches = verdict == a.expect
+        if matches and expect_failing is not None and failing != expect_failing:
+            matches = False
+            mismatch = (f"; the failing rules are {', '.join(failing)}, expected exactly {', '.join(expect_failing)}")
 
     if a.label:
         print(f"== {a.label}")
     na = "-"
     print(table([
         ["Android release", gsi["release"] or na, vendor["release"] or na],
-        ["SDK / vendor API level", gsi["sdk"] or na, f"{vendor['api_level'] or na} ({vendor['api_level_from'] or 'not found'})"],
+        ["SDK / vendor API level", gsi["sdk"] or na, f"{vendor['api_level'] or na} ({', '.join(vendor['api_level_candidates']) or 'not found'})"],
         ["ABI list", gsi["abilist"] or na, vendor["abilist"] or na],
         ["sepolicy", "mappings: " + (", ".join(gsi["sepolicy_mapping_versions"]) or "none"),
          f"plat_sepolicy_vers {vendor['sepolicy_version'] or na}"],
         ["VNDK", "ships: " + (", ".join("v" + v for v in gsi["vndk_versions"]) or "none"),
-         f"needs: {'v' + vendor['vndk_version'] if vendor['vndk_version'] else 'none (VNDK-less)'}"],
+         f"needs: {'v' + vendor['vndk_version'] if vendor['vndk_version'] else 'none declared'}"],
         ["VINTF", "framework matrix levels: " + (", ".join(gsi["framework_matrix_levels"]) or "none"),
          f"manifest target-level {vendor['manifest_target_level'] or na}"],
         ["HALs", f"{len(gsi['framework_hals'])} framework HALs in {len(gsi['framework_manifests'])} manifest files",
@@ -614,21 +674,29 @@ def main():
         ["fingerprint", gsi["fingerprint"] or na, vendor["fingerprint"] or na],
     ], ["", "GSI (framework)", "vendor"]))
     print()
-    print(table([[c["check"], "PASS" if c["ok"] else "FAIL", c["detail"]] for c in checks], ["check", "result", "detail"]))
+    print(table([[c["check"], c["state"].upper(), c["detail"]] for c in checks], ["check", "result", "detail"]))
     print()
     for w in warnings:
         print(f"note: {w}")
     if warnings:
         print()
-    print(f"Static Treble verdict: {verdict.upper()}"
-          + (f" (expected {a.expect}: {'as expected' if matches else 'NOT as expected'})" if a.expect else ""))
+    expect_text = a.expect + (f" with exactly {', '.join(expect_failing)} failing" if expect_failing else "") if a.expect else ""
+    if unknown:
+        print(f"Static Treble verdict: UNDETERMINED - {', '.join(unknown)} could not be evaluated (facts missing from the "
+              "images). This is neither 'compatible' nor a confirmed 'incompatible'"
+              + (f"; the expectation '{expect_text}' was NOT confirmed." if a.expect else "."))
+    else:
+        print(f"Static Treble verdict: {verdict.upper()}"
+              + (f" (expected {expect_text}: {'as expected' if matches else 'NOT as expected' + mismatch})" if a.expect else ""))
     print("(static comparison of declared interfaces; not a boot test)")
 
     if a.report:
         with open(a.report, "w") as f:
-            json.dump({"label": a.label, "verdict": verdict, "expected": a.expect, "matches_expectation": matches,
-                       "checks": checks, "warnings": warnings, "gsi": gsi, "vendor": vendor,
+            json.dump({"label": a.label, "verdict": verdict, "expected": a.expect, "expected_failing": expect_failing,
+                       "matches_expectation": matches, "failing": failing, "unknown": unknown, "checks": checks, "warnings": warnings, "gsi": gsi, "vendor": vendor,
                        "note": "Static comparison of declared interfaces; not a boot test."}, f, indent=2)
+    if unknown:
+        return 2
     if a.expect:
         return 0 if matches else 1
     return 0 if verdict == "compatible" else 1

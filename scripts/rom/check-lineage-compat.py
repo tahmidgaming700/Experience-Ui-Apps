@@ -270,6 +270,12 @@ def evaluate(manifest, target, schema, base, channel="stable", romtype="UNOFFICI
             "downloaded, installed or booted.",
             "The Lineage 'version' field carries the base's ro.lineage.build.version; the Experience UI version "
             "is reported under details.experience_version only.",
+            "Of the derived entry, only datetime (parsed from build_number), filename/url, id (sha256) and size come "
+            "from the published manifest. 'romtype' and 'version' are supplied by this checker (--romtype, "
+            "--lineage-version; defaults UNOFFICIAL and 18.1, the same constants as the base table), because the "
+            "published manifest has no such fields. Two of the three Utils.isCompatible rules therefore compare the "
+            "checker's settings with themselves; the only rule that depends on the manifest is "
+            "datetime > base ro.build.date.utc. 'listed_by_updater' means no more than that.",
         ],
     }
     res, det = report["results"], report["details"]
@@ -308,6 +314,17 @@ def evaluate(manifest, target, schema, base, channel="stable", romtype="UNOFFICI
 
     listed, why = is_compatible(update, base, allow_downgrading)
     res["listed_by_updater"] = listed
+    # Say where each compared value comes from: only datetime is taken from the manifest.
+    det["derived_fields_from_manifest"] = ["datetime (from build_number)", "filename and url (from url)",
+                                           "id (from sha256)", "size"]
+    det["derived_fields_from_checker"] = {"romtype": romtype, "version": lineage_version}
+    if listed:
+        why = (f"datetime {update['datetime']} (from the manifest's build_number) is newer than the base "
+               f"ro.build.date.utc {base['build_date_utc']}" if not allow_downgrading else
+               "downgrading allowed, so datetime was not compared")
+        why += (f"; romtype {update['romtype']} and version {update['version']} are values this checker puts into the "
+                "derived entry (they are not in the published manifest), so their comparison with the base only "
+                "tests the checker's own settings")
     det["listed_reason"] = why
     if not listed:
         report["problems"].append(f"not listed by the Updater (Utils.isCompatible): {why}")
@@ -357,9 +374,13 @@ def table(report):
         ("artifact", f"{d.get('artifact_filename')} [{d.get('artifact_type')}]"),
         ("schema_valid", yn(r["schema_valid"]) + " (derived document)"),
         ("listed_by_updater", f"{yn(r['listed_by_updater'])} - {d.get('listed_reason')}"),
+        ("  romtype / version", "supplied by this checker, not by the manifest; the only manifest-dependent Updater "
+                               "rule is datetime > base ro.build.date.utc"),
         ("installable_by_updater", f"{yn(r['installable_by_updater'])} - {d.get('installable_reason')}"),
         ("raw_manifest_schema_valid", yn(r["raw_manifest_schema_valid"]) +
-         " (information only; our published format is not the LineageOS format)"),
+         " (the PUBLISHED manifest itself; information only, it is a different format from the LineageOS one"
+         + ("" if r["raw_manifest_schema_valid"] else " and does not validate against this schema") + ")"),
+        ("schema", "reconstructed from the lineage-18.1 Updater parser; LineageOS publishes no JSON Schema"),
         ("expectation", report.get("expectation", "n/a")),
         ("result", "PASS" if report["ok"] else "FAIL"),
     ]

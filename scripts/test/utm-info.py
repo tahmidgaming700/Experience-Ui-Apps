@@ -166,8 +166,6 @@ def describe(out, source, zip_sha, zip_size, main_disk):
         "filesystems": {lp: (read_text(os.path.join(cfg, f"{lp}.fstype")) or "").strip() or None
                         for lp in ("system", "vendor", "odm")},
     }
-    if "system" in names:
-        info["control_system_dev"] = f"dm-{names.index('system')}"
 
     vp = props(os.path.join(cfg, "vendor", "build.prop"))
     vp.update({k: v for k, v in props(os.path.join(cfg, "vendor", "default.prop")).items() if k not in vp})

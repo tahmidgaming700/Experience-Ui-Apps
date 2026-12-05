@@ -220,6 +220,75 @@ class CheckTrebleCompatTest(unittest.TestCase):
         self.assertEqual(run(self.gsi, good, "--expect", "compatible").returncode, 0)
         self.assertEqual(run(self.gsi, good, "--expect", "incompatible").returncode, 1)
 
+    def test_unreadable_facts_are_unknown_not_a_confirmed_incompatibility(self):
+        # A vendor directory with nothing but an unrelated property: no rule can be evaluated.
+        bare = os.path.join(self.tmp, "bare-vendor")
+        touch(bare, "/build.prop", "ro.foo=bar\n")
+        for extra in ([], ["--expect", "incompatible"], ["--expect", "compatible"],
+                      ["--expect", "incompatible", "--expect-failing", "treble-version-rule"]):
+            with self.subTest(args=extra):
+                path = os.path.join(self.tmp, "bare.json")
+                r = run(self.gsi, bare, "--report", path, *extra)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("UNDETERMINED", r.stdout)
+                self.assertNotIn("as expected", r.stdout)
+                with open(path) as f:
+                    rep = json.load(f)
+                self.assertEqual(rep["verdict"], "undetermined")
+                self.assertEqual({c["check"]: c["state"] for c in rep["checks"]},
+                                 dict.fromkeys(["treble-version-rule", "sepolicy-mapping", "vndk", "framework-matrix",
+                                                "framework-hals"], "unknown"))
+        # One definite failure plus one unknown is still undetermined, not "incompatible as expected".
+        vendor = self.vendor_dir(sepolicy="31.0")
+        os.remove(os.path.join(vendor, "etc/vintf/compatibility_matrix.xml"))
+        r = run(self.gsi, vendor, "--expect", "incompatible")
+        self.assertEqual(r.returncode, 2, r.stdout)
+
+    def test_expect_failing_pins_the_reason(self):
+        newer = self.vendor_dir(sdk="37", sepolicy="202604", vndk=None, level="202604",
+                                hals=GOOD_HALS[:1], extra_props="ro.board.api_level=202604\n")
+        want = "treble-version-rule,sepolicy-mapping,framework-matrix"
+        r = run(self.gsi, newer, "--expect", "incompatible", "--expect-failing", want)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("as expected", r.stdout)
+        # Incompatible for a different reason: the expectation is not met.
+        other = self.vendor_dir(sepolicy="31.0")
+        r = run(self.gsi, other, "--expect", "incompatible", "--expect-failing", want)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("NOT as expected", r.stdout)
+        self.assertIn("expected exactly", r.stdout)
+        # A subset of the failing rules is not enough either.
+        r = run(self.gsi, newer, "--expect", "incompatible", "--expect-failing", "sepolicy-mapping")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        # Misuse is an argument error, not a verdict.
+        self.assertEqual(run(self.gsi, newer, "--expect", "compatible", "--expect-failing", want).returncode, 2)
+        self.assertEqual(run(self.gsi, newer, "--expect", "incompatible", "--expect-failing", "no-such-rule").returncode, 2)
+
+    def test_vndk_less_is_only_accepted_from_vendor_api_202404(self):
+        # Android 9 vendor that declares no VNDK version anywhere: unknown, not "VNDK-less: PASS".
+        r, rep = self.report(self.vendor_dir(sdk="28", sepolicy="28.0", vndk=None, level="3"))
+        vndk = [c for c in rep["checks"] if c["check"] == "vndk"][0]
+        self.assertEqual(vndk["state"], "unknown")
+        self.assertNotIn("is VNDK-less", vndk["detail"])
+        self.assertEqual((r.returncode, rep["verdict"]), (2, "undetermined"))
+        _r, rep = self.report(self.vendor_dir(sdk="35", sepolicy="202404", vndk=None, level="202404",
+                                              extra_props="ro.board.api_level=202404\n"))
+        self.assertEqual([c for c in rep["checks"] if c["check"] == "vndk"][0]["state"], "pass")
+
+    def test_vendor_level_is_the_highest_current_level_property(self):
+        # Board API level 30, but the vendor image was built from an Android 12 tree.
+        _r, rep = self.report(self.vendor_dir(sdk="31", extra_props="ro.board.api_level=30\nro.product.first_api_level=29\n"))
+        self.assertEqual((rep["vendor"]["api_level"], rep["vendor"]["api_level_from"]), (31, "ro.vendor.build.version.sdk"))
+        rule = [c for c in rep["checks"] if c["check"] == "treble-version-rule"][0]
+        self.assertEqual(rule["state"], "fail")
+        self.assertIn("ro.board.api_level=30", rule["detail"])
+        # first_api_level is only a fallback.
+        bare = os.path.join(self.tmp, "first-api-only")
+        build_vendor(bare)
+        touch(bare, "/build.prop", "ro.product.first_api_level=29\nro.vendor.product.cpu.abilist=arm64-v8a\n")
+        _r, rep = self.report(bare)
+        self.assertEqual((rep["vendor"]["api_level"], rep["vendor"]["api_level_from"]), (29, "ro.product.first_api_level"))
+
     def test_each_rule_fails_on_its_own(self):
         cases = {
             "treble-version-rule": dict(sdk="31"),

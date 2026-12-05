@@ -41,7 +41,8 @@ if [[ "$SRC" =~ ^https:// ]]; then
   command -v curl >/dev/null || die "curl not found"
   echo "Downloading $SRC"
   for attempt in 1 2 3 4 5; do
-    curl -fsSL -C - -o "$TMP/utm.zip" "$SRC" && break
+    # A stalled transfer (under 10 kB/s for 60 s) is aborted and resumed, not waited for.
+    curl -fsSL --connect-timeout 30 --speed-limit 10000 --speed-time 60 -C - -o "$TMP/utm.zip" "$SRC" && break
     [[ $attempt -lt 5 ]] || die "download failed"
     sleep 5
   done
@@ -57,6 +58,10 @@ if [[ -f "$SRC" ]]; then
   mkdir -p "$TMP/bundle"
   unzip -q -o "$SRC" -d "$TMP/bundle"
   [[ "$SRC" == "$TMP/utm.zip" ]] && rm -f "$SRC"
+  # A zip can carry symbolic links; a link named like a disk image would make the tools
+  # below read whatever it points at on this machine. A VM bundle has no use for them.
+  LINKS="$(find "$TMP/bundle" -type l | head -5)"
+  [[ -z "$LINKS" ]] || die "the zip contains symbolic links, refusing to use it: $(tr '\n' ' ' <<<"$LINKS")"
   BUNDLE="$(find "$TMP/bundle" -maxdepth 2 -type d -name '*.utm' | head -1)"
 elif [[ -d "$SRC" ]]; then
   BUNDLE="$(realpath "$SRC")"
@@ -74,7 +79,31 @@ for img in "$BUNDLE"/Data/*; do
   name="$(basename "$img")"
   case "$name" in
     *.qcow2|*.img|*.raw)
+      [[ ! -L "$img" ]] || die "$name is a symbolic link, refusing to use it"
+      # qemu-img info reads only this file's header (it does not open a backing file).
       qemu-img info --output=json "$img" > "$OUT/config/qemu-img-info.$name.json"
+      # The images come from a third party. A qcow2 header can name a backing file or an
+      # external data file anywhere on this machine, which qemu-img and QEMU would then
+      # open and read; other formats (vmdk, ...) can reference further files too. Only
+      # self-contained qcow2 or raw images are accepted.
+      python3 -I - "$OUT/config/qemu-img-info.$name.json" "$name" <<'PYEOF' || die "$name: not a self-contained disk image"
+import json, sys
+info, name = json.load(open(sys.argv[1])), sys.argv[2]
+problems = []
+if info.get("format") not in ("qcow2", "raw"):
+    problems.append(f"format {info.get('format')!r} is not qcow2 or raw")
+for key in ("backing-filename", "full-backing-filename", "backing-filename-format"):
+    if info.get(key):
+        problems.append(f"has a backing file ({key}: {info[key]!r})")
+data = (info.get("format-specific") or {}).get("data") or {}
+if data.get("data-file"):
+    problems.append(f"uses an external data file ({data['data-file']!r})")
+if info.get("encrypted") or data.get("encrypt"):
+    problems.append("is encrypted")
+for p in problems:
+    print(f"utm-extract: {name}: {p}", file=sys.stderr)
+sys.exit(1 if problems else 0)
+PYEOF
       if [[ "$img" == "$TMP"/* ]]; then mv "$img" "$OUT/disks/$name"; else ln -f "$img" "$OUT/disks/$name" 2>/dev/null || cp "$img" "$OUT/disks/$name"; fi
       echo "$name" >> "$OUT/config/disks.txt"
       ;;
