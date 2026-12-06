@@ -59,6 +59,26 @@ object UpdateLogic {
 
     /** Fallback manifest when the image sets no ro.experience.updater.uri. */
     fun defaultManifestUrl(isTv: Boolean): String = if (isTv) TV_MANIFEST_URL else DEFAULT_MANIFEST_URL
+
+    /**
+     * The OTA manifest this device reads, in order:
+     *  1. ro.experience.updater.uri ([updaterUri]), written into every Experience image;
+     *  2. an Experience build that names its variant (ro.experience.variant) or a build with
+     *     ro.build.characteristics containing "tv": the TV manifest for variant "tv" or a tv
+     *     build, the phone GSI manifest otherwise;
+     *  3. no Experience OTA prop at all (Experience Settings installed on a stock device):
+     *     the TV manifest on a television (FEATURE_LEANBACK or UI_MODE_TYPE_TELEVISION,
+     *     [deviceIsTv]), the phone GSI manifest on anything else.
+     * Phones and tablets have neither leanback nor the television UI mode, so they keep the
+     * phone GSI manifest exactly as before.
+     */
+    fun selectManifestUrl(updaterUri: String, variant: String, characteristics: String, deviceIsTv: Boolean): String {
+        updaterUri.trim().takeIf { it.isNotEmpty() }?.let { return it }
+        val tvBuild = variant.trim() == "tv" || characteristics.split(',').any { it.trim() == "tv" }
+        if (tvBuild) return TV_MANIFEST_URL
+        if (variant.isNotBlank()) return DEFAULT_MANIFEST_URL
+        return defaultManifestUrl(isTv = deviceIsTv)
+    }
     val CHANNELS = listOf("stable", "beta")
     private val SHA256 = Regex("^[0-9a-fA-F]{64}$")
 

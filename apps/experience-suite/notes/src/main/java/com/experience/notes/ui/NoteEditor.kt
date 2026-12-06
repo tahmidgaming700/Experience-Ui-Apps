@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -79,6 +80,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.experience.design.theme.ExperienceMotion
+import com.experience.design.tv.LocalIsTv
+import com.experience.design.tv.tvFocusRing
+import com.experience.design.tv.tvSafeArea
 import com.experience.notes.R
 import com.experience.notes.Shortcuts
 import com.experience.notes.data.ChecklistItem
@@ -98,6 +102,7 @@ fun NoteEditor(
     onArchive: (Boolean) -> Unit,
     closeIsBack: Boolean,
     modifier: Modifier = Modifier,
+    focusRequest: Int = 0,
 ) {
     val context = LocalContext.current
     val bg by animateColorAsState(note.color.container(), ExperienceMotion.defaultEffects(), label = "noteBg")
@@ -105,29 +110,36 @@ fun NoteEditor(
     var menu by remember { mutableStateOf(false) }
     var palette by remember { mutableStateOf(false) }
     var focusItem by remember { mutableIntStateOf(-1) }
+    // TV: the editor opens with focus on the title (keyboard closed; CENTER opens it).
+    val tv = LocalIsTv.current
+    val titleFocus = remember { FocusRequester() }
+    if (tv) LaunchedEffect(focusRequest) { if (focusRequest > 0) titleFocus.requestFocusSoon() }
+    val ring = Modifier.tvFocusRing(CircleShape, 1.1f)
+    val fieldShape = RoundedCornerShape(12.dp)
 
     Surface(color = bg, contentColor = fg, modifier = modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
+        // tvSafeArea: overscan-safe margins on TV (the list gets them from its scaffold).
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().tvSafeArea()) {
             // Toolbar
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) {
+                IconButton(onClick = onClose, modifier = ring) {
                     Icon(
                         if (closeIsBack) Icons.AutoMirrored.Filled.ArrowBack else Icons.Outlined.Close,
                         stringResource(R.string.close_editor),
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                IconToggleButton(checked = note.pinned, onCheckedChange = { p -> onEdit { it.copy(pinned = p) } }, enabled = !note.archived) {
+                IconToggleButton(checked = note.pinned, onCheckedChange = { p -> onEdit { it.copy(pinned = p) } }, enabled = !note.archived, modifier = ring) {
                     Icon(Icons.Outlined.PushPin, stringResource(if (note.pinned) R.string.unpin else R.string.pin),
                         tint = if (note.pinned) MaterialTheme.colorScheme.primary else fg)
                 }
-                IconButton(onClick = { palette = !palette }) { Icon(Icons.Outlined.Palette, stringResource(R.string.choose_color)) }
-                IconButton(onClick = { onArchive(!note.archived) }, enabled = note.id != 0L) {
+                IconButton(onClick = { palette = !palette }, modifier = ring) { Icon(Icons.Outlined.Palette, stringResource(R.string.choose_color)) }
+                IconButton(onClick = { onArchive(!note.archived) }, enabled = note.id != 0L, modifier = ring) {
                     Icon(if (note.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
                         stringResource(if (note.archived) R.string.unarchive else R.string.archive))
                 }
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options)) }
+                    IconButton(onClick = { menu = true }, modifier = ring) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options)) }
                     DropdownMenu(menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.share)) },
@@ -172,26 +184,30 @@ fun NoteEditor(
             )
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 item(key = "title") {
-                    TextField(
-                        value = note.title,
-                        onValueChange = { t -> onEdit { it.copy(title = t) } },
-                        placeholder = { Text(stringResource(R.string.title_hint), style = MaterialTheme.typography.headlineSmall) },
-                        textStyle = MaterialTheme.typography.headlineSmall,
-                        colors = fieldColors,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    TvTextFieldHost(Modifier.fillMaxWidth(), fieldShape, focusRequester = titleFocus) { fieldModifier, _ ->
+                        TextField(
+                            value = note.title,
+                            onValueChange = { t -> onEdit { it.copy(title = t) } },
+                            placeholder = { Text(stringResource(R.string.title_hint), style = MaterialTheme.typography.headlineSmall) },
+                            textStyle = MaterialTheme.typography.headlineSmall,
+                            colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+                            modifier = fieldModifier,
+                        )
+                    }
                 }
                 item(key = "body") {
-                    TextField(
-                        value = note.body,
-                        onValueChange = { t -> onEdit { it.copy(body = t) } },
-                        placeholder = { Text(stringResource(R.string.body_hint)) },
-                        textStyle = MaterialTheme.typography.bodyLarge,
-                        colors = fieldColors,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    TvTextFieldHost(Modifier.fillMaxWidth(), fieldShape) { fieldModifier, _ ->
+                        TextField(
+                            value = note.body,
+                            onValueChange = { t -> onEdit { it.copy(body = t) } },
+                            placeholder = { Text(stringResource(R.string.body_hint)) },
+                            textStyle = MaterialTheme.typography.bodyLarge,
+                            colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                            modifier = fieldModifier,
+                        )
+                    }
                 }
                 itemsIndexed(note.checklist, key = { i, _ -> "item-$i" }) { i, item ->
                     ChecklistRow(
@@ -220,7 +236,7 @@ fun NoteEditor(
                             onEdit { it.copy(checklist = it.checklist + ChecklistItem("")) }
                             focusItem = note.checklist.size
                         },
-                        modifier = Modifier.padding(horizontal = 8.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp).tvFocusRing(CircleShape, 1.05f),
                     ) {
                         Icon(if (note.checklist.isEmpty()) Icons.Outlined.Checklist else Icons.Outlined.Add, null, tint = fg)
                         Spacer(Modifier.size(8.dp))
@@ -257,25 +273,35 @@ private fun ChecklistRow(
     onNext: () -> Unit,
 ) {
     val focus = remember { FocusRequester() }
+    val tv = LocalIsTv.current
     LaunchedEffect(requestFocus) {
-        if (requestFocus) { runCatching { focus.requestFocus() }; onFocused() }
+        // TV: TvTextFieldHost enters the new item's field itself (startEditing).
+        if (requestFocus && !tv) { runCatching { focus.requestFocus() }; onFocused() }
     }
+    val ring = Modifier.tvFocusRing(CircleShape, 1.1f)
     Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = item.checked, onCheckedChange = { onChange(item.copy(checked = it)) })
-        TextField(
-            value = item.text,
-            onValueChange = { onChange(item.copy(text = it.replace("\n", ""))) },
-            placeholder = { Text(stringResource(R.string.item_hint)) },
-            textStyle = MaterialTheme.typography.bodyLarge.copy(textDecoration = if (item.checked) TextDecoration.LineThrough else null),
-            colors = colors,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
-            keyboardActions = KeyboardActions(onNext = { onNext() }),
-            modifier = Modifier.weight(1f).focusRequester(focus),
-        )
-        IconButton(onClick = { onMove(-1) }, enabled = index > 0) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.move_up)) }
-        IconButton(onClick = { onMove(1) }, enabled = index < count - 1) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.move_down)) }
-        IconButton(onClick = onRemove) { Icon(Icons.Outlined.Close, stringResource(R.string.remove_item)) }
+        Checkbox(checked = item.checked, onCheckedChange = { onChange(item.copy(checked = it)) }, modifier = ring)
+        TvTextFieldHost(
+            Modifier.weight(1f).focusRequester(focus),
+            RoundedCornerShape(12.dp),
+            startEditing = requestFocus && tv,
+            onStartedEditing = onFocused,
+        ) { fieldModifier, _ ->
+            TextField(
+                value = item.text,
+                onValueChange = { onChange(item.copy(text = it.replace("\n", ""))) },
+                placeholder = { Text(stringResource(R.string.item_hint)) },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(textDecoration = if (item.checked) TextDecoration.LineThrough else null),
+                colors = colors,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { onNext() }),
+                modifier = fieldModifier,
+            )
+        }
+        IconButton(onClick = { onMove(-1) }, enabled = index > 0, modifier = ring) { Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.move_up)) }
+        IconButton(onClick = { onMove(1) }, enabled = index < count - 1, modifier = ring) { Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.move_down)) }
+        IconButton(onClick = onRemove, modifier = ring) { Icon(Icons.Outlined.Close, stringResource(R.string.remove_item)) }
     }
 }
 

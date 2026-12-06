@@ -8,9 +8,11 @@ import android.widget.Toast
 
 /**
  * "System update" in Android TV Settings resolves here (priority 2, above the treble
- * updater and GMS) and is forwarded to Experience Settings > System updates, which reads
- * the TV OTA manifest from ro.experience.updater.uri. Lives in the TV home so the phone
- * Settings' own filter (priority 1) is unchanged.
+ * updater and GMS) and is forwarded to Experience Settings > System updates. The manifest
+ * is chosen there, in one place (Updater.manifestUrl -> UpdateLogic.selectManifestUrl):
+ * ro.experience.updater.uri on the TV GSI, else the TV manifest on any television
+ * (leanback or the television UI mode). This activity does not pick a manifest of its own.
+ * Lives in the TV home so the phone Settings' own filter (priority 1) is unchanged.
  */
 class SystemUpdatesActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {

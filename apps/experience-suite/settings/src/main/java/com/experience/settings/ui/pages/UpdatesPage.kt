@@ -71,14 +71,14 @@ fun UpdatesPage(onBack: (() -> Unit)?) {
     var channel by remember { mutableStateOf(prefs(context).getString("channel", null) ?: Updater.defaultChannel()) }
     val check by Updater.check.collectAsState()
     val download by Updater.download.collectAsState()
-    LaunchedEffect(channel) { Updater.check(channel) }
+    LaunchedEffect(channel) { Updater.check(context, channel) }
 
     PageScaffold("System updates", onBack) {
         Group("Installed") {
             row { i, n -> InfoRow("Current version", SystemInfo.experienceDisplayVersion, i, n) }
             row { i, n -> InfoRow("Build number", SystemInfo.experienceBuildNumber, i, n) }
             row { i, n -> InfoRow("Android security patch", SystemInfo.securityPatch.ifBlank { "Not reported" }, i, n) }
-            row { i, n -> InfoRow("Update source", Updater.manifestName, i, n) }
+            row { i, n -> InfoRow("Update source", Updater.manifestName(context), i, n) }
         }
         SectionHeader("Update channel")
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -98,7 +98,7 @@ fun UpdatesPage(onBack: (() -> Unit)?) {
         )
 
         Spacer(Modifier.height(8.dp))
-        StatusCard(check, onCheck = { Updater.check(channel) })
+        StatusCard(check, onCheck = { Updater.check(context, channel) })
 
         val build = when (val c = check) {
             is CheckState.Done -> when (val s = c.status) {
@@ -135,8 +135,9 @@ fun UpdatesPage(onBack: (() -> Unit)?) {
 
 @Composable
 private fun StatusCard(check: CheckState, onCheck: () -> Unit) {
+    val context = LocalContext.current
     val (icon, title, body) = when (check) {
-        CheckState.Idle, CheckState.Checking -> Triple(Icons.Outlined.HourglassEmpty, "Checking for updates…", "Contacting ${java.net.URI(Updater.manifestUrl).host ?: "the update server"}")
+        CheckState.Idle, CheckState.Checking -> Triple(Icons.Outlined.HourglassEmpty, "Checking for updates…", "Contacting ${java.net.URI(Updater.manifestUrl(context)).host ?: "the update server"}")
         is CheckState.Done -> when (val s = check.status) {
             is UpdateStatus.UpToDate -> Triple(Icons.Outlined.CheckCircle, "Your system is up to date", "Build ${s.build.buildNumber} is the latest on this channel.")
             is UpdateStatus.Available -> Triple(Icons.Outlined.SystemUpdate, "Update available", "${s.build.display} (build ${s.build.buildNumber}) is ready to download.")

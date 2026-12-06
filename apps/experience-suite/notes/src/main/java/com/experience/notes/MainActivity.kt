@@ -2,10 +2,12 @@ package com.experience.notes
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import com.experience.design.ExperienceActivity
+import com.experience.design.tv.Tv
 import com.experience.notes.data.Note
 import com.experience.notes.ui.NotesApp
 
@@ -18,6 +20,11 @@ class MainActivity : ExperienceActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // TV: never pop the keyboard up when the window gains focus (with adjustResize the
+        // system may show it for a focused text field); fields open it on CENTER.
+        if (Tv.isTv(this)) {
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         if (savedInstanceState == null) handle(intent)
     }
 

@@ -17,6 +17,9 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CheckBox
@@ -31,6 +34,8 @@ import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,26 +46,36 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.experience.design.components.EmptyState
 import com.experience.design.components.ExperienceScaffold
 import com.experience.design.theme.ExperienceShape
+import com.experience.design.tv.LocalIsTv
+import com.experience.design.tv.initialFocus
+import com.experience.design.tv.tvFocusRing
 import com.experience.notes.R
 import com.experience.notes.data.Note
 import com.experience.notes.data.NoteFilter
+import kotlinx.coroutines.delay
 
 @Composable
 fun NotesListScreen(
@@ -77,9 +92,51 @@ fun NotesListScreen(
     onDeleteForever: (Long) -> Unit,
     onEmptyTrash: () -> Unit,
     modifier: Modifier = Modifier,
+    editorOpen: Boolean = false,
+    returnFocusTo: Long? = null,
 ) {
     var trashDialog by remember { mutableStateOf<Note?>(null) }
     var confirmEmpty by remember { mutableStateOf(false) }
+
+    // TV (D-pad): "New note" is a button at the top of the list instead of a floating button
+    // (a FAB floats over the list, and D-pad focus cannot leave it: the list's focus group
+    // encloses it, so it is never a candidate in any direction). Initial focus goes to the
+    // first note, or to "New note" when there is none (the selected filter chip in
+    // Archive/Trash), never to the search field; when the editor closes, focus returns to
+    // the note that was open. Nothing of this runs off TV.
+    val tv = LocalIsTv.current
+    val newNoteFocus = remember { FocusRequester() }
+    val filterFocus = remember { FocusRequester() }
+    val cardFocus = remember { mutableMapOf<Long, FocusRequester>() }
+    fun cardRequester(id: Long) = cardFocus.getOrPut(id) { FocusRequester() }
+    val currentNotes by rememberUpdatedState(notes)
+    val currentFilter by rememberUpdatedState(filter)
+    suspend fun focusFirst(preferId: Long?) {
+        // The note just closed can reach the list a moment after the editor closes (saved on
+        // close): wait briefly for it before falling back to the first note.
+        var waited = 0
+        while (preferId != null && waited++ < 15 && currentNotes.orEmpty().none { it.id == preferId }) delay(32)
+        val list = currentNotes.orEmpty()
+        val ordered = if (currentFilter == NoteFilter.NOTES) list.filter { it.pinned } + list.filterNot { it.pinned } else list
+        val target = preferId?.takeIf { id -> list.any { it.id == id } }?.let(::cardRequester)
+            ?: ordered.firstOrNull()?.let { cardRequester(it.id) }
+            ?: if (currentFilter == NoteFilter.NOTES) newNoteFocus else filterFocus
+        if (!target.requestFocusSoon()) filterFocus.requestFocusSoon()
+    }
+    if (tv) {
+        var initialFocusDone by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(notes != null) {
+            if (notes != null && !initialFocusDone && !editorOpen) {
+                focusFirst(null)
+                initialFocusDone = true
+            }
+        }
+        var editorWasOpen by remember { mutableStateOf(editorOpen) }
+        LaunchedEffect(editorOpen) {
+            if (editorWasOpen && !editorOpen) focusFirst(returnFocusTo)
+            editorWasOpen = editorOpen
+        }
+    }
 
     ExperienceScaffold(
         title = stringResource(
@@ -94,11 +151,11 @@ fun NotesListScreen(
         maxContentWidth = 1600.dp,
         actions = {
             if (filter == NoteFilter.TRASH && !notes.isNullOrEmpty()) {
-                IconButton(onClick = { confirmEmpty = true }) { Icon(Icons.Outlined.DeleteForever, stringResource(R.string.empty_trash)) }
+                IconButton(onClick = { confirmEmpty = true }, modifier = Modifier.tvFocusRing(CircleShape, 1.1f)) { Icon(Icons.Outlined.DeleteForever, stringResource(R.string.empty_trash)) }
             }
         },
         floatingActionButton = {
-            if (filter == NoteFilter.NOTES) {
+            if (filter == NoteFilter.NOTES && !tv) {
                 ExtendedFloatingActionButton(
                     onClick = onNew,
                     icon = { Icon(Icons.Outlined.Edit, null) },
@@ -117,8 +174,26 @@ fun NotesListScreen(
             verticalItemSpacing = 10.dp,
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(span = StaggeredGridItemSpan.FullLine, key = "search") { SearchField(query, onQuery) }
-            item(span = StaggeredGridItemSpan.FullLine, key = "filters") { FilterRow(filter, onFilter) }
+            item(span = StaggeredGridItemSpan.FullLine, key = "search") {
+                if (tv) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (filter == NoteFilter.NOTES) {
+                            ExtendedFloatingActionButton(
+                                onClick = onNew,
+                                icon = { Icon(Icons.Outlined.Edit, null) },
+                                text = { Text(stringResource(R.string.new_note)) },
+                                modifier = Modifier
+                                    .focusRequester(newNoteFocus)
+                                    .tvFocusRing(FloatingActionButtonDefaults.extendedFabShape, 1.05f),
+                            )
+                        }
+                        SearchField(query, onQuery, Modifier.weight(1f))
+                    }
+                } else {
+                    SearchField(query, onQuery, Modifier.fillMaxWidth())
+                }
+            }
+            item(span = StaggeredGridItemSpan.FullLine, key = "filters") { FilterRow(filter, onFilter, filterFocus) }
             if (filter == NoteFilter.TRASH) {
                 item(span = StaggeredGridItemSpan.FullLine, key = "trashinfo") {
                     Text(stringResource(R.string.trash_info), style = MaterialTheme.typography.bodyMedium,
@@ -141,11 +216,13 @@ fun NotesListScreen(
             val others = list - pinned.toSet()
             if (pinned.isNotEmpty()) {
                 item(span = StaggeredGridItemSpan.FullLine, key = "h-pinned") { GridHeader(stringResource(R.string.pinned)) }
-                items(pinned, key = { it.id }) { NoteCard(it, it.id == selectedId, Modifier.animateItem()) { onOpen(it) } }
+                items(pinned, key = { it.id }) {
+                    NoteCard(it, it.id == selectedId, Modifier.animateItem().then(if (tv) Modifier.focusRequester(cardRequester(it.id)) else Modifier)) { onOpen(it) }
+                }
                 if (others.isNotEmpty()) item(span = StaggeredGridItemSpan.FullLine, key = "h-others") { GridHeader(stringResource(R.string.others)) }
             }
             items(others, key = { it.id }) { note ->
-                NoteCard(note, note.id == selectedId, Modifier.animateItem()) {
+                NoteCard(note, note.id == selectedId, Modifier.animateItem().then(if (tv) Modifier.focusRequester(cardRequester(note.id)) else Modifier)) {
                     if (filter == NoteFilter.TRASH) trashDialog = note else onOpen(note)
                 }
             }
@@ -157,7 +234,9 @@ fun NotesListScreen(
             onDismissRequest = { trashDialog = null },
             title = { Text(note.title.ifBlank { stringResource(R.string.untitled) }) },
             text = { Text(stringResource(R.string.trashed_note_body)) },
-            confirmButton = { TextButton(onClick = { onRestore(note.id); trashDialog = null }) { Text(stringResource(R.string.restore)) } },
+            confirmButton = {
+                TextButton(onClick = { onRestore(note.id); trashDialog = null }, modifier = Modifier.initialFocus()) { Text(stringResource(R.string.restore)) }
+            },
             dismissButton = { TextButton(onClick = { onDeleteForever(note.id); trashDialog = null }) { Text(stringResource(R.string.delete_forever)) } },
         )
     }
@@ -167,7 +246,9 @@ fun NotesListScreen(
             title = { Text(stringResource(R.string.empty_trash_confirm)) },
             text = { Text(stringResource(R.string.empty_trash_confirm_body)) },
             confirmButton = { TextButton(onClick = { onEmptyTrash(); confirmEmpty = false }) { Text(stringResource(R.string.empty_trash)) } },
-            dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text(stringResource(android.R.string.cancel)) } },
+            dismissButton = {
+                TextButton(onClick = { confirmEmpty = false }, modifier = Modifier.initialFocus()) { Text(stringResource(android.R.string.cancel)) }
+            },
         )
     }
 }
@@ -179,28 +260,47 @@ private fun GridHeader(text: String) {
 }
 
 @Composable
-private fun SearchField(query: String, onQuery: (String) -> Unit) {
-    TextField(
-        value = query,
-        onValueChange = onQuery,
-        placeholder = { Text(stringResource(R.string.search_hint)) },
-        leadingIcon = { Icon(Icons.Outlined.Search, null) },
-        trailingIcon = {
-            if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Outlined.Close, stringResource(R.string.clear_search)) }
-        },
-        singleLine = true,
-        shape = ExperienceShape.pill,
-        colors = TextFieldDefaults.colors(
-            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-        modifier = Modifier.fillMaxWidth(),
-    )
+private fun SearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
+    val tv = LocalIsTv.current
+    val field = @Composable { fieldModifier: Modifier, done: () -> Unit ->
+        TextField(
+            value = query,
+            onValueChange = onQuery,
+            placeholder = { Text(stringResource(R.string.search_hint)) },
+            leadingIcon = { Icon(Icons.Outlined.Search, null) },
+            // TV: the clear button sits next to the field, where the D-pad can reach it.
+            trailingIcon = if (tv) null else {
+                { if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Outlined.Close, stringResource(R.string.clear_search)) } }
+            },
+            singleLine = true,
+            shape = ExperienceShape.pill,
+            colors = TextFieldDefaults.colors(
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
+            keyboardOptions = if (tv) KeyboardOptions(imeAction = ImeAction.Search) else KeyboardOptions.Default,
+            keyboardActions = if (tv) KeyboardActions(onSearch = { done() }) else KeyboardActions.Default,
+            modifier = fieldModifier,
+        )
+    }
+    if (!tv) {
+        field(modifier) {}
+        return
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TvTextFieldHost(Modifier.weight(1f), ExperienceShape.pill) { fieldModifier, done -> field(fieldModifier, done) }
+        if (query.isNotEmpty()) {
+            IconButton(onClick = { onQuery("") }, modifier = Modifier.tvFocusRing(CircleShape, 1.1f)) {
+                Icon(Icons.Outlined.Close, stringResource(R.string.clear_search))
+            }
+        }
+    }
 }
 
 @Composable
-private fun FilterRow(filter: NoteFilter, onFilter: (NoteFilter) -> Unit) {
+private fun FilterRow(filter: NoteFilter, onFilter: (NoteFilter) -> Unit, selectedFocus: FocusRequester) {
+    val tv = LocalIsTv.current
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(
             Triple(NoteFilter.NOTES, R.string.filter_notes, Icons.Outlined.StickyNote2),
@@ -212,7 +312,10 @@ private fun FilterRow(filter: NoteFilter, onFilter: (NoteFilter) -> Unit) {
                 onClick = { onFilter(f) },
                 label = { Text(stringResource(label)) },
                 leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) },
-                modifier = Modifier.height(48.dp).padding(vertical = 4.dp),
+                modifier = Modifier
+                    .then(if (tv && filter == f) Modifier.focusRequester(selectedFocus) else Modifier)
+                    .height(48.dp).padding(vertical = 4.dp)
+                    .tvFocusRing(FilterChipDefaults.shape, 1.05f),
             )
         }
     }
@@ -229,7 +332,7 @@ fun NoteCard(note: Note, selected: Boolean, modifier: Modifier = Modifier, onCli
         border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
         else if (note.color == com.experience.notes.data.NoteColor.DEFAULT) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         else null,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().tvFocusRing(MaterialTheme.shapes.large, 1.03f),
     ) {
         Column(
             Modifier

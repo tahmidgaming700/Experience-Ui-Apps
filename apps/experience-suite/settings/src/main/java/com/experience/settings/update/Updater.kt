@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.experience.design.system.SystemInfo
+import com.experience.design.tv.Tv
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,24 +53,29 @@ object Updater {
     val download: StateFlow<DownloadState> = _download
 
     /**
-     * The OTA manifest of this build: ro.experience.updater.uri, written into each image
-     * by the build (the TV GSI points it at experience-ui-11-tv.json). Without it (not
-     * Experience UI, or an older build), a TV uses the TV manifest and anything else the
-     * phone GSI manifest.
+     * The OTA manifest of this device ([UpdateLogic.selectManifestUrl]):
+     * ro.experience.updater.uri, written into each image by the build (the TV GSI points it
+     * at experience-ui-11-tv.json). Without it (not Experience UI, or an older build) a TV
+     * build or a television device (leanback or the television UI mode) uses the TV
+     * manifest, anything else the phone GSI manifest.
      */
-    val manifestUrl: String get() = SystemInfo.prop("ro.experience.updater.uri").ifBlank {
-        UpdateLogic.defaultManifestUrl(isTv = SystemInfo.isTvBuild)
-    }
+    fun manifestUrl(context: Context): String = UpdateLogic.selectManifestUrl(
+        updaterUri = SystemInfo.prop("ro.experience.updater.uri"),
+        variant = SystemInfo.experienceVariant,
+        characteristics = SystemInfo.prop("ro.build.characteristics"),
+        deviceIsTv = Tv.isTv(context),
+    )
 
     /** File name of [manifestUrl], shown as the update source. */
-    val manifestName: String get() = manifestUrl.substringAfterLast('/').substringBefore('?')
+    fun manifestName(context: Context): String = manifestUrl(context).substringAfterLast('/').substringBefore('?')
     val installedBuild: String get() = SystemInfo.prop("ro.experience.build.number").ifBlank { "0" }
 
     fun defaultChannel(): String = SystemInfo.experienceReleaseChannel.lowercase().takeIf { it in UpdateLogic.CHANNELS } ?: "stable"
 
-    fun check(channel: String) {
+    fun check(context: Context, channel: String) {
         checkJob?.cancel()
         _check.value = CheckState.Checking
+        val manifestUrl = manifestUrl(context.applicationContext)
         checkJob = scope.launch {
             Log.i(TAG, "manifest $manifestUrl")
             val status = try {

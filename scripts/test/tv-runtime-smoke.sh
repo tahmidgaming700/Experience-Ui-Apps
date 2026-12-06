@@ -6,7 +6,10 @@
 #   tv-runtime-smoke.sh <dir with the 9 signed TV APKs> <output dir>
 #
 # 1. installs the APKs (runtime permissions granted) and makes Experience TV Home the
-#    HOME role holder, presses HOME and checks TV Home is the resumed activity;
+#    HOME role holder (cmd role add-role-holder, read back from dumpsys role; if another
+#    launcher still answers HOME, the competing launchers are disabled for the run, standing
+#    in for the TV GSI, which removes them), presses HOME and checks TV Home is the resumed
+#    activity and the HOME role holder;
 # 2. checks the home rendered (Experience row, app cards, a focused element);
 # 3. drives it with the D-pad (focus must move after every key, the top bar must be
 #    reachable), opens the card menu by long-press and by MENU, opens a card, and checks
@@ -102,7 +105,7 @@ adb shell settings put global device_provisioned 1 >/dev/null 2>&1 || true
 adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
 adb logcat -v threadtime -b main -b system -b crash > "$OUT/logcat-full.txt" 2>&1 &
 LOGCAT_PID=$!
-trap 'kill $LOGCAT_PID 2>/dev/null' EXIT
+trap 'kill $LOGCAT_PID 2>/dev/null' EXIT   # replaced by cleanup() in step 2
 FP="$(adb shell getprop ro.build.fingerprint | tr -d '\r')"
 REL="$(adb shell getprop ro.build.version.release | tr -d '\r')"
 SDK="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
@@ -143,23 +146,77 @@ if [[ -n "${INSTALLED[com.experience.files]:-}" ]]; then
 fi
 
 # --- 2. TV Home as the default home ------------------------------------------------------------
-# Installed as user apps here, so TV Home's HOME priority (2) is clamped to 0 and the
-# stock launcher stays installed: assign the HOME role explicitly.
+# Installed as user apps here, so TV Home's HOME priority (2) is clamped to 0 and the stock
+# launcher stays installed. First try the HOME role alone. Android 11's `cmd role` has
+# add-role-holder / remove-role-holder / clear-role-holders only (no get-role-holders), so
+# the holder is read back from `dumpsys role`.
+# If HOME still opens another launcher, the competing launchers are disabled for this test
+# with `pm disable-user` and the role is assigned again. That stands in for the Experience
+# TV GSI, which removes the stock launchers from the image (scripts/gsi/tvlib.py REMOVED:
+# TVLauncherNoGMS = com.google.android.tvlauncher, TvSampleLeanbackLauncher); setup-flow
+# HOME activities and the platform FallbackHome are left alone (tvlib.py
+# SETUP_HOME_PACKAGES / FALLBACK_HOME). They are enabled again when the script exits.
+# Either way the check passes only if the HOME key opens TV Home and dumpsys role names
+# TV Home as the HOME role holder.
+HOME_ROLE=android.app.role.HOME
+KEEP_HOME_PKGS=" $HOME_PKG org.lineageos.setupwizard com.google.android.tungsten.setupwraith com.android.tv.provision com.android.tv.settings com.android.settings "
+DISABLED_LAUNCHERS=()
+# shellcheck disable=SC2329  # invoked by the EXIT trap
+cleanup() {
+    kill "$LOGCAT_PID" 2>/dev/null
+    for p in "${DISABLED_LAUNCHERS[@]}"; do adb shell pm enable --user 0 "$p" >/dev/null 2>&1; done
+}
+trap cleanup EXIT
+assign_home() { # <step label>; sets $holders, logs to role.txt
+    {
+        echo "## $1"
+        echo "\$ cmd role add-role-holder $HOME_ROLE $HOME_PKG 0"
+        adb shell cmd role add-role-holder "$HOME_ROLE" "$HOME_PKG" 0 2>&1; echo "(exit status $?)"
+    } >> "$OUT/role.txt"
+    sleep 3
+    adb shell dumpsys role > "$OUT/role-dumpsys.txt" 2>&1
+    if holders="$(ui roleholders "$OUT/role-dumpsys.txt" "$HOME_ROLE" | tr '\n' ' ')"; then
+        holders="${holders% }"; holders_known=1
+    else
+        holders=""; holders_known=0
+    fi
+    {
+        echo "HOME role holders (dumpsys role): ${holders:-none}$([[ $holders_known -eq 0 ]] && echo " ($HOME_ROLE not found in dumpsys role)")"
+        echo "HOME resolves to: $(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>&1 | tr -d '\r' | tail -1)"
+    } >> "$OUT/role.txt"
+}
+press_home() { key KEYCODE_HOME; sleep 4; top="$(resumed)"; }
+holder_ok() { [[ " $holders " == *" $HOME_PKG "* ]]; }
 clearlog
+: > "$OUT/role.txt"
+assign_home "HOME role only"
+press_home
 how="cmd role add-role-holder"
-adb shell cmd role add-role-holder android.app.role.HOME "$HOME_PKG" 0 > "$OUT/role.txt" 2>&1
-holders="$(adb shell cmd role get-role-holders android.app.role.HOME 2>/dev/null | tr -d '\r')"
-if ! grep -q "$HOME_PKG" <<<"$holders"; then
-    how="cmd package set-home-activity"
-    adb shell cmd package set-home-activity "$HOME_PKG/.HomeActivity" >> "$OUT/role.txt" 2>&1
+if [[ "$top" != "$HOME_COMP" ]] || ! holder_ok; then
+    info_row "HOME role alone" "did not make TV Home the default home" \
+        "HOME opened ${top:-nothing}; HOME role holders (dumpsys role): ${holders:-none}"
+    adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME \
+        > "$OUT/home-activities.txt" 2>&1
+    # Google's TV launcher (the GSI's TVLauncherNoGMS) by name too, in case the query
+    # output cannot be parsed.
+    adb shell pm list packages -e com.google.android.tvlauncher 2>/dev/null | tr -d '\r' \
+        | sed -n 's/^package:\(com\.google\.android\.tvlauncher\)$/\1\/MainActivity/p' >> "$OUT/home-activities.txt"
+    while read -r p; do
+        [[ -z "$p" || "$KEEP_HOME_PKGS" == *" $p "* ]] && continue
+        if adb shell pm disable-user --user 0 "$p" < /dev/null >> "$OUT/role.txt" 2>&1; then DISABLED_LAUNCHERS+=("$p"); fi
+    done < <(grep -oE '[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+' "$OUT/home-activities.txt" | cut -d/ -f1 | sort -u)
+    echo "disabled for the test: ${DISABLED_LAUNCHERS[*]:-nothing}" >> "$OUT/role.txt"
+    assign_home "after disabling the competing launchers: ${DISABLED_LAUNCHERS[*]:-none found}"
+    press_home
+    how="cmd role add-role-holder, with ${DISABLED_LAUNCHERS[*]:-no other launcher} disabled (pm disable-user; stands in for the TV GSI, which removes the stock launchers)"
 fi
-key KEYCODE_HOME; sleep 4
-top="$(resumed)"
 shot 01_home
-if [[ "$top" == "$HOME_COMP" ]]; then
-    pass_row "TV Home is the default home" "HOME opens Experience TV Home" "via $how"
+if [[ "$top" == "$HOME_COMP" ]] && holder_ok; then
+    pass_row "TV Home is the default home" "HOME opens Experience TV Home; TV Home holds the HOME role" "via $how; HOME role holders (dumpsys role): $holders"
 else
-    fail_row "TV Home is the default home" "HOME opened ${top:-nothing}" "via $how; HOME role holders: ${holders:-?}"
+    why="HOME opened ${top:-nothing}"
+    [[ "$top" == "$HOME_COMP" ]] && why="HOME opens TV Home, but TV Home does not hold the HOME role"
+    fail_row "TV Home is the default home" "$why" "via $how; HOME role holders (dumpsys role): ${holders:-none}; see role.txt, role-dumpsys.txt"
     adb shell am start -W -n "$HOME_COMP" >/dev/null 2>&1; sleep 4   # continue the home checks
 fi
 
@@ -259,8 +316,13 @@ if ! dump home_moved; then
 elif ui firstcard "$OUT/ui/home_moved.xml" >/dev/null; then
     warn_row "HOME on Home" "not tested" "RIGHT x2 did not move focus off the first card, so HOME would pass without doing anything"
 else
+    r=""
     key KEYCODE_HOME; sleep 2
-    if dump home_again && r="$(ui firstcard "$OUT/ui/home_again.xml")"; then
+    after_home="$(resumed)"
+    if [[ "$after_home" != "$HOME_COMP" ]]; then
+        # Not a focus problem: HOME left TV Home (reported by "TV Home is the default home").
+        fail_row "HOME on Home" "HOME did not keep TV Home in front" "HOME opened ${after_home:-nothing}, so focus on the first card could not be checked"
+    elif dump home_again && r="$(ui firstcard "$OUT/ui/home_again.xml")"; then
         pass_row "HOME on Home" "focus back on the first card" "before HOME: $(jget <(ui focus "$OUT/ui/home_moved.xml") 'd.get("tag")'); after: $(jv "$r" 'd["focused"]')"
     else
         fail_row "HOME on Home" "focus not on the first card" "$(jv "${r:-}" 'd.get("why","") or "uiautomator dump failed"')"

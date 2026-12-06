@@ -20,6 +20,9 @@ Keeping the decisions here makes them testable without a device:
     tv-uitool.py center    <ui.xml> <resource-id|text>   "x y" of the first matching node
     tv-uitool.py text      <ui.xml>                 all text and content descriptions
     tv-uitool.py resumed   <dumpsys.txt>            "pkg/activity" of the resumed activity
+    tv-uitool.py roleholders <dumpsys-role.txt> <role>
+                                                    holders of <role> in `dumpsys role` output, one
+                                                    per line (exit 1 if the role is not listed)
     tv-uitool.py updates   <ui.xml> <logcat.txt> <http-status> <manifest.json|-> <expected-file>
                                                     grade Settings > System updates
 
@@ -359,6 +362,59 @@ def cmd_resumed(path):
     print(f"{pkg}/{act}")
 
 
+def parse_role_holders(text, role):
+    """Holders of <role> in `dumpsys role` (Android 11: RoleUserState dumped through
+    DualDumpOutputStream). A role entry looks like
+
+        {
+          name=android.app.role.HOME
+          holders=com.example.home            (one holder)
+        }
+        {
+          name=android.app.role.SMS
+          holders=[                           (several holders)
+            com.a
+            com.b
+          ]
+        }
+
+    and a role without holders has no holders line. Returns None if <role> is not listed
+    (nothing to read), else the list of holders (possibly empty)."""
+    lines = [l.strip() for l in text.replace("\r", "").split("\n")]
+    for i, line in enumerate(lines):
+        if line != f"name={role}":
+            continue
+        holders = []
+        j = i + 1
+        while j < len(lines):
+            l = lines[j]
+            if l in ("}", "]") or l.startswith("name=") or l == "{":
+                break
+            if l == "holders=[":
+                j += 1
+                while j < len(lines) and lines[j] != "]":
+                    if lines[j]:
+                        holders.append(lines[j])
+                    j += 1
+            elif l.startswith("holders="):
+                holders.append(l[len("holders="):])
+            j += 1
+        return holders
+    return None
+
+
+def cmd_roleholders(path, role):
+    try:
+        text = open(path, errors="replace").read()
+    except OSError:
+        sys.exit(2)
+    holders = parse_role_holders(text, role)
+    if holders is None:
+        sys.exit(1)
+    for h in holders:
+        print(h)
+
+
 MANIFEST_FILE = re.compile(r"experience-ui-11-[A-Za-z0-9_.-]+?\.json")
 SOURCE_LOG = re.compile(r"ExperienceUpdater\s*:\s*manifest[:=]?\s+(\S+)")
 
@@ -429,7 +485,8 @@ def cmd_updates(ui_path, logcat_path, http_status, manifest_path, expected):
 def main(argv):
     cmds = {"focus": (cmd_focus, 1), "home": (cmd_home, 1), "menu": (cmd_menu, 1),
             "appfocus": (cmd_appfocus, 3), "firstcard": (cmd_firstcard, 1), "moved": (cmd_moved, 4), "center": (cmd_center, 2),
-            "text": (cmd_text, 1), "resumed": (cmd_resumed, 1), "updates": (cmd_updates, 5)}
+            "text": (cmd_text, 1), "resumed": (cmd_resumed, 1),
+            "roleholders": (cmd_roleholders, 2), "updates": (cmd_updates, 5)}
     if len(argv) < 2 or argv[1] not in cmds or len(argv) - 2 != cmds[argv[1]][1]:
         print(__doc__, file=sys.stderr)
         sys.exit(2)

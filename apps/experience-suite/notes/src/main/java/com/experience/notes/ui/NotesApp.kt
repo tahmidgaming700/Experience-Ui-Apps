@@ -22,7 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -59,18 +62,28 @@ fun NotesApp(vm: NotesViewModel) {
 
     BackHandler(enabled = draft != null) { vm.closeEditor() }
 
+    // TV (D-pad) focus hand-over between list and editor; unused off TV. editorFocus asks the
+    // editor to focus its title: bumped when the editor opens and when another note is
+    // opened into an open editor. lastOpenId is where list focus returns when it closes.
+    var editorFocus by remember { mutableIntStateOf(0) }
+    var lastOpenId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(draft != null) { if (draft != null) editorFocus++ }
+    LaunchedEffect(draft?.id) { draft?.id?.takeIf { it != 0L }?.let { lastOpenId = it } }
+
     val list = @Composable { modifier: Modifier ->
         NotesListScreen(
             notes = notes, filter = filter, query = query, selectedId = draft?.id?.takeIf { twoPane },
             snackbar = snackbar,
             onFilter = { vm.filter.value = it },
             onQuery = { vm.query.value = it },
-            onOpen = { vm.openNote(it.id) },
-            onNew = { vm.newNote() },
+            onOpen = { if (draft != null) editorFocus++; vm.openNote(it.id) },
+            onNew = { if (draft != null) editorFocus++; vm.newNote() },
             onRestore = vm::restore,
             onDeleteForever = { vm.deleteForever(it); Shortcuts.disable(context, it) },
             onEmptyTrash = vm::emptyTrash,
             modifier = modifier,
+            editorOpen = draft != null,
+            returnFocusTo = lastOpenId,
         )
     }
     val editor = @Composable { modifier: Modifier ->
@@ -83,6 +96,7 @@ fun NotesApp(vm: NotesViewModel) {
                 onArchive = { vm.setArchived(note.id, it) },
                 closeIsBack = !twoPane,
                 modifier = modifier,
+                focusRequest = editorFocus,
             )
         }
     }
