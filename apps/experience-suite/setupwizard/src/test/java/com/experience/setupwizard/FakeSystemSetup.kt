@@ -1,12 +1,24 @@
 package com.experience.setupwizard
 
+import android.app.Activity
+import com.experience.setupwizard.model.GoogleServices
+import com.experience.setupwizard.model.GoogleSignIn
+import com.experience.setupwizard.model.NetworkStatus
 import com.experience.setupwizard.system.NavMode
 import com.experience.setupwizard.system.SetupException
 import com.experience.setupwizard.system.SystemSetup
 import java.util.Locale
 
 /** Records calls; operations listed in [failing] fail like they do off-ROM. */
-class FakeSystemSetup(var failing: Set<String> = emptySet(), var launcherInstalled: Boolean = true) : SystemSetup {
+class FakeSystemSetup(
+    var failing: Set<String> = emptySet(),
+    var launcherInstalled: Boolean = true,
+    var google: GoogleServices = GoogleServices.NONE,
+    var network: NetworkStatus = NetworkStatus.ONLINE,
+    var visibleGoogleAccounts: List<String> = emptyList(),
+) : SystemSetup {
+    /** The pending Google sign-in callback, completed by the test. */
+    var pendingSignIn: ((GoogleSignIn) -> Unit)? = null
     val calls = mutableListOf<String>()
     var appliedLocale: Locale? = null
     var provisioned = false
@@ -38,6 +50,11 @@ class FakeSystemSetup(var failing: Set<String> = emptySet(), var launcherInstall
     override fun setStatusBarExpansionDisabled(disabled: Boolean) = op("statusbar:$disabled")
     override fun isInstalled(packageName: String) = launcherInstalled
     override suspend fun makeDefaultHome(packageName: String) = op("home:$packageName")
+    override fun googleServices() = google
+    override fun networkStatus() = network
+    override fun googleAccounts() = visibleGoogleAccounts
+    override fun addGoogleAccount(activity: Activity, onResult: (GoogleSignIn) -> Unit) =
+        op("google-sign-in") { pendingSignIn = onResult }
     override fun markProvisioned() = op("provisioned") { provisioned = true }
     override fun disableSetupComponent() = op("disable")
 }

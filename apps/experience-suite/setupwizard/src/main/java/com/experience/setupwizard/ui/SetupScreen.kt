@@ -58,6 +58,7 @@ import com.experience.setupwizard.ui.pages.AccountsPage
 import com.experience.setupwizard.ui.pages.CopyDataPage
 import com.experience.setupwizard.ui.pages.DateTimePage
 import com.experience.setupwizard.ui.pages.DonePage
+import com.experience.setupwizard.ui.pages.GoogleAccountPage
 import com.experience.setupwizard.ui.pages.LanguagePage
 import com.experience.setupwizard.ui.pages.NavigationPage
 import com.experience.setupwizard.ui.pages.PrivacyPage
@@ -93,7 +94,7 @@ fun SetupScreen(vm: SetupViewModel, onFinished: () -> Unit) {
                 .padding(padding)
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
-            if (page != SetupPage.WELCOME) ProgressHeader(page)
+            if (page != SetupPage.WELCOME) ProgressHeader(vm.flow, page)
             AnimatedContent(
                 targetState = page,
                 modifier = Modifier.weight(1f),
@@ -132,6 +133,7 @@ private fun PageContent(page: SetupPage, vm: SetupViewModel) = when (page) {
     SetupPage.REGION -> RegionPage(vm)
     SetupPage.ACCESSIBILITY -> AccessibilityPage(vm)
     SetupPage.WIFI -> WifiPage(vm)
+    SetupPage.GOOGLE_ACCOUNT -> GoogleAccountPage(vm)
     SetupPage.DATE_TIME -> DateTimePage(vm)
     SetupPage.PRIVACY -> PrivacyPage(vm)
     SetupPage.COPY_DATA -> CopyDataPage(vm)
@@ -141,9 +143,9 @@ private fun PageContent(page: SetupPage, vm: SetupViewModel) = when (page) {
 }
 
 @Composable
-private fun ProgressHeader(page: SetupPage) {
-    val progress = SetupFlow.progress(page)
-    val label = if (page == SetupPage.DONE) "Setup complete" else "Step ${SetupFlow.step(page)} of ${SetupFlow.stepCount}"
+private fun ProgressHeader(flow: SetupFlow, page: SetupPage) {
+    val progress = flow.progress(page)
+    val label = if (page == SetupPage.DONE) "Setup complete" else "Step ${flow.step(page)} of ${flow.stepCount}"
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).semantics(mergeDescendants = true) { contentDescription = label }) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.size(6.dp))

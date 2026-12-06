@@ -1,13 +1,19 @@
 package com.experience.setupwizard.system
 
 import android.os.Build
+import android.accounts.AccountManager
+import android.accounts.OperationCanceledException
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.AlarmManager
 import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Bundle
 import android.os.IBinder
 import android.os.LocaleList
 import android.os.Process
@@ -15,6 +21,10 @@ import android.os.UserHandle
 import android.provider.Settings
 import android.view.Display
 import com.experience.setupwizard.SetupActivity
+import com.experience.setupwizard.model.GoogleAccountStep
+import com.experience.setupwizard.model.GoogleServices
+import com.experience.setupwizard.model.GoogleSignIn
+import com.experience.setupwizard.model.NetworkStatus
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
@@ -214,6 +224,52 @@ class AndroidSystemSetup(context: Context) : SystemSetup {
     }
 
     private class AlreadyHolder : RuntimeException()
+
+    // --- Google account -------------------------------------------------------------
+
+    override fun googleServices(): GoogleServices {
+        // QUERY_ALL_PACKAGES (already requested) makes GMS and its authenticator visible.
+        val gms = runCatching { context.packageManager.getApplicationInfo(GoogleAccountStep.PLAY_SERVICES_PACKAGE, 0) }.getOrNull()
+        val types = runCatching { AccountManager.get(context).authenticatorTypes.map { it.type }.toSet() }.getOrDefault(emptySet())
+        return GoogleServices(playServicesInstalled = gms != null, playServicesEnabled = gms?.enabled == true, authenticatorTypes = types)
+    }
+
+    override fun networkStatus(): NetworkStatus = runCatching {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return NetworkStatus.OFFLINE
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return NetworkStatus.OFFLINE) ?: return NetworkStatus.OFFLINE
+        when {
+            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> NetworkStatus.OFFLINE
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) -> NetworkStatus.ONLINE
+            else -> NetworkStatus.NO_INTERNET
+        }
+    }.getOrDefault(NetworkStatus.OFFLINE)
+
+    // Since Android 8 getAccountsByType returns only accounts visible to the caller; the
+    // wizard requests no account permission, so this may be empty even when signed in.
+    override fun googleAccounts(): List<String> =
+        runCatching { AccountManager.get(context).getAccountsByType(GoogleAccountStep.ACCOUNT_TYPE).map { it.name } }.getOrDefault(emptyList())
+
+    override fun addGoogleAccount(activity: Activity, onResult: (GoogleSignIn) -> Unit) = attempt("start Google sign-in") {
+        // Hints for a first-run sign-in that also allows skipping (the keys the LineageOS /
+        // CyanogenMod setup wizards pass); an authenticator ignores keys it does not know.
+        val options = Bundle().apply {
+            putBoolean("firstRun", true)
+            putBoolean("allowSkip", true)
+        }
+        // No permission is needed for addAccount (API 23+). With an activity, AccountManager
+        // starts the authenticator's own screens (Google's sign-in) and reports back here;
+        // a null handler delivers the callback on the main thread.
+        AccountManager.get(activity).addAccount(GoogleAccountStep.ACCOUNT_TYPE, null, null, options, activity, { future ->
+            val bundle = runCatching { future.result }
+            onResult(
+                GoogleAccountStep.outcome(
+                    accountName = bundle.getOrNull()?.getString(AccountManager.KEY_ACCOUNT_NAME),
+                    error = bundle.exceptionOrNull(),
+                    cancelled = bundle.exceptionOrNull() is OperationCanceledException,
+                ),
+            )
+        }, null)
+    }
 
     override fun markProvisioned() = attempt("mark setup as complete") {
         Settings.Global.putInt(cr, Settings.Global.DEVICE_PROVISIONED, 1)

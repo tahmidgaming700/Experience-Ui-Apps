@@ -1,5 +1,7 @@
 package com.experience.setupwizard.system
 
+import android.app.Activity
+import com.experience.setupwizard.model.GoogleSignIn
 import java.util.Locale
 
 /**
@@ -7,6 +9,7 @@ import java.util.Locale
  * device that is already set up (e.g. a phone that is not running Experience UI)
  * without changing anything. Every read comes from the real system; every change is
  * accepted and ignored, and the device always reports itself as not yet provisioned.
+ * Google sign-in is not started either: it would add a real account to the device.
  */
 class PreviewSystemSetup(private val real: SystemSetup) : SystemSetup by real {
     private val ignored = Result.success(Unit)
@@ -24,6 +27,12 @@ class PreviewSystemSetup(private val real: SystemSetup) : SystemSetup by real {
     override fun setNavMode(mode: NavMode) = ignored
     override fun setStatusBarExpansionDisabled(disabled: Boolean) = ignored
     override suspend fun makeDefaultHome(packageName: String) = ignored
+    override fun addGoogleAccount(activity: Activity, onResult: (GoogleSignIn) -> Unit): Result<Unit> =
+        Result.failure(SetupException(PREVIEW_SIGN_IN))
     override fun markProvisioned() = ignored
     override fun disableSetupComponent() = ignored
+
+    companion object {
+        const val PREVIEW_SIGN_IN = "Setup preview doesn't start Google sign-in, so no account is added to this device."
+    }
 }

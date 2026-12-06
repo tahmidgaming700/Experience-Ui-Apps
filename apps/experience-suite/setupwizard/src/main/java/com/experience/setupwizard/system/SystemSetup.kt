@@ -1,5 +1,9 @@
 package com.experience.setupwizard.system
 
+import android.app.Activity
+import com.experience.setupwizard.model.GoogleServices
+import com.experience.setupwizard.model.GoogleSignIn
+import com.experience.setupwizard.model.NetworkStatus
 import java.util.Locale
 
 enum class NavMode { GESTURE, THREE_BUTTON }
@@ -55,6 +59,27 @@ interface SystemSetup {
      * anything when it already holds the role.
      */
     suspend fun makeDefaultHome(packageName: String): Result<Unit>
+
+    /** Google Play services and the registered account authenticators (read-only). */
+    fun googleServices(): GoogleServices
+
+    /** The default network's state (ConnectivityManager; read-only). */
+    fun networkStatus(): NetworkStatus
+
+    /**
+     * Names of the Google accounts on the device that this app can see. Best effort: an
+     * account is only visible to the wizard if Google made it so, and an empty list is
+     * returned otherwise (no GET_ACCOUNTS-style permission is requested for this).
+     */
+    fun googleAccounts(): List<String>
+
+    /**
+     * Hands over to Google's own sign-in screens (AccountManager.addAccount for the
+     * "com.google" type, started from [activity]); [onResult] is called on the main
+     * thread when they finish. The wizard never shows a credential form itself. A
+     * failure to even start is returned; the sign-in outcome goes to [onResult].
+     */
+    fun addGoogleAccount(activity: Activity, onResult: (GoogleSignIn) -> Unit): Result<Unit>
 
     /** Settings.Global.DEVICE_PROVISIONED = 1 and Settings.Secure.USER_SETUP_COMPLETE = 1. */
     fun markProvisioned(): Result<Unit>

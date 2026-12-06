@@ -49,6 +49,8 @@ import com.experience.design.components.HeroCard
 import com.experience.design.components.SectionHeader
 import com.experience.design.components.SwitchRow
 import com.experience.setupwizard.SetupViewModel
+import com.experience.setupwizard.model.GoogleAccountStep
+import com.experience.setupwizard.model.SetupPage
 import com.experience.setupwizard.ui.PageLayout
 import com.experience.setupwizard.ui.tryStart
 
@@ -58,12 +60,22 @@ fun PrivacyPage(vm: SetupViewModel) {
     val s by vm.systemState.collectAsState()
     PageLayout(Icons.Outlined.PrivacyTip, "Your privacy", "Experience UI is built to keep your data on your device.") {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            HeroCard(
-                "No telemetry. No Google services.",
-                "The Vanilla edition of Experience UI contains no telemetry, analytics or Google services. " +
-                    "Nothing is sent anywhere unless an app you install does so.",
-                icon = Icons.Outlined.Shield,
-            )
+            if (vm.googleServices.playServicesInstalled) {
+                // GApps edition: be accurate about what is on the device.
+                HeroCard(
+                    "No Experience telemetry",
+                    "Experience UI itself contains no telemetry or analytics. This edition includes Google Play services; " +
+                        "Google's apps and services handle data under Google's own privacy policy and settings.",
+                    icon = Icons.Outlined.Shield,
+                )
+            } else {
+                HeroCard(
+                    "No telemetry. No Google services.",
+                    "The Vanilla edition of Experience UI contains no telemetry, analytics or Google services. " +
+                        "Nothing is sent anywhere unless an app you install does so.",
+                    icon = Icons.Outlined.Shield,
+                )
+            }
             SectionHeader("Location")
             SwitchRow(
                 "Use location", s.location, vm::setLocation, 0, 1,
@@ -93,8 +105,13 @@ fun CopyDataPage(vm: SetupViewModel) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             HeroCard(
                 "No cloud restore",
-                "Restoring a backup from the cloud needs Google services, which this edition does not include. " +
-                    "Export your contacts as a .vcf file on your old phone and copy it to this one.",
+                if (vm.googleServices.playServicesInstalled) {
+                    "Experience Setup doesn't restore cloud backups. Contacts saved to your Google Account sync once you're signed in; " +
+                        "you can also export them as a .vcf file on your old phone and copy it to this one."
+                } else {
+                    "Restoring a backup from the cloud needs Google services, which this edition does not include. " +
+                        "Export your contacts as a .vcf file on your old phone and copy it to this one."
+                },
             )
             SectionHeader("Contacts")
             GroupedRow(
@@ -129,7 +146,9 @@ private fun loadAuthenticators(context: Context): List<Authenticator> {
 fun AccountsPage(vm: SetupViewModel) {
     val context = LocalContext.current
     val added by vm.accountsAdded.collectAsState()
-    val authenticators = remember { loadAuthenticators(context) }
+    // Google accounts have their own step when it is part of the flow.
+    val googleStep = SetupPage.GOOGLE_ACCOUNT in vm.flow
+    val authenticators = remember { loadAuthenticators(context).filterNot { googleStep && it.description.type == GoogleAccountStep.ACCOUNT_TYPE } }
     PageLayout(Icons.Outlined.AccountCircle, "Add your accounts", "Sign in to sync mail, contacts and calendars through the apps you have installed.") {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             if (authenticators.isEmpty()) {

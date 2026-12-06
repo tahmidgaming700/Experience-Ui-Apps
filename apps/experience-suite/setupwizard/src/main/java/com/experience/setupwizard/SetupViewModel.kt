@@ -1,11 +1,16 @@
 package com.experience.setupwizard
 
+import android.app.Activity
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.experience.setupwizard.model.DisplaySize
+import com.experience.setupwizard.model.GoogleAccountStep
+import com.experience.setupwizard.model.GoogleServices
+import com.experience.setupwizard.model.GoogleSignIn
 import com.experience.setupwizard.model.LanguageOption
 import com.experience.setupwizard.model.LocaleCatalog
+import com.experience.setupwizard.model.NetworkStatus
 import com.experience.setupwizard.model.SetupFlow
 import com.experience.setupwizard.model.SetupPage
 import com.experience.setupwizard.system.NavMode
@@ -33,6 +38,14 @@ data class SystemState(
     val navMode: NavMode? = null,
 )
 
+/** What the Google account step shows. */
+data class GoogleAccountState(
+    val network: NetworkStatus = NetworkStatus.OFFLINE,
+    val signIn: GoogleSignIn = GoogleSignIn.Idle,
+    /** Google accounts signed in during setup or visible on the device. */
+    val accounts: List<String> = emptyList(),
+)
+
 /** Result of the final step. */
 sealed interface Completion {
     data object Idle : Completion
@@ -51,7 +64,13 @@ class SetupViewModel(
     private val localeTags: Array<String>,
 ) : ViewModel() {
 
-    private val pageFlow = MutableStateFlow(SetupFlow.fromName(handle[KEY_PAGE]))
+    /** Google Play services as found when the wizard started; decides the Google step. */
+    val googleServices: GoogleServices = system.googleServices()
+
+    /** The pages this device shows (the Google step only with Google Play services). */
+    val flow: SetupFlow = SetupFlow.of(googleAccount = GoogleAccountStep.isAvailable(googleServices))
+
+    private val pageFlow = MutableStateFlow(flow.fromName(handle[KEY_PAGE]))
     val page: StateFlow<SetupPage> = pageFlow.asStateFlow()
 
     val languages: List<LanguageOption> = LocaleCatalog.languages(localeTags)
@@ -71,6 +90,9 @@ class SetupViewModel(
 
     private val _accounts = MutableStateFlow(handle.get<ArrayList<String>>(KEY_ACCOUNTS) ?: arrayListOf())
     val accountsAdded: StateFlow<List<String>> = _accounts.asStateFlow()
+
+    private val _google = MutableStateFlow(GoogleAccountState(accounts = handle.get<ArrayList<String>>(KEY_GOOGLE) ?: arrayListOf()))
+    val google: StateFlow<GoogleAccountState> = _google.asStateFlow()
 
     private val _completion = MutableStateFlow<Completion>(Completion.Idle)
     val completion: StateFlow<Completion> = _completion.asStateFlow()
@@ -92,6 +114,7 @@ class SetupViewModel(
             location = system.isLocationEnabled(),
             navMode = system.navMode(),
         )
+        if (SetupPage.GOOGLE_ACCOUNT in flow) refreshGoogle()
     }
 
     fun regions() = LocaleCatalog.regions(localeTags, _languageTag.value)
@@ -112,7 +135,7 @@ class SetupViewModel(
 
     fun next() {
         val current = pageFlow.value
-        go(SetupFlow.next(current))
+        go(flow.next(current))
         when (current) {
             // Apply after moving on: the configuration change recreates the activity,
             // which then restores the new page from the saved state.
@@ -123,10 +146,15 @@ class SetupViewModel(
     }
 
     fun back() {
-        if (!pageFlow.value.isFirst) go(SetupFlow.previous(pageFlow.value))
+        if (!pageFlow.value.isFirst) go(flow.previous(pageFlow.value))
     }
 
-    fun skip() = go(SetupFlow.next(pageFlow.value))
+    fun skip() = go(flow.next(pageFlow.value))
+
+    /** Jumps back to an earlier page, e.g. from the Google step to Wi-Fi when offline. */
+    fun backTo(target: SetupPage) {
+        if (target in flow && target.ordinal < pageFlow.value.ordinal) go(target)
+    }
 
     // --- Language & region ----------------------------------------------------------
 
@@ -210,6 +238,42 @@ class SetupViewModel(
 
     fun showMessage(text: String) { _message.value = text }
 
+    // --- Google account -------------------------------------------------------------
+
+    /** Re-reads the network state and the Google accounts visible to the wizard. */
+    fun refreshGoogle() {
+        val visible = system.googleAccounts()
+        _google.update { g -> g.copy(network = system.networkStatus(), accounts = (g.accounts + visible).distinct()) }
+    }
+
+    fun refreshNetwork() {
+        _google.update { it.copy(network = system.networkStatus()) }
+    }
+
+    /** Opens Google's own sign-in screens; the result comes back to [onGoogleSignIn]. */
+    fun signInToGoogle(activity: Activity) {
+        if (_google.value.signIn == GoogleSignIn.InProgress) return
+        if (_google.value.network == NetworkStatus.OFFLINE) return
+        _google.update { it.copy(signIn = GoogleSignIn.InProgress) }
+        val started = system.addGoogleAccount(activity, ::onGoogleSignIn)
+        started.exceptionOrNull()?.let { e ->
+            _google.update { it.copy(signIn = GoogleSignIn.Idle) }
+            _message.value = e.message
+        }
+    }
+
+    fun onGoogleSignIn(result: GoogleSignIn) {
+        _google.update { g ->
+            val accounts = if (result is GoogleSignIn.Added) (g.accounts + result.account).distinct() else g.accounts
+            g.copy(signIn = result, accounts = accounts)
+        }
+        handle[KEY_GOOGLE] = ArrayList(_google.value.accounts)
+        if (result is GoogleSignIn.Added) {
+            val description = "${result.account} (Google)"
+            if (description !in _accounts.value) onAccountAdded(description)
+        }
+    }
+
     // --- Start & finish -------------------------------------------------------------
 
     fun isProvisioned() = system.isProvisioned()
@@ -231,5 +295,6 @@ class SetupViewModel(
         const val KEY_LANGUAGE = "language"
         const val KEY_REGION = "region"
         const val KEY_ACCOUNTS = "accounts"
+        const val KEY_GOOGLE = "google_accounts"
     }
 }
