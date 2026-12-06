@@ -1,0 +1,16 @@
+# Huawei Y9 2019 (JKM) - fs_mgr view used by the TWRP build. TWRP itself reads twrp.flags.
+# From Iceows/shrp_android_device_huawei_potter (android-11, 9731b8e); entries for partitions
+# that do not exist on JKM (boot, recovery) removed. by-name links without the GPT "_a"
+# suffix are created at boot by /system/bin/fixlinks.sh.
+#<src>                                   <mnt_point>   <type>  <mnt_flags and options>   <fs_mgr_flags>
+/dev/block/bootdevice/by-name/version    /version      ext4    defaults                  defaults
+/dev/block/bootdevice/by-name/cache      /cache        ext4    defaults                  defaults
+/dev/block/bootdevice/by-name/system     /system       erofs   defaults                  defaults
+/dev/block/bootdevice/by-name/vendor     /vendor       erofs   defaults                  defaults
+/dev/block/bootdevice/by-name/product    /product      erofs   defaults                  defaults
+/dev/block/bootdevice/by-name/odm        /odm          erofs   defaults                  defaults
+/dev/block/bootdevice/by-name/userdata   /data         f2fs    nosuid,nodev,noatime,discard,inline_data,inline_xattr  wait,check,fileencryption=aes-256-xts:aes-256-cts
+/dev/block/bootdevice/by-name/cust       /cust         erofs   defaults                  defaults
+/dev/block/bootdevice/by-name/misc       /misc         emmc    defaults                  recoveryonly
+/dev/block/bootdevice/by-name/splash2    /splash2      ext4    defaults                  recoveryonly
+/dev/block/bootdevice/by-name/secure_storage /sec_storage ext4 defaults                  recoveryonly

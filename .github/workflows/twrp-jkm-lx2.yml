@@ -1,0 +1,143 @@
+name: ExperienceTWRP JKM-LX2 (Huawei Y9 2019)
+
+# Builds TWRP 3.7.0_11 from source for the Huawei Y9 2019 (JKM, Kirin 710, EMUI 9.1) with the
+# device tree in twrp/device/huawei/jkm, checks the image against the official JKM firmware
+# (fetched from Huawei's CDN by HTTP range, sha256-pinned; no Huawei files are in git), applies
+# the Experience theme, and with publish=true publishes a PRE-RELEASE (tag twrp-jkm-lx2).
+# See docs/recovery/jkm-lx2.md. The image is not boot-tested.
+
+on:
+  # The push trigger (this file only) registers the workflow so it can be dispatched by API;
+  # the job itself only runs on workflow_dispatch.
+  push:
+    paths:
+      - ".github/workflows/twrp-jkm-lx2.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the pre-release twrp-jkm-lx2"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: twrp-jkm-lx2
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Free disk space
+        run: |
+          set -x
+          df -h / /mnt
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/share/powershell \
+            /usr/share/swift /usr/local/julia* /opt/microsoft /opt/google /usr/lib/jvm || true
+          sudo docker image prune -af >/dev/null || true
+          sudo apt-get clean
+          df -h / /mnt
+
+      - name: Work dir and swap
+        run: |
+          set -euo pipefail
+          # Put the source tree on whichever disk has more room; swap on the other one.
+          root_free=$(df --output=avail -B1G / | tail -1); mnt_free=$(df --output=avail -B1G /mnt | tail -1)
+          if (( mnt_free >= root_free )); then W=/mnt/jkm; SWAP=/swapfile-jkm; else W=$HOME/jkm; SWAP=/mnt/swapfile-jkm; fi
+          sudo mkdir -p "$W" && sudo chown "$(id -u):$(id -g)" "$W"
+          echo "W=$W" >> "$GITHUB_ENV"; echo "OUT=$W/assets" >> "$GITHUB_ENV"
+          sudo swapoff -a || true
+          sudo fallocate -l 16G "$SWAP" && sudo chmod 600 "$SWAP" && sudo mkswap "$SWAP" >/dev/null && sudo swapon "$SWAP"
+          free -g; df -h / /mnt; echo "work dir: $W"
+
+      - name: Host tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-inter fontconfig python3-pil > /dev/null
+          mkdir -p "$HOME/bin"
+          curl -fsSL --retry 5 https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod a+x "$HOME/bin/repo"; echo "$HOME/bin" >> "$GITHUB_PATH"
+          python3 -c "import PIL; print('Pillow', PIL.__version__)"
+
+      - name: Stock firmware pieces (Huawei CDN, sha256-pinned)
+        run: bash scripts/twrp/build-jkm.sh stock "$W"
+
+      - name: Sync TWRP minimal manifest (twrp-11)
+        run: bash scripts/twrp/build-jkm.sh sync "$W"
+
+      - name: Add device tree and patches
+        run: |
+          bash scripts/twrp/build-jkm.sh prepare "$W"
+          df -h "$W"
+
+      - name: Build recoveryimage (Ubuntu 22.04 container)
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$W:$W" -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" -w "$W" \
+            ubuntu:22.04 bash "$GITHUB_WORKSPACE/scripts/twrp/container-build.sh" "$W"
+          ls -la "$W/src/out/target/product/jkm/recovery.img"
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: twrp-jkm-lx2-build-log
+          path: ${{ env.W }}/build.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Theme, check and package
+        run: bash scripts/twrp/build-jkm.sh package "$W" "$OUT"
+
+      - name: Upload assets as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: twrp-jkm-lx2-${{ github.run_id }}
+          path: ${{ env.OUT }}/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          sha=$(sha256sum "$OUT/ExperienceTWRP-jkm-lx2.img" | cut -d' ' -f1)
+          size=$(stat -c %s "$OUT/ExperienceTWRP-jkm-lx2.img")
+          {
+            echo "**Unofficial Experience build of TWRP 3.7.0_11 for the Huawei Y9 2019 (JKM-LX2; also LX1/LX3) on EMUI 9.1.** Not an official TWRP or Huawei release."
+            echo
+            echo "> **Not tested on a phone.** Only static checks were run (header layout, partition size, ramdisk contents, partition names). It may not boot."
+            echo ">"
+            echo "> **Needs an already-unlocked bootloader.** Huawei stopped issuing unlock codes in 2018."
+            echo ">"
+            echo "> **Back up your stock recovery_ramdisk first** (\`dd if=/dev/block/bootdevice/by-name/recovery_ramdisk of=/sdcard/recovery_ramdisk-stock.img\` as root, or take RECOVERY_RAMDISK from the official package of your build number). Restore with \`fastboot flash recovery_ramdisk recovery_ramdisk-stock.img\`."
+            echo
+            echo "Flash: \`fastboot flash recovery_ramdisk ExperienceTWRP-jkm-lx2.img\`, then Power + Volume Up. Never flash erecovery_ramdisk or recovery_vendor."
+            echo
+            echo "No /data decryption (EMUI 9.1 FBE). ExperienceTWRP-jkm-lx2.img: $size bytes, sha256 \`$sha\`."
+            echo
+            echo "Full instructions: ExperienceTWRP-jkm-lx2-README.md. Credits: TWRP (Team Win, GPL-3.0), AOSP (Apache-2.0), device tree ported from Iceows (Raphael Mounier)."
+            echo
+            sed '1d' "$OUT/ExperienceTWRP-jkm-lx2-SOURCES.md"
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Publish pre-release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/publish-release.sh twrp-jkm-lx2 \
+            "ExperienceTWRP for JKM-LX2 (Huawei Y9 2019) - unofficial, untested pre-release" \
+            "$RUNNER_TEMP/notes.md" "$OUT" true false

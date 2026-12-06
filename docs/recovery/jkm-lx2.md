@@ -1,0 +1,128 @@
+# ExperienceTWRP for the Huawei Y9 2019 (JKM-LX2)
+
+**Unofficial Experience build of TWRP 3.7.0_11.** This is not an official TWRP (TeamWin) release
+and has nothing to do with Huawei. It is built from public source in GitHub Actions and is
+published as a **pre-release**.
+
+> **Not tested on a phone.** Nobody who made this image has run it on a JKM device. The checks
+> below are static (header layout, partition size, files in the ramdisk, partition names).
+> They show the image is shaped like the stock recovery and contains a complete TWRP. They do
+> not show that it boots, that the screen or touch work, or that it can mount anything. Treat it
+> as experimental and keep a way back to stock (see "Back up first").
+
+## Which phones
+
+Huawei Y9 2019 / Enjoy 9 Plus, codename JKM (Jackman), Kirin 710, on **EMUI 9.1 (Android 9)**.
+Built and checked against the overseas firmware JKM-LGRP2-OVS 9.1.0.373, the single firmware
+that covers JKM-LX1, JKM-LX2 and JKM-LX3. On EMUI 8.2 (the original Android 8.1 firmware) the
+partition layout is different; do not use it there.
+
+## You need an unlocked bootloader
+
+Huawei stopped issuing bootloader unlock codes in 2018 and has not restarted. Fastboot will
+refuse to flash `recovery_ramdisk` on a locked phone, and this image cannot unlock anything.
+It is only useful if your bootloader is **already unlocked**. Third-party test-point/bootrom
+methods for Kirin 710 phones exist; we have not evaluated them, do not endorse them, and they
+can brick a phone.
+
+On an unlocked phone the bootloader shows a warning screen at every boot; that is normal.
+The image carries no AVB signature (the stock recovery does), which an unlocked bootloader is
+expected to accept, as it does for other community recoveries on this platform. Unverified.
+
+## Back up first
+
+Keep a copy of your **stock recovery_ramdisk** before flashing anything.
+
+- From a rooted shell (adb shell + su, or Magisk terminal):
+
+      dd if=/dev/block/bootdevice/by-name/recovery_ramdisk of=/sdcard/recovery_ramdisk-stock.img
+      sha256sum /sdcard/recovery_ramdisk-stock.img
+
+  then copy it to your PC (`adb pull /sdcard/recovery_ramdisk-stock.img`). If
+  `bootdevice/by-name/recovery_ramdisk` does not exist, try `recovery_ramdisk_a` (the GPT names
+  carry an `_a` suffix on this phone).
+- Without root: take `RECOVERY_RAMDISK` out of the official update package for **exactly your
+  build number** (Settings > About phone). For 9.1.0.373 the stock image has sha256
+  `0d50aafaab5272b9970fcd6458a5459e03528e479905d8a179cdbec97fd92cc9`; our helper
+  `scripts/twrp/jkm_stock.py fetch <dir>` downloads and verifies it from Huawei's CDN.
+
+## Flash
+
+1. Verify the download: `sha256sum -c SHA256SUMS` (needs the files listed there next to it).
+2. Reboot to fastboot: power off, hold **Volume Down** and plug in USB (or `adb reboot bootloader`).
+3. Flash **only** the recovery_ramdisk partition:
+
+       fastboot flash recovery_ramdisk ExperienceTWRP-jkm-lx2.img
+
+4. Unplug, then hold **Power + Volume Up** to boot into recovery.
+
+Do **not** flash it to `erecovery_ramdisk` (that removes Huawei's eRecovery rescue path) and
+do **not** touch `recovery_vendor`: the phone's stock recovery_vendor provides the touch-screen
+daemon and its libraries that this recovery relies on.
+
+## Restore stock recovery
+
+    fastboot flash recovery_ramdisk recovery_ramdisk-stock.img
+
+(or `fastboot flash recovery_ramdisk RECOVERY_RAMDISK.img` with the image from the official
+package of your build number).
+
+## What to expect (and what is not known)
+
+- **Screen/touch: unknown.** The display uses the stock kernel; touch is Huawei THP and needs
+  `aptouch_daemon` from the phone's own `recovery_vendor`, which this build starts the same way
+  as the Iceows potter recovery it is based on. Third parties report that recovery (as SHRP)
+  working on JKM phones; we could not confirm it. If touch does not work, `adb` still works
+  in recovery (`adb shell twrp ...`).
+- **/data decryption: not supported.** EMUI 9.1 uses file-based encryption backed by Huawei's
+  TEE. This build deliberately ships no Huawei TEE/keymaster binaries, so it cannot decrypt
+  internal storage; file names on /data will show encrypted. Use a microSD card or USB-OTG
+  for zips/images, `adb sideload`, or **Format Data** (erases everything).
+- **System partitions are read-only EROFS** on EMUI 9.1 (system, vendor, product, odm, cust,
+  version, preload, preas, preavs). You can back them up and flash whole images (e.g. a GSI to
+  "System Image"), not edit files in place.
+- **Formatting /data:** this build includes the f2fs-tools change from Iceows that leaves out
+  the `CP_NAT_BITS` checkpoint flag; without it, an f2fs /data made by upstream mkfs.f2fs is
+  reported to be unmountable by the EMUI 9.1 kernel. Not verified by us.
+- MTP, USB-OTG, backup/restore, battery and brightness paths come from the potter tree
+  (`/sys/class/leds/lcd_backlight0/brightness`) and are unverified on JKM.
+
+## What is in the image
+
+- TWRP 3.7.0_11 (TeamWin `android_bootable_recovery` branch android-11) on AOSP
+  android-11.0.0_r29 from the minimal TWRP manifest, built for the device `jkm`.
+- Ramdisk only (Android boot header v0, `kernel_size 0`, page 2048, base 0x10000000 - the same
+  layout as the stock RECOVERY_RAMDISK). The phone's stock kernel stays in its `kernel`
+  partition; no kernel is included.
+- One Huawei binary: `vendor/lib64/libc_secshared.so`, copied unmodified from the official
+  9.1.0.373 firmware during the build (sha256-checked), because the stock touch daemon needs it.
+- Experience theme: EMUI-style dark colours, the Experience logo on the splash screen and the
+  line "Unofficial Experience build of TWRP"; the version reads `3.7.0_11-Experience-unofficial`.
+  Only theme files under `/twres` differ from the plain build; layout and functions are stock TWRP.
+
+## Credits and licences
+
+- **TWRP** by Team Win Recovery Project - GPL-3.0 (bootable/recovery), https://twrp.me
+- **AOSP** - Apache-2.0 (plus GPL-2.0 tools such as f2fs-tools, e2fsprogs, toybox/busybox as
+  packaged by TWRP).
+- **Device tree** ported from Iceows (Raphael Mounier):
+  `Iceows/shrp_android_device_huawei_potter` (android-11 @ 9731b8e) and
+  `Iceows/android_device_huawei_twrp-common` (android-11 @ 1d28877), Apache-2.0 headers kept.
+  Our changes are in `twrp/device/huawei/jkm` (see its README for the list).
+- Huawei's kernel source for this phone (EMUI 9.1): Huawei Open Source Release Center,
+  `JKM_PIE_EMUI9.1.0_opensource.tar.gz` (sha256 7e67facb...a1be). Not used in the build
+  (no kernel is shipped); linked for completeness.
+
+## Sources
+
+Every release carries `ExperienceTWRP-jkm-lx2-SOURCES.md` (exact commits and links),
+`ExperienceTWRP-jkm-lx2-manifest.xml` (`repo manifest -r`: the exact revision of every source
+project), the device tree as a tarball, and the static check report. To rebuild:
+
+    repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b twrp-11
+    repo sync -c --no-tags
+    # or pin everything: cp ExperienceTWRP-jkm-lx2-manifest.xml .repo/manifests/ && repo init -m ExperienceTWRP-jkm-lx2-manifest.xml && repo sync
+    # then follow scripts/twrp/build-jkm.sh prepare / build / package
+
+The build runs in `.github/workflows/twrp-jkm-lx2.yml` (Ubuntu 22.04 container on a GitHub
+runner).
