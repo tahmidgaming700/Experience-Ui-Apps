@@ -173,6 +173,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # An existing release keeps its tag; point it at the commit this image was built from
+          # (non-fatal: the SOURCES file names that commit either way).
+          if [[ -z "${{ inputs.from_run }}" ]] && gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/twrp-jkm-lx2" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/twrp-jkm-lx2" -f sha="$GITHUB_SHA" -F force=true >/dev/null \
+              && echo "tag twrp-jkm-lx2 -> $GITHUB_SHA" || echo "::warning::could not move tag twrp-jkm-lx2 to $GITHUB_SHA"
+          fi
           bash scripts/ci/publish-release.sh twrp-jkm-lx2 \
             "ExperienceTWRP for JKM-LX2 (Huawei Y9 2019) - unofficial, untested pre-release" \
             "$RUNNER_TEMP/notes.md" "$OUT" true false
