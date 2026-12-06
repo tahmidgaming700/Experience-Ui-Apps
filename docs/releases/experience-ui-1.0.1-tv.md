@@ -28,9 +28,11 @@ number is in the image, `repack-manifest.json` and **Experience Settings › Sys
   on phones; for phones use the regular Experience UI GSI.
 - **Vendor Android 11 or older.** A GSI must be at least the Android version of the
   device's vendor partition.
-- **System partition of about 1.6 GB or more** (the image is about 1,550 MiB unpacked;
-  the base was about 1,250 MiB). On devices with dynamic partitions there must be that
-  much room in `super`.
+- **System partition of about 1.25 GB or more**: the image is about 1,200 MiB unpacked
+  (the exact size of each build is under "This build" below), slightly smaller than the
+  base's 1,254 MiB, so a partition that holds the base holds this image. Like the base it
+  is block-deduplicated (ext4 `shared_blocks`) and mounts read-only only. On devices with
+  dynamic partitions there must be that much room in `super`.
 
 ## Installing (unlocked bootloader required)
 
@@ -60,8 +62,10 @@ the signature check — that is expected.
   level and LineageOS version are unchanged.
 - **Experience TV Home** (new): Liquid Glass home screen for the remote — rows for
   favourites, Experience apps, TV apps (banners) and other apps; search, notifications,
-  inputs and settings in a glass top bar; long-press/MENU to move, hide or favourite apps.
-  It is the default home after the TV setup (the setup wizards still run first).
+  inputs and settings in a glass top bar; hold OK or press MENU on an app to move, hide or
+  favourite it (not yet run on a TV or TV emulator). By Android 11's priority rules applied
+  to the app manifests in the image, it is the only default home after the TV setup and the
+  setup wizards still run first; that has not been observed on a device.
 - **Experience apps:** Settings, Files, Gallery, Notes, Clock, Calculator, Converter and
   Calendar, with D-pad focus, a TV launcher banner and a LEANBACK_LAUNCHER entry.
   **System updates** in the TV's own Settings (About) opens Experience Settings' updater.
@@ -103,15 +107,17 @@ system apps in the regular way:
 **Experience Settings › System updates** checks
 `https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-tv.json`
 (the TV manifest, separate from the phone one) and verifies a download's SHA-256 before
-showing the flashing steps. The manifest is regenerated and checked end to end every time
-a TV build is published. It always reports "Not boot-tested".
+showing the flashing steps. The manifest is regenerated every time a TV build is published
+and checked against the release asset right after the release is published. It always
+reports "Not boot-tested".
 
 ## How this release is tested
 
-Every published build must pass, in CI:
+Before a build is published, CI requires:
 
 - **Static image verification** of the built `system.img` (`verification.json`): ext4
-  (deduplication removed, `e2fsck` clean) and system-as-root layout; Android 11 / API 30,
+  (`e2fsck` clean, block deduplication re-applied and checked to leave every file's
+  contents unchanged) and system-as-root layout; Android 11 / API 30,
   `ro.build.characteristics=tv`, armeabi-v7a ABI; the Experience build identity and TV OTA
   URL; all 9 apps in place and the stock launchers gone; overlays, permission and sysconfig
   files, boot animation and sounds; every Experience APK signed with the TV app key (not
@@ -120,8 +126,9 @@ Every published build must pass, in CI:
   against the image's own framework; and, from every app manifest in the image with
   Android 11's priority rules applied, that **Experience TV Home is the only top-priority
   home after setup** and that **System update resolves to the Experience updater**.
-- **OTA:** the published TV manifest is fetched from its public URL and checked against
-  the release asset's size and SHA-256.
+- **OTA, right after publishing:** the TV manifest is written, fetched from its public URL
+  and checked against the release asset's size and SHA-256. The release itself is already
+  public by then, so a failure here shows on the workflow run, not before publishing.
 - Separately, the runtime-test workflow (`experience-ui-tv-runtime-test.yml`) installs the
   TV apps on the **stock Google Android TV emulator** (x86, API 30) as user apps — that is
   a test of the apps, not of this image, and publishing this release does not wait for it.

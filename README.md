@@ -170,6 +170,16 @@ Not possible on this path: the two Experience *source* patches (QS footer and
 Settings › About version rows) need recompiled SystemUI/Settings; Experience Settings ›
 About shows the same information.
 
+### Android TV edition (arm32 binder64)
+
+`scripts/gsi/repack-tv.sh` (workflow `experience-ui-tv-gsi.yml`) does the same for the
+LineageOS 18.1 **Android TV** GSI (phh `a64_bgN`, GApps for TV): it adds Experience TV
+Home and eight Experience apps, removes the stock launchers, and re-applies the base's
+block deduplication, so the image (about 1,200 MiB) fits any system partition that holds
+the base (1,254 MiB). The TV base is signed with a private platform key, so the apps are
+signed with a separate Experience TV key and are not platform-signed. Details, devices
+and what is not tested (it has not been booted): `docs/releases/experience-ui-1.0.1-tv.md`.
+
 ## Building
 
 ### 1. Experience apps (any machine, ~10 minutes)

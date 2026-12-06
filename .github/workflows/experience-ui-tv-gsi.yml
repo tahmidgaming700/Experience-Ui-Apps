@@ -263,7 +263,9 @@ jobs:
                     f"{key.get(man['app_signing_key_source'], man['app_signing_key_source'])}\n")
           notes += f"- Apps installed: {', '.join(sorted(man['installed_apps']))}\n"
           notes += f"- Removed from the base: {', '.join(p.rsplit('/', 1)[-1] for p in man['removed'])}\n"
-          notes += f"- Overlays: {len(man['overlays'])}; system image {man['image_bytes'] / 2**20:.0f} MiB unpacked\n"
+          notes += f"- Overlays: {len(man['overlays'])}\n"
+          notes += (f"- System image: {man['image_bytes'] / 2**20:.0f} MiB unpacked ({man['image_bytes']:,} bytes); "
+                    "the system partition (or free space in super) must be at least this size\n")
           for m, perms in man.get("permission_classes", {}).items():
               tol = perms.get("tolerated_ungranted") or {}
               for p, why in tol.items():
@@ -274,6 +276,11 @@ jobs:
           notes += ("\n---\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n\n"
                     "https://claude.ai/code/session_01686Rfxjgen1Dx6B3SmgmM5\n")
           open("release-notes.md", "w").write(notes)
+          if man["app_signing_key_source"] != "stable":
+              # A per-run key changes with every build: user-installed updates of these apps
+              # and later OTAs see a different signer. Say so on the run, not only in the notes.
+              print("::warning::Publishing with a per-run app signing key; set EXPERIENCE_TV_APP_KEY_PK8_B64 "
+                    "and EXPERIENCE_TV_APP_CERT_B64 so TV releases keep one key")
           PY
           ls -la assets
 

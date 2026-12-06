@@ -30,8 +30,8 @@ WHICH DEVICES
   Android TV devices / TV boxes with Project Treble, an A/B system partition, a 32-bit
   (armeabi-v7a) userspace and a 64-bit binder ("a64" / arm32_binder64 GSI type), whose
   vendor is Android 11 or older. The system partition (or free space in super) must hold
-  about 1.6 GB. A stock recovery / OTA updater rejects this zip (it is not signed with the
-  vendor's private key); that is expected.
+  system.img: {{size_mib}} MiB ({{size}} bytes). A stock recovery / OTA updater
+  rejects this zip (it is not signed with the vendor's private key); that is expected.
 
 HOW TO INSTALL (unlocked bootloader required)
   Custom recovery, non-dynamic partitions: flash this zip; it writes system.img to the
@@ -78,7 +78,8 @@ def main():
     )
     mfz.UPDATE_BINARY = mfz.UPDATE_BINARY.replace(extract, size_check + extract, 1)
     mfz.UPDATER_SCRIPT = mfz.UPDATER_SCRIPT.replace("(Android 11 GSI)", "for Android TV (Android 11 GSI)")
-    mfz.README = README
+    # README is formatted by make-flashable-zip.py with name= only; fill in the size here.
+    mfz.README = README.replace("{{size_mib}}", f"{need / 2**20:.0f}").replace("{{size}}", str(need))
     mfz.main()
 
 
