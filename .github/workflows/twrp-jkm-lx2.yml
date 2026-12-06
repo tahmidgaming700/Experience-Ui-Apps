@@ -155,7 +155,7 @@ jobs:
             echo
             echo "Flash: \`fastboot flash recovery_ramdisk ExperienceTWRP-jkm-lx2.img\`, then Power + Volume Up. Never flash erecovery_ramdisk or recovery_vendor."
             echo
-            echo "**No /data decryption** (EMUI 9.1 file-based encryption). To wipe /data use **Wipe > Format Data** only (erases everything, internal storage included). Factory Reset and Wipe > Data are disabled in this build because, without decryption, they would delete the encryption keys but keep the still-encrypted internal storage, which would likely stop EMUI from booting. /data cannot be backed up."
+            echo "**No /data decryption** (EMUI 9.1 file-based encryption). To wipe /data use **Wipe > Format Data** only (erases everything, internal storage included). Do not use Factory Reset or Wipe > Data: without decryption they would delete the encryption keys but keep the still-encrypted internal storage, which would likely stop EMUI from booting. A patch in this build makes TWRP refuse them on an encrypted /data, but that is untested on a phone, so do not rely on it. /data cannot be backed up."
             echo
             echo "Install Image is turned off for oeminfo, nvme, modemnvm_*, vbmeta, kernel, recovery_vbmeta, recovery_vendor and erecovery_* (they can still be backed up). Restore oeminfo/nvme/modemnvm backups only on the phone they came from: another phone's copy can lose your IMEI."
             echo
