@@ -1,0 +1,35 @@
+From: Experience build (device/huawei/jkm)
+Subject: [PATCH] recovery: refuse "wipe data, keep internal storage" on FBE when built without FBE
+
+This build has no decryption (TW_INCLUDE_CRYPTO/TW_INCLUDE_FBE unset), so the FBE key
+exclusions in TWPartition::Decrypt_FBE_DE() are compiled out. Factory Reset and Wipe > Data
+would then delete /data/unencrypted and /data/misc/vold/user_keys while keeping /data/media,
+which is still encrypted with those keys. Refuse instead and point to Format Data.
+
+Applies to TeamWin android_bootable_recovery android-11 @ 8bd48201c3ed825a0acecc0e6dcf125449ab1ec2.
+This file modifies GPL-3.0 code and is GPL-3.0 like the code it patches.
+---
+--- a/partition.cpp
++++ b/partition.cpp
+@@ -2552,6 +2552,21 @@
+ 	if (!Mount(true))
+ 		return false;
+ 
++#ifndef TW_INCLUDE_FBE
++	// ExperienceTWRP (unofficial, device/huawei/jkm): this build cannot decrypt file-based
++	// encryption, so it cannot keep the FBE keys that the encrypted /data/media still needs.
++	// Wiping /data without /data/media would delete those keys and leave the ROM unable to
++	// set up user storage (likely boot loop). Refuse; Format Data wipes everything safely.
++	if (Mount_Point == "/data" && (TWFunc::Path_Exists("/data/unencrypted") ||
++			TWFunc::Path_Exists("/data/misc/vold/user_keys"))) {
++		gui_print_color("error", "Data uses file-based encryption, which this build cannot decrypt.\n");
++		gui_print_color("error", "Wiping it while keeping internal storage would delete the encryption keys\n");
++		gui_print_color("error", "and could stop the phone from booting. Data was not wiped.\n");
++		gui_print_color("error", "Use Wipe > Format Data instead (erases ALL data, including internal storage).\n");
++		return false;
++	}
++#endif
++
+ 	gui_msg("wiping_data=Wiping data without wiping /data/media ...");
+ 	ret = Wipe_Data_Without_Wiping_Media_Func(Mount_Point + "/");
+ 	if (ret)

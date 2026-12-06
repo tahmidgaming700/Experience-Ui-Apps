@@ -17,8 +17,10 @@ for the P Smart 2019 has been reported (by third parties) to boot on JKM phones:
 The upstream trees carry no LICENSE file; their makefiles carry Apache-2.0 headers
 (BoardConfigCommon.mk: "Copyright (C) 2022 Team Win Recovery Project, SPDX Apache-2.0").
 Those headers are kept, and our changes are offered under the same Apache-2.0 terms. The
-f2fs-tools patch (`patches/`) modifies GPL-2.0 code from AOSP `external/f2fs-tools` and is
-GPL-2.0 like the code it patches. TWRP itself (bootable/recovery) is GPL-3.0; AOSP parts are
+f2fs-tools patch (`patches/0001`) modifies GPL-2.0 code from AOSP `external/f2fs-tools` and is
+GPL-2.0 like the code it patches; `patches/0002` modifies TWRP's GPL-3.0 `bootable/recovery` and
+is GPL-3.0. Full licence texts are in `recovery/root/licenses/` (they end up in the image under
+`/licenses`). TWRP itself (bootable/recovery) is GPL-3.0; AOSP parts are
 Apache-2.0.
 
 ## What was changed for JKM
@@ -37,11 +39,21 @@ Apache-2.0.
   unmodified from the official JKM 9.1.0.373 firmware, sha256-checked (`scripts/twrp/jkm_stock.py`).
 - `twrp.flags` / `recovery.fstab` checked against the GPT of the JKM firmware (`/ramdisk`,
   `/boot`, `/recovery` removed; they do not exist on JKM).
+- **safety changes to `twrp.flags`**: `/data` has `backup=0` (encrypted files cannot be read
+  without decryption); `flashimg` removed from `oeminfo`, `nvme`, `modemnvm_cust`,
+  `modemnvm_update`, `vbmeta`, `kernel`, `recovery_vbmeta`, `recovery_vendor` and
+  `erecovery_*` (they stay backup-able).
+- **`patches/0002`** (bootable/recovery): with no FBE support compiled in, TWRP's "wipe /data
+  but keep /data/media" (swipe Factory Reset, Advanced Wipe > Data) would delete
+  `/data/unencrypted` and `/data/misc/vold/user_keys` while keeping the still-encrypted
+  `/data/media`. The patch makes it refuse when either path exists; Format Data is unaffected.
+- `recovery/root/licenses/`: GPL-3.0, GPL-2.0, LGPL-2.1 and Apache-2.0 texts plus a NOTICE.
 - header layout (base 0x10000000, page 2048, offsets) checked against the stock JKM
   `RECOVERY_RAMDISK`; the image is gzip like stock.
 
 ## Build
 
 See `.github/workflows/twrp-jkm-lx2.yml` and `scripts/twrp/build-jkm.sh`: minimal manifest
-`platform_manifest_twrp_aosp` branch `twrp-11`, this tree at `device/huawei/jkm`, the f2fs
-patch applied to `external/f2fs-tools`, then `lunch twrp_jkm-eng && mka recoveryimage`.
+`platform_manifest_twrp_aosp` branch `twrp-11`, this tree at `device/huawei/jkm`, `patches/0001`
+applied to `external/f2fs-tools` and `patches/0002` to `bootable/recovery`, then
+`lunch twrp_jkm-eng && mka recoveryimage`.

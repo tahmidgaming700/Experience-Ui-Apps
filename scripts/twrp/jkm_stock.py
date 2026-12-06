@@ -399,12 +399,24 @@ REQUIRED_FILES = [
     "system/lib64/libhwlog.so",
     "system/lib64/libimonitor.so",
     "prop.default",
+    "licenses/NOTICE.txt",            # licence texts shipped with the GPL object code
+    "licenses/GPL-3.0.txt",
+    "licenses/GPL-2.0.txt",
+    "licenses/LGPL-2.1.txt",
+    "licenses/Apache-2.0.txt",
 ]
 # Mount points the JKM flags file must provide, with the GPT partition they must point at.
 REQUIRED_MOUNTS = {
     "/data": "userdata", "/system": "system", "/vendor": "vendor", "/product": "product",
     "/cache": "cache", "/recovery_ramdisk": "recovery_ramdisk", "/kernel": "kernel",
 }
+# Partitions that must not offer TWRP "Install Image" (flashimg): IMEI/board data, radio NV,
+# the shared kernel, AVB metadata, recovery_vendor (touch daemon) and Huawei's eRecovery.
+NO_FLASHIMG = ["/oeminfo", "/nvme", "/modemnvm_cust", "/modemnvm_update", "/vbmeta", "/kernel",
+               "/recovery_vbmeta", "/recovery_vendor", "/erecovery_ramdisk", "/erecovery_kernel",
+               "/erecovery_vbmeta", "/erecovery_vendor"]
+# Message compiled in by patches/0002 (TWRP refuses to delete the FBE keys and keep /data/media).
+FBE_GUARD_MSG = b"Data uses file-based encryption, which this build cannot decrypt."
 # Huawei TEE / keymaster blobs: deliberately NOT in this build (no FBE decryption).
 FORBIDDEN = ["vendor/bin/teecd", "vendor/bin/hw/android.hardware.keymaster@3.0-service",
              "vendor/bin/hw/android.hardware.gatekeeper@1.0-service", "vendor/lib64/libteec_vendor.so"]
@@ -457,6 +469,7 @@ def cmd_check(image, stock_json, report=None, require_skin=False):
     rec = by.get("system/bin/recovery", {}).get("body", b"")
     need(b"3.7.0_11" in rec, "recovery binary carries TWRP version 3.7.0_11")
     need(b"Experience" in rec, "recovery binary carries the Experience device-version suffix")
+    need(FBE_GUARD_MSG in rec, "recovery binary contains the FBE wipe guard (patches/0002)")
     if "vendor/lib64/libc_secshared.so" in by:
         need(sha256(by["vendor/lib64/libc_secshared.so"]["body"]) == st["sha256"]["libc_secshared.so"],
              "libc_secshared.so is byte-identical to the stock JKM firmware copy")
@@ -467,7 +480,7 @@ def cmd_check(image, stock_json, report=None, require_skin=False):
     def resolves(dev):
         n = dev.rsplit("/", 1)[1]
         return n in names or n + "_a" in names
-    mounts = {}
+    mounts, tflags = {}, {}
     for fname in ("system/etc/twrp.flags", "system/etc/recovery.fstab"):
         text = by.get(fname, {}).get("body", b"").decode("utf-8", "replace")
         for cols in flags_entries(text):
@@ -476,18 +489,44 @@ def cmd_check(image, stock_json, report=None, require_skin=False):
             else:
                 dev, mp, fs = cols[0], cols[1], cols[2] if len(cols) > 2 else ""
             if "/by-name/" in dev:
-                need(resolves(dev), f"{fname}: {mp} -> {dev.rsplit('/', 1)[1]} exists in the JKM GPT")
+                need(resolves(dev), f"{fname}: {mp} -> {dev.rsplit('/', 1)[1]} exists in the JKM GPT "
+                                    "(as named, or with the GPT's _a suffix via fixlinks.sh)")
                 if fname.endswith("twrp.flags"):
                     mounts[mp] = (fs, dev.rsplit("/", 1)[1])
+            if fname.endswith("twrp.flags"):
+                tflags[mp] = " ".join(cols[3:])
     for mp, part in REQUIRED_MOUNTS.items():
         need(mounts.get(mp, ("", ""))[1] == part, f"twrp.flags maps {mp} to {part}")
     need(mounts.get("/data", ("",))[0] == "f2fs", "/data is f2fs (as in the stock fstab)")
-    init = by.get("init.recovery.kirin710.rc", {}).get("body", b"")
-    need(b"aptouch_daemon" in init, "init starts the THP touch daemon from the stock recovery_vendor")
-    need(b"fixlinks" in init, "init runs fixlinks.sh (bootdevice + _a-less by-name links)")
+    need("backup=0" in tflags.get("/data", ""), "twrp.flags: /data is not offered for backup (no decryption)")
+    flashable = [mp for mp in NO_FLASHIMG if "flashimg" in tflags.get(mp, "")]
+    need(not flashable, f"twrp.flags: no Install Image for IMEI/NV/kernel/vbmeta/recovery_vendor/eRecovery "
+                        f"partitions (offending: {flashable})")
+    init = by.get("init.recovery.kirin710.rc", {}).get("body", b"").decode("utf-8", "replace")
+    svc, started, block = None, set(), None
+    for raw in init.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if not raw[:1].isspace():
+            block = line
+        w = line.split()
+        if w[0] == "service" and len(w) >= 3 and w[2] == "/vendor/bin/aptouch_daemon":
+            svc = w[1]
+        if block == "on boot" and w[:1] == ["start"] and len(w) == 2:
+            started.add(w[1])
+    need(svc is not None and svc in started,
+         f"init.recovery.kirin710.rc defines service {svc} = /vendor/bin/aptouch_daemon (from the stock "
+         f"recovery_vendor) and starts it on boot")
+    need("vendor/bin/aptouch_daemon" not in by, "aptouch_daemon itself is not shipped (it comes from recovery_vendor)")
+    need("start fixlinks" in init and "service fixlinks /system/bin/fixlinks.sh" in init,
+         "init runs fixlinks.sh on fs (bootdevice + _a-less by-name links)")
     if require_skin:
         ui = by.get("twres/ui.xml", {}).get("body", b"")
         need(b'name="accent_color" value="#5B7CFA"' in ui, "Experience theme applied (accent colour)")
+        splash = by.get("twres/splash.xml", {}).get("body", b"")
+        need(b'<text color="%header_color%">' not in splash,
+             "splash version line is not drawn in the (dark) header colour")
 
     vendor_files = sorted(e["name"] for e in ents if e["name"].startswith("vendor/") and e["mode"] & 0o170000 == 0o100000)
     rep = dict(image=os.path.basename(image), bytes=len(img), sha256=sha256(img), header=h,

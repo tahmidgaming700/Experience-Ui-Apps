@@ -155,9 +155,13 @@ jobs:
             echo
             echo "Flash: \`fastboot flash recovery_ramdisk ExperienceTWRP-jkm-lx2.img\`, then Power + Volume Up. Never flash erecovery_ramdisk or recovery_vendor."
             echo
-            echo "No /data decryption (EMUI 9.1 FBE). ExperienceTWRP-jkm-lx2.img: $size bytes, sha256 \`$sha\`."
+            echo "**No /data decryption** (EMUI 9.1 file-based encryption). To wipe /data use **Wipe > Format Data** only (erases everything, internal storage included). Factory Reset and Wipe > Data are disabled in this build because, without decryption, they would delete the encryption keys but keep the still-encrypted internal storage, which would likely stop EMUI from booting. /data cannot be backed up."
             echo
-            echo "Full instructions: ExperienceTWRP-jkm-lx2-README.md. Credits: TWRP (Team Win, GPL-3.0), AOSP (Apache-2.0), device tree ported from Iceows (Raphael Mounier)."
+            echo "Install Image is turned off for oeminfo, nvme, modemnvm_*, vbmeta, kernel, recovery_vbmeta, recovery_vendor and erecovery_* (they can still be backed up). Restore oeminfo/nvme/modemnvm backups only on the phone they came from: another phone's copy can lose your IMEI."
+            echo
+            echo "ExperienceTWRP-jkm-lx2.img: $size bytes, sha256 \`$sha\`."
+            echo
+            echo "Full instructions: ExperienceTWRP-jkm-lx2-README.md. Credits: TWRP (Team Win, GPL-3.0), AOSP (Apache-2.0), device tree ported from Iceows (Raphael Mounier). Licence texts: ExperienceTWRP-jkm-lx2-LICENSES.txt (also in the image under /licenses)."
             echo
             sed '1d' "$OUT/ExperienceTWRP-jkm-lx2-SOURCES.md"
           } > "$RUNNER_TEMP/notes.md"
@@ -169,10 +173,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Diagnostics: a POST without tag_name is rejected with 422 when the token may create
-          # releases, 403 (with the permission GitHub wants in X-Accepted-GitHub-Permissions) if not.
-          gh api -i -X POST "repos/$GITHUB_REPOSITORY/releases" -f name=permission-probe 2>&1 \
-            | grep -i -E '^HTTP|x-accepted-github-permissions|message' || true
           bash scripts/ci/publish-release.sh twrp-jkm-lx2 \
             "ExperienceTWRP for JKM-LX2 (Huawei Y9 2019) - unofficial, untested pre-release" \
             "$RUNNER_TEMP/notes.md" "$OUT" true false

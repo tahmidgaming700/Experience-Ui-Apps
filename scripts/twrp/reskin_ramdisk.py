@@ -65,6 +65,10 @@ def apply_theme(twres, font, label):
         for key, val in COLORS.items():
             s = re.sub(r'(<variable name="%s" value=")[^"]*(")' % re.escape(key),
                        lambda m, v=val: m.group(1) + v + m.group(2), s)
+        if xml == "splash.xml":
+            # The version line is drawn in header_color, which is a dark band colour in this
+            # palette (nearly invisible on the background): draw it in the muted text colour.
+            s = s.replace('<text color="%header_color%">', '<text color="%s">' % skin.MUTED)
         open(p, "w", encoding="utf-8").write(s)
 
     def has(n):

@@ -5,7 +5,7 @@
 #
 #   build-jkm.sh stock   <work>   fetch + verify stock firmware pieces (ranged, sha256-pinned)
 #   build-jkm.sh sync    <work>   repo init/sync the minimal TWRP manifest (twrp-11, shallow)
-#   build-jkm.sh prepare <work>   add device/huawei/jkm, libc_secshared.so, f2fs-tools patch
+#   build-jkm.sh prepare <work>   add device/huawei/jkm, libc_secshared.so, f2fs-tools + recovery patches
 #   build-jkm.sh build   <work>   lunch twrp_jkm-eng && mka recoveryimage (needs AOSP 11 host deps)
 #   build-jkm.sh package <work> <out>   reskin, check, write release assets into <out>
 #
@@ -53,6 +53,18 @@ prepare)
     log "f2fs-tools patch does not apply"; exit 1
   fi
   grep -q "Iceows patch" external/f2fs-tools/mkfs/f2fs_format.c
+  # TWRP: refuse "wipe data but keep internal storage" on FBE (no decryption in this build)
+  P2="$SRC/device/huawei/jkm/patches/0002-recovery-refuse-data-wipe-on-undecryptable-FBE.patch"
+  MARK="ExperienceTWRP (unofficial, device/huawei/jkm)"
+  if git -C bootable/recovery apply --check "$P2" 2>/dev/null; then
+    git -C bootable/recovery apply "$P2"
+    log "applied recovery FBE wipe-guard patch"
+  elif grep -qF "$MARK" bootable/recovery/partition.cpp; then
+    log "recovery FBE wipe-guard patch already applied"
+  else
+    log "recovery FBE wipe-guard patch does not apply"; exit 1
+  fi
+  grep -qF "$MARK" bootable/recovery/partition.cpp
   ;;
 
 build)
@@ -79,6 +91,13 @@ package)
   python3 -I "$REPO/scripts/twrp/jkm_stock.py" check "$IMG" "$STOCK/stock.json" --require-skin \
     --report "$OUT/ExperienceTWRP-jkm-lx2-checks.json"
   cp "$REPO/docs/recovery/jkm-lx2.md" "$OUT/ExperienceTWRP-jkm-lx2-README.md"
+  LIC="$REPO/twrp/device/huawei/jkm/recovery/root/licenses"
+  { cat "$LIC/NOTICE.txt"
+    for f in GPL-3.0 GPL-2.0 LGPL-2.1 Apache-2.0; do
+      printf '\n\n==============================================================================\n'
+      printf '%s\n==============================================================================\n\n' "$f"
+      cat "$LIC/$f.txt"
+    done; } > "$OUT/ExperienceTWRP-jkm-lx2-LICENSES.txt"
   cp "$W/pinned-manifest.xml" "$OUT/ExperienceTWRP-jkm-lx2-manifest.xml"
   sha="${GITHUB_SHA:-$(git -C "$REPO" rev-parse HEAD)}"
   ( cd "$REPO" && git archive --format=tar.gz --prefix=device/huawei/jkm/ "$sha:twrp/device/huawei/jkm" ) \
@@ -88,7 +107,7 @@ package)
     --out "$OUT/ExperienceTWRP-jkm-lx2-SOURCES.md"
   ( cd "$OUT" && sha256sum ExperienceTWRP-jkm-lx2.img ExperienceTWRP-jkm-lx2-device-tree.tar.gz \
       ExperienceTWRP-jkm-lx2-manifest.xml ExperienceTWRP-jkm-lx2-SOURCES.md ExperienceTWRP-jkm-lx2-README.md \
-      ExperienceTWRP-jkm-lx2-checks.json > SHA256SUMS )
+      ExperienceTWRP-jkm-lx2-checks.json ExperienceTWRP-jkm-lx2-LICENSES.txt > SHA256SUMS )
   ls -la "$OUT" >&2
   ;;
 *) echo "unknown stage $stage" >&2; exit 2 ;;

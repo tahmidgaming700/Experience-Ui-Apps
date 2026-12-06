@@ -78,8 +78,13 @@ def main():
         f"- TWRP minimal manifest: {MANIFEST_URL} branch twrp-11 at commit {a.manifest_commit}",
         "- Exact revision of every source project used: ExperienceTWRP-jkm-lx2-manifest.xml "
         "(`repo manifest -r` output; `repo init -u <manifest> -m` it to reproduce)",
-        "- Patch applied on top: twrp/device/huawei/jkm/patches/0001-f2fs-tools-remove-CP_NAT_BITS_FLAG.patch "
-        "(external/f2fs-tools; by Raphael Mounier / Iceows)",
+        "- Patches applied on top (both in the device tree):",
+        "  - patches/0001-f2fs-tools-remove-CP_NAT_BITS_FLAG.patch (external/f2fs-tools, GPL-2.0; "
+        "by Raphael Mounier / Iceows)",
+        "  - patches/0002-recovery-refuse-data-wipe-on-undecryptable-FBE.patch (bootable/recovery, GPL-3.0; "
+        "Factory Reset / Wipe Data refuse to delete the FBE keys while keeping internal storage)",
+        "- Licence texts: ExperienceTWRP-jkm-lx2-LICENSES.txt (also in the image under /licenses: "
+        "GPL-3.0, GPL-2.0, LGPL-2.1, Apache-2.0, NOTICE)",
         "",
         "Key projects:",
         "",
@@ -125,7 +130,7 @@ def main():
         "(base 0x10000000, offsets 0x8000 / 0x01000000 / 0x100 - same as the stock RECOVERY_RAMDISK)",
         f"- recovery_ramdisk partition (from the firmware GPT): "
         f"{next(p['bytes'] for p in st['partitions'] if p['name'] in ('recovery_ramdisk', 'recovery_ramdisk_a'))} bytes",
-        "- no AVB footer (the stock image has one; an unlocked bootloader is required anyway)",
+        "- no AVB footer (the stock image has one; Iceows' shrp_potter.img, the recovery reported working on JKM, has none either; an unlocked bootloader is required anyway)",
         "",
     ]
     open(a.out, "w").write("\n".join(lines))

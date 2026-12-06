@@ -2,13 +2,17 @@
 # From Iceows/shrp_android_device_huawei_potter (android-11, 9731b8e), checked against the GPT
 # of the official JKM 9.1.0.373 firmware: /ramdisk removed (no such partition on JKM),
 # duplicate /misc removed, /data without "encryptable" (this build has no decryption),
-# USB-OTG storage added. system/vendor/product/odm/cust/version/preload/preas/preavs are
-# read-only EROFS images on EMUI 9.1; flash them as images, do not expect to write files.
+# USB-OTG storage added. SYSTEM, VENDOR, PRODUCT, ODM and CUST in the official 9.1.0.373 package
+# are EROFS images (superblock magic checked; the stock recovery.fstab still says ext4). version,
+# preload, preas and preavs are not in that package and were not checked. TWRP probes the real
+# filesystem with blkid before mounting. Flash these as images; EROFS cannot be written to.
 # mount point          fstype   device                                         flags
 /cache                 ext4     /dev/block/bootdevice/by-name/cache            flags=backup=1
 /splash2               ext4     /dev/block/bootdevice/by-name/splash2          flags=backup=1
 
-/data                  f2fs     /dev/block/bootdevice/by-name/userdata         flags=backup=1
+# /data: no backup (encrypted files cannot be read without decryption). Wiping /data while
+# keeping internal storage is refused by patches/0002 (it would delete the FBE keys).
+/data                  f2fs     /dev/block/bootdevice/by-name/userdata         flags=backup=0
 /cust                  erofs    /dev/block/bootdevice/by-name/cust             flags=backup=1;display="Cust";fsflags=ro
 /odm                   erofs    /dev/block/bootdevice/by-name/odm              flags=backup=1;display="Odm"
 /odm_image             emmc     /dev/block/bootdevice/by-name/odm              flags=backup=1;display="Odm Image";flashimg
@@ -22,35 +26,39 @@
 /version_image         emmc     /dev/block/bootdevice/by-name/version          flags=backup=1;display="Version Image";flashimg
 /preload               erofs    /dev/block/bootdevice/by-name/preload          flags=backup=1;fsflags=ro
 /preload_image         emmc     /dev/block/bootdevice/by-name/preload          flags=backup=1;display="Preload Image";flashimg
-/kernel                emmc     /dev/block/bootdevice/by-name/kernel           flags=backup=1;display="Kernel";flashimg
+# kernel: backup only. recovery_ramdisk boots with this same kernel, so a bad kernel image
+# would break both Android and this recovery.
+/kernel                emmc     /dev/block/bootdevice/by-name/kernel           flags=backup=1;display="Kernel"
 /preas                 erofs    /dev/block/bootdevice/by-name/preas            flags=backup=1;display="Preas";wipeingui;fsflags=ro
 /preavs                erofs    /dev/block/bootdevice/by-name/preavs           flags=backup=1;display="Preavs";wipeingui;fsflags=ro
 
-# Protected partitions
-/oeminfo               emmc     /dev/block/bootdevice/by-name/oeminfo          flags=backup=1;display="OEM Info";flashimg
+# Protected partitions: backup only, no Install Image. oeminfo/nvme hold this phone's board
+# ID and IMEI data; restore them only from a backup of THIS phone.
+/oeminfo               emmc     /dev/block/bootdevice/by-name/oeminfo          flags=backup=1;display="OEM Info"
 /sec_storage           ext4     /dev/block/bootdevice/by-name/secure_storage   flags=display="Secure Storage";fsflags="rw,nosuid,nodev,discard,auto_da_alloc,mblk_io_submit,data=journal,context=u:object_r:teecd_data_file:s0"
-/vbmeta                emmc     /dev/block/bootdevice/by-name/vbmeta           flags=backup=1;display="VBMeta";flashimg
-/nvme                  emmc     /dev/block/bootdevice/by-name/nvme             flags=backup=1;display="NVME";flashimg
+/vbmeta                emmc     /dev/block/bootdevice/by-name/vbmeta           flags=backup=1;display="VBMeta"
+/nvme                  emmc     /dev/block/bootdevice/by-name/nvme             flags=backup=1;display="NVME"
 
 # FRP + Misc
 /frp                   emmc     /dev/block/bootdevice/by-name/frp              flags=backup=1;display="FRP";wipeingui;flashimg
 /misc                  emmc     /dev/block/bootdevice/by-name/misc             flags=backup=1;display="Misc";wipeingui
 
-# Modem
-/modemnvm_cust         emmc     /dev/block/bootdevice/by-name/modemnvm_cust    flags=backup=1;flashimg
-/modemnvm_update       emmc     /dev/block/bootdevice/by-name/modemnvm_update  flags=backup=1;flashimg
+# Modem: modemnvm_* (radio NV data) backup only, no Install Image.
+/modemnvm_cust         emmc     /dev/block/bootdevice/by-name/modemnvm_cust    flags=backup=1
+/modemnvm_update       emmc     /dev/block/bootdevice/by-name/modemnvm_update  flags=backup=1
 /modem_fw              emmc     /dev/block/bootdevice/by-name/modem_fw         flags=backup=1;display="Modem Firmware";flashimg
 
-# Recovery partitions (this TWRP lives in recovery_ramdisk; keep recovery_vendor stock)
+# Recovery partitions (this TWRP lives in recovery_ramdisk; keep recovery_vendor stock).
+# Only recovery_ramdisk offers Install Image; recovery_vbmeta/recovery_vendor are backup only.
 /recovery_ramdisk      emmc     /dev/block/bootdevice/by-name/recovery_ramdisk flags=display="Recovery Ramdisk";backup=1;flashimg
-/recovery_vbmeta       emmc     /dev/block/bootdevice/by-name/recovery_vbmeta  flags=display="Recovery Vbmeta";backup=1;flashimg
-/recovery_vendor       emmc     /dev/block/bootdevice/by-name/recovery_vendor  flags=display="Recovery Vendor";backup=1;flashimg
+/recovery_vbmeta       emmc     /dev/block/bootdevice/by-name/recovery_vbmeta  flags=display="Recovery Vbmeta";backup=1
+/recovery_vendor       emmc     /dev/block/bootdevice/by-name/recovery_vendor  flags=display="Recovery Vendor";backup=1
 
-# eRecovery partitions (Huawei's rescue recovery - do not overwrite)
-/erecovery_ramdisk     emmc     /dev/block/bootdevice/by-name/erecovery_ramdisk flags=display="eRecovery Ramdisk";backup=1;flashimg
-/erecovery_kernel      emmc     /dev/block/bootdevice/by-name/erecovery_kernel flags=display="eRecovery Kernel";backup=1;flashimg
-/erecovery_vbmeta      emmc     /dev/block/bootdevice/by-name/erecovery_vbmeta flags=display="eRecovery Vbmeta";backup=1;flashimg
-/erecovery_vendor      emmc     /dev/block/bootdevice/by-name/erecovery_vendor flags=display="eRecovery Vendor";backup=1;flashimg
+# eRecovery partitions (Huawei's rescue recovery - do not overwrite): backup only.
+/erecovery_ramdisk     emmc     /dev/block/bootdevice/by-name/erecovery_ramdisk flags=display="eRecovery Ramdisk";backup=1
+/erecovery_kernel      emmc     /dev/block/bootdevice/by-name/erecovery_kernel flags=display="eRecovery Kernel";backup=1
+/erecovery_vbmeta      emmc     /dev/block/bootdevice/by-name/erecovery_vbmeta flags=display="eRecovery Vbmeta";backup=1
+/erecovery_vendor      emmc     /dev/block/bootdevice/by-name/erecovery_vendor flags=display="eRecovery Vendor";backup=1
 
 # Removable storage
 /external_sd           auto     /dev/block/mmcblk1p1  /dev/block/mmcblk1       flags=display="Micro SDcard";storage;wipeingui;removable
