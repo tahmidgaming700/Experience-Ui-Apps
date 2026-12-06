@@ -18,9 +18,14 @@ on:
         description: "Publish the pre-release twrp-jkm-lx2"
         type: boolean
         default: false
+      from_run:
+        description: "Skip the build and publish the checked assets of this earlier run id (its artifact twrp-jkm-lx2-<id>)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: twrp-jkm-lx2
@@ -37,6 +42,7 @@ jobs:
           fetch-depth: 1
 
       - name: Free disk space
+        if: ${{ inputs.from_run == '' }}
         run: |
           set -x
           df -h / /mnt
@@ -48,6 +54,7 @@ jobs:
           df -h / /mnt
 
       - name: Work dir and swap
+        if: ${{ inputs.from_run == '' }}
         run: |
           set -euo pipefail
           # Put the source tree on whichever disk has more room; swap on the other one.
@@ -60,6 +67,7 @@ jobs:
           free -g; df -h / /mnt; echo "work dir: $W"
 
       - name: Host tools
+        if: ${{ inputs.from_run == '' }}
         run: |
           set -euo pipefail
           sudo apt-get update -qq
@@ -70,17 +78,21 @@ jobs:
           python3 -c "import PIL; print('Pillow', PIL.__version__)"
 
       - name: Stock firmware pieces (Huawei CDN, sha256-pinned)
+        if: ${{ inputs.from_run == '' }}
         run: bash scripts/twrp/build-jkm.sh stock "$W"
 
       - name: Sync TWRP minimal manifest (twrp-11)
+        if: ${{ inputs.from_run == '' }}
         run: bash scripts/twrp/build-jkm.sh sync "$W"
 
       - name: Add device tree and patches
+        if: ${{ inputs.from_run == '' }}
         run: |
           bash scripts/twrp/build-jkm.sh prepare "$W"
           df -h "$W"
 
       - name: Build recoveryimage (Ubuntu 22.04 container)
+        if: ${{ inputs.from_run == '' }}
         run: |
           set -euo pipefail
           docker run --rm -v "$W:$W" -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" -w "$W" \
@@ -88,7 +100,7 @@ jobs:
           ls -la "$W/src/out/target/product/jkm/recovery.img"
 
       - name: Upload build log on failure
-        if: failure()
+        if: ${{ failure() && inputs.from_run == '' }}
         uses: actions/upload-artifact@v4
         with:
           name: twrp-jkm-lx2-build-log
@@ -97,9 +109,11 @@ jobs:
           retention-days: 7
 
       - name: Theme, check and package
+        if: ${{ inputs.from_run == '' }}
         run: bash scripts/twrp/build-jkm.sh package "$W" "$OUT"
 
       - name: Upload assets as a workflow artifact
+        if: ${{ inputs.from_run == '' }}
         uses: actions/upload-artifact@v4
         with:
           name: twrp-jkm-lx2-${{ github.run_id }}
@@ -107,6 +121,23 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 30
+
+      - name: Assets from an earlier build run
+        if: ${{ inputs.from_run != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: twrp-jkm-lx2-${{ inputs.from_run }}
+          path: ${{ runner.temp }}/assets
+          run-id: ${{ inputs.from_run }}
+          github-token: ${{ github.token }}
+
+      - name: Verify downloaded assets
+        if: ${{ inputs.from_run != '' }}
+        run: |
+          set -euo pipefail
+          echo "OUT=$RUNNER_TEMP/assets" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP/assets" && sha256sum -c SHA256SUMS && ls -la
+          python3 -c "import json,sys; r=json.load(open('ExperienceTWRP-jkm-lx2-checks.json')); print(len(r['checks_passed']),'passed',len(r['checks_failed']),'failed'); sys.exit(1 if r['checks_failed'] else 0)"
 
       - name: Release notes
         run: |
@@ -138,6 +169,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # Diagnostics: a POST without tag_name is rejected with 422 when the token may create
+          # releases, 403 (with the permission GitHub wants in X-Accepted-GitHub-Permissions) if not.
+          gh api -i -X POST "repos/$GITHUB_REPOSITORY/releases" -f name=permission-probe 2>&1 \
+            | grep -i -E '^HTTP|x-accepted-github-permissions|message' || true
           bash scripts/ci/publish-release.sh twrp-jkm-lx2 \
             "ExperienceTWRP for JKM-LX2 (Huawei Y9 2019) - unofficial, untested pre-release" \
             "$RUNNER_TEMP/notes.md" "$OUT" true false
