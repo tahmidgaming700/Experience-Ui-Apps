@@ -326,12 +326,12 @@ def main():
                      f"/system/product/media/audio/{kind}", "644")
         fs.commit()
         # --- properties ---
-        build_number = f"EXP1.0.1.{a.build_id}.userdebug"
-        display = "Experience UI 1.0.1"
+        build_number = f"EXP1.0.2.{a.build_id}.userdebug"
+        display = "Experience UI 1.0.2"
         base_label = a.base_label or os.path.basename(a.base)
         edit_props(fs, "/system/build.prop", "\n".join([
             "# Experience UI (added by scripts/gsi/repack-gsi.py; later definitions win at boot)",
-            "ro.experience.version=1.0.1",
+            "ro.experience.version=1.0.2",
             f"ro.experience.display.version={display}",
             f"ro.experience.build.number={build_number}",
             f"ro.experience.build.id={a.build_id}",

@@ -87,7 +87,7 @@ def build(a, name, package, manifest_xml, res_dir, work):
     unsigned = os.path.join(mdir, "unsigned.apk")
     run([a.aapt2, "link", "-o", unsigned, "--manifest", manifest, "-I", a.android_jar,
          "--min-sdk-version", "30", "--target-sdk-version", "30",
-         "--version-code", "10001", "--version-name", "1.0.1", flat])
+         "--version-code", a.version_code, "--version-name", a.version_name, flat])
     aligned = os.path.join(mdir, "aligned.apk")
     run([a.zipalign, "-p", "-f", "4", unsigned, aligned])
     out = os.path.join(a.out, name + ".apk")
@@ -100,6 +100,10 @@ def main():
     for opt in ("out", "android-jar", "aapt2", "key", "cert", "apksigner", "zipalign"):
         ap.add_argument("--" + opt, required=True)
     ap.add_argument("--drop", action="append", default=[])
+    # Phone GSI and device builds pass their release version; the default stays the
+    # version the Android TV pipeline was released with.
+    ap.add_argument("--version-name", default="1.0.1")
+    ap.add_argument("--version-code", default="10001")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     drop = set(a.drop)

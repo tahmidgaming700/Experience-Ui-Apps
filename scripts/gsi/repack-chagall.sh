@@ -79,7 +79,8 @@ done
 log "build overlays (platform-signed, keep Lineage SMS default)"
 python3 -I "$REPO/scripts/gsi/build-overlays.py" --out "$OUT/overlays" --android-jar "$JAR" \
   --aapt2 "$BT/aapt2" --apksigner "$BT/apksigner" --zipalign "$BT/zipalign" \
-  --key "$keys/platform.pk8" --cert "$keys/platform.x509.pem" --drop config_defaultSms >/dev/null
+  --key "$keys/platform.pk8" --cert "$keys/platform.x509.pem" --drop config_defaultSms \
+  --version-name 1.0.2 --version-code 10002 >/dev/null
 
 log "extract system image from the block OTA"
 unzip -o -q "$work/base.zip" system.transfer.list system.new.dat.br system.patch.dat boot.img -d "$work"
@@ -102,7 +103,7 @@ python3 -I "$REPO/scripts/gsi/repack-system-image.py" --image "$work/system.img"
 
 log "verify the system image (device profile)"
 python3 -I "$REPO/scripts/rom/verify-system-image.py" "$work/system.img" --profile device --edition Vanilla \
-  --expect-build-number "EXP1.0.1.$EXPERIENCE_BUILD_ID.userdebug" --expect-channel "${EXPERIENCE_CHANNEL:-stable}" \
+  --expect-build-number "EXP1.0.2.$EXPERIENCE_BUILD_ID.userdebug" --expect-channel "${EXPERIENCE_CHANNEL:-stable}" \
   --expect-ota-manifest "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-chagalllte.json" \
   --aapt2 "$BT/aapt2" --report "$OUT/verification.json"
 
@@ -118,7 +119,7 @@ with open('$work/sdat/system.new.dat','rb') as f, open('$work/sdat/system.new.da
     o.write(c.finish())"
 rm -f "$work/sdat/system.new.dat"
 python3 "$REPO/scripts/gsi/rebuild-block-ota-zip.py" "$work/base.zip" "$work/experience-unsigned.zip" "$work/sdat"
-ZIP="$OUT/ExperienceUI-1.0.1-chagalllte.zip"   # stable name: permanent download URL
+ZIP="$OUT/ExperienceUI-1.0.2-chagalllte.zip"   # stable name: permanent download URL
 python3 -I "$REPO/scripts/gsi/sign-ota-wholefile.py" --in "$work/experience-unsigned.zip" --out "$ZIP" \
   --key "$keys/testkey.pk8" --cert "$keys/testkey.x509.pem"
 ( cd "$OUT" && sha256sum "$(basename "$ZIP")" > "$(basename "$ZIP").sha256" )

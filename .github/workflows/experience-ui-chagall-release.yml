@@ -34,7 +34,7 @@ on:
         default: false
       tag:
         description: "Release tag"
-        default: "experience-ui-1.0.1-chagalllte"
+        default: "experience-ui-1.0.2-chagalllte"
 
 permissions:
   contents: write
@@ -104,9 +104,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          title="Experience UI 1.0.1 + TWRP — Galaxy Tab S 10.5 (chagalllte)"
+          title="Experience UI 1.0.2 + TWRP — Galaxy Tab S 10.5 (chagalllte)"
           [[ "${{ inputs.prerelease }}" == true ]] && title="$title - pre-release"
-          bash scripts/ci/publish-release.sh '${{ inputs.tag }}' "$title" docs/releases/experience-ui-1.0.1-chagalllte.md assets \
+          bash scripts/ci/publish-release.sh '${{ inputs.tag }}' "$title" docs/releases/experience-ui-1.0.2-chagalllte.md assets \
             "${{ inputs.prerelease }}" false
 
       - name: Publish and verify the OTA manifest
@@ -116,11 +116,11 @@ jobs:
         run: |
           set -euo pipefail
           tag='${{ inputs.tag }}'
-          zip=assets/ExperienceUI-1.0.1-chagalllte.zip
+          zip=assets/ExperienceUI-1.0.2-chagalllte.zip
           bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
           python3 -I scripts/rom/make-ota-manifest.py --file "$zip" --target chagalllte --variant chagalllte \
             --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$zip")" \
             --repack-manifest assets/repack-manifest.json \
-            --changelog "Experience UI 1.0.1 for the Galaxy Tab S 10.5: One UI-style Liquid Glass design, One UI Home launcher, Desktop Mode, 15 native apps." \
+            --changelog "Experience UI 1.0.2 for the Galaxy Tab S 10.5: One UI-style Liquid Glass design, One UI Home launcher, Desktop Mode, 15 native apps." \
             ${{ inputs.boot_tested && '--boot-tested' || '' }} --out experience-ui-11-chagalllte.json
           bash scripts/ci/publish-ota.sh experience-ui-11-chagalllte.json "$bn" "$tag"

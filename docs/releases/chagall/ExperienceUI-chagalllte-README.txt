@@ -1,7 +1,7 @@
-Experience UI 1.0.1 for Samsung Galaxy Tab S 10.5 (chagalllte / SM-T805)
+Experience UI 1.0.2 for Samsung Galaxy Tab S 10.5 (chagalllte / SM-T805)
 =====================================================================
-File: ExperienceUI-1.0.1-202611230505-chagalllte.zip
-Build: EXP1.0.1.202611230505.userdebug   Edition: Vanilla (no Google apps)
+File: ExperienceUI-1.0.2-chagalllte.zip
+Build: EXP1.0.2.<build id>.userdebug (exact number in repack-manifest.json)   Edition: Vanilla (no Google apps)
 Android 11 (SDK 30), 32-bit ARM. NOT boot-tested by me - your tablet is the first.
 
 What this is
@@ -20,16 +20,25 @@ Experience Messages is SMS-only and is also installed), Jelly browser, Eleven mu
 Recorder, and Trebuchet (recent-apps/gestures). Experience Launcher is added - pick it
 as Home in the Setup Wizard or in Settings > Apps > Default apps.
 
+Already on Experience UI 1.0.1? Small update
+--------------------------------------------
+ExperienceUI-1.0.2-update-from-1.0.1-chagalllte.zip (well under 100 MB) updates an
+unmodified 1.0.1 install (build EXP1.0.1.202612041906.userdebug) in place, keeping your
+data. Install it from TWRP (Install, or Advanced > ADB Sideload). It checks the build
+number and the SHA-256 of every file it replaces before changing anything, verifies its
+own contents, and stops without changes on any other build - then use the full zip below.
+Do not interrupt it; if it is interrupted, flash the full zip.
+
 Install (bootloader already unlocked; you flashed LineageOS, so you have a recovery)
 -----------------------------------------------------------------------------------
 This is a clean flash of system+boot. BACK UP first.
-  1. Verify the download:   sha256sum -c ExperienceUI-1.0.1-202611230505-chagalllte.zip.sha256
+  1. Verify the download:   sha256sum -c ExperienceUI-1.0.2-chagalllte.zip.sha256
   2. Reboot to recovery (LineageOS recovery or TWRP).
   3. Recommended clean install:
        - Wipe > Factory reset (data). (Dirty-flashing over stock Lineage may work but
          clean is safest for a first try.)
   4. Install / Apply update > from this zip (adb sideload or from internal/SD):
-       adb sideload ExperienceUI-1.0.1-202611230505-chagalllte.zip
+       adb sideload ExperienceUI-1.0.2-chagalllte.zip
   5. Reboot. First boot takes a few minutes; the Experience Setup Wizard runs.
 
 Notes / honesty

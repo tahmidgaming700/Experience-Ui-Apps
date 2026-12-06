@@ -1,6 +1,6 @@
-# Experience UI 1.0.1 — GSI compatibility
+# Experience UI 1.0.2 — GSI compatibility
 
-Experience UI 1.0.1 is built as a **generic system image (GSI)**: one `system.img` for
+Experience UI 1.0.2 is built as a **generic system image (GSI)**: one `system.img` for
 ARM64 devices that use the A/B partition scheme with a system-as-root layout and
 implement Project Treble. This document says what that means, what has actually been
 verified, and what is only expected to work.
@@ -61,7 +61,7 @@ to delete the `product` partition if `super` is too small (`fastboot delete-logi
   device certification, fingerprints or security patch levels.
 - **Security patch level** is whatever LineageOS 18.1's last security backports provide
   (reported from the built image, e.g. `ro.build.version.security_patch`). LineageOS
-  18.1 is end-of-life upstream; Experience UI 1.0.1 does not add newer platform security fixes.
+  18.1 is end-of-life upstream; Experience UI 1.0.2 does not add newer platform security fixes.
 - **Hardware quirks** (fingerprint, camera, NFC, audio routing, brightness, IMS/VoLTE)
   depend on phh/TrebleDroid device workarounds and differ per device; none have been
   verified for Experience UI.
@@ -72,7 +72,7 @@ to delete the `product` partition if `super` is too small (`fastboot delete-logi
 
 ## Previously named research targets
 
-Earlier Experience repositories listed these devices. Their status for Experience UI 1.0.1:
+Earlier Experience repositories listed these devices. Their status for Experience UI 1.0.2:
 
 | Device | Status | Notes |
 |---|---|---|

@@ -35,10 +35,10 @@ on:
     inputs:
       gsi_tag:
         description: "Release tag that holds the GSI"
-        default: "experience-ui-1.0.1"
+        default: "experience-ui-1.0.2"
       gsi_asset:
         description: "GSI asset name (.img.xz)"
-        default: "ExperienceUI-1.0.1-arm64_bgS.img.xz"
+        default: "ExperienceUI-1.0.2-arm64_bgS.img.xz"
       utm_url:
         description: "LineageOS UTM VM bundle (zip)"
         default: "https://github.com/jqssun/android-lineage-qemu/releases/download/v2026.11.29/UTM-VM-lineage-24.0-20261129-jqssun-virtio_arm64only.zip"

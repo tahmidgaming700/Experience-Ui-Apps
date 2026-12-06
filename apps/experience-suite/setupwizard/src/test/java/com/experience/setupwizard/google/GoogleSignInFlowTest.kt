@@ -25,7 +25,7 @@ class GoogleSignInFlowTest {
     private val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
 
     private fun vm(system: FakeSystemSetup, handle: SavedStateHandle = SavedStateHandle(mapOf("page" to "GOOGLE_ACCOUNT"))) =
-        SetupViewModel(handle, if (system.google == GoogleServices.NONE) system else system, arrayOf("en-US"))
+        SetupViewModel(handle, system, arrayOf("en-US"))
 
     @Test fun signInShowsTheReturnedAccountAndSurvivesRecreation() {
         val system = FakeSystemSetup(google = gms)
