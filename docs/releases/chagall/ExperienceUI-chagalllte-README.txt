@@ -20,14 +20,10 @@ Experience Messages is SMS-only and is also installed), Jelly browser, Eleven mu
 Recorder, and Trebuchet (recent-apps/gestures). Experience Launcher is added - pick it
 as Home in the Setup Wizard or in Settings > Apps > Default apps.
 
-Already on Experience UI 1.0.1? Small update
---------------------------------------------
-ExperienceUI-1.0.2-update-from-1.0.1-chagalllte.zip (well under 100 MB) updates an
-unmodified 1.0.1 install (build EXP1.0.1.202612041906.userdebug) in place, keeping your
-data. Install it from TWRP (Install, or Advanced > ADB Sideload). It checks the build
-number and the SHA-256 of every file it replaces before changing anything, verifies its
-own contents, and stops without changes on any other build - then use the full zip below.
-Do not interrupt it; if it is interrupted, flash the full zip.
+Already on Experience UI 1.0.1?
+-------------------------------
+1.0.2 only updates the Setup Wizard (a Google sign-in step that stays hidden on this
+Vanilla build). Flashing the full zip from recovery without wiping data updates in place.
 
 Install (bootloader already unlocked; you flashed LineageOS, so you have a recovery)
 -----------------------------------------------------------------------------------

@@ -119,8 +119,9 @@ jobs:
           zip=assets/ExperienceUI-1.0.2-chagalllte.zip
           bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
           python3 -I scripts/rom/make-ota-manifest.py --file "$zip" --target chagalllte --variant chagalllte \
+            --version 1.0.2 --display "Experience UI 1.0.2" \
             --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$zip")" \
             --repack-manifest assets/repack-manifest.json \
-            --changelog "Experience UI 1.0.2 for the Galaxy Tab S 10.5: One UI-style Liquid Glass design, One UI Home launcher, Desktop Mode, 15 native apps." \
+            --changelog "Experience UI 1.0.2 for the Galaxy Tab S 10.5: Setup Wizard update (the Google sign-in step appears only when Google apps are installed)." \
             ${{ inputs.boot_tested && '--boot-tested' || '' }} --out experience-ui-11-chagalllte.json
           bash scripts/ci/publish-ota.sh experience-ui-11-chagalllte.json "$bn" "$tag"

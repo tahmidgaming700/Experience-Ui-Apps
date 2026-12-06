@@ -223,8 +223,9 @@ jobs:
           img="$(ls assets/*.img.xz | head -1)"
           bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
           python3 -I scripts/rom/make-ota-manifest.py --file "$img" --target gsi --variant arm64_bgS \
+            --version 1.0.2 --display "Experience UI 1.0.2" \
             --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$img")" \
             --repack-manifest assets/repack-manifest.json \
-            --changelog "Experience UI 1.0.2: One UI-style Liquid Glass design, One UI Home launcher, Desktop Mode, 15 native apps." \
+            --changelog "Experience UI 1.0.2: adds Google account sign-in to the Setup Wizard (GApps builds)." \
             ${{ inputs.boot_tested && '--boot-tested' || '' }} --out experience-ui-11-gsi.json
           bash scripts/ci/publish-ota.sh experience-ui-11-gsi.json "$bn" "$tag"
