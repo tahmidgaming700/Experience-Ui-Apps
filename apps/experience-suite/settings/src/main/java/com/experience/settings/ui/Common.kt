@@ -51,6 +51,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.experience.design.tv.onMenuKey
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -229,6 +230,10 @@ fun InfoRow(title: String, value: String, index: Int, count: Int, onClick: (() -
     ) {
         Column(
             Modifier
+                .onMenuKey {
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(title, value))
+                    msg("$title copied")
+                }
                 .combinedClickable(
                     onClick = { onClick?.invoke() },
                     onLongClick = {

@@ -1,6 +1,7 @@
 package com.experience.settings.ui.pages
 
 import android.app.Activity
+import com.experience.design.tv.LocalIsTv
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -116,7 +117,8 @@ fun SoundPage(onBack: (() -> Unit)?) {
                 }
             }
         }
-        Group("Ringer") {
+        // A TV has no ringer or vibration motor: Silent/Vibrate/Sound on means nothing there.
+        if (!LocalIsTv.current) Group("Ringer") {
             row { i, n ->
                 val label = when (ringer.value) { AudioManager.RINGER_MODE_SILENT -> "Silent"; AudioManager.RINGER_MODE_VIBRATE -> "Vibrate"; else -> "Sound on" }
                 GroupedRow("Ringer mode", i, n, summary = label, icon = Icons.Outlined.Vibration, onClick = { ringerDialog = true })

@@ -78,6 +78,21 @@ val ExperienceTypography = Typography(
 )
 
 /**
+ * Ten-foot type scale used on Android TV only (ExperienceTheme picks it when the app runs
+ * on a TV): body text at least 16sp and labels at least 14sp, read from a sofa. Phones and
+ * tablets keep [ExperienceTypography].
+ */
+val ExperienceTvTypography = ExperienceTypography.copy(
+    titleSmall = ExperienceTypography.titleSmall.copy(fontSize = 16.sp, lineHeight = 22.sp),
+    bodyLarge = ExperienceTypography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp),
+    bodyMedium = ExperienceTypography.bodyMedium.copy(fontSize = 16.sp, lineHeight = 22.sp),
+    bodySmall = ExperienceTypography.bodySmall.copy(fontSize = 16.sp, lineHeight = 22.sp),
+    labelLarge = ExperienceTypography.labelLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
+    labelMedium = ExperienceTypography.labelMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
+    labelSmall = ExperienceTypography.labelSmall.copy(fontSize = 14.sp, lineHeight = 18.sp),
+)
+
+/**
  * Expressive motion: spring-based physics for spatial (position/size) and effects
  * (colour/alpha) changes, in fast / default / slow speeds.
  */

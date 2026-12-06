@@ -19,6 +19,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.experience.design.ExperienceActivity
+import com.experience.design.tv.Tv
 import com.experience.files.ui.AccessGate
 import com.experience.files.ui.FilesApp
 import com.experience.files.ui.PickerConfig
@@ -53,7 +54,10 @@ class MainActivity : ExperienceActivity() {
             onDispose { owner.lifecycle.removeObserver(obs) }
         }
         if (!granted) {
-            AccessGate(onGrant = ::requestAllFilesAccess)
+            // Android TV Settings has no "All files access" screen: on a TV where no app
+            // handles it, explain how the access is given instead of a button that does nothing.
+            val settingsAvailable = remember { !Tv.isTv(this) || allFilesAccessIntents().any { it.resolveActivity(packageManager) != null } }
+            AccessGate(onGrant = ::requestAllFilesAccess, settingsAvailable = settingsAvailable, onCheckAgain = { granted = hasAllFiles() })
             return
         }
         val vm: FilesViewModel = viewModel()
@@ -61,10 +65,15 @@ class MainActivity : ExperienceActivity() {
         FilesApp(vm, picker, onPicked = ::deliver)
     }
 
+    private fun allFilesAccessIntents() = listOf(
+        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.fromParts("package", packageName, null)),
+        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+    )
+
     private fun requestAllFilesAccess() {
-        val specific = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.fromParts("package", packageName, null))
+        val (specific, general) = allFilesAccessIntents()
         runCatching { startActivity(specific) }.onFailure {
-            runCatching { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+            runCatching { startActivity(general) }
         }
     }
 

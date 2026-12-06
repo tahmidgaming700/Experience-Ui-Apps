@@ -69,6 +69,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import com.experience.design.tv.LocalIsTv
+import com.experience.design.tv.initialFocus
+import kotlinx.coroutines.launch
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -118,14 +132,38 @@ fun Viewer(
     var zoomed by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf<MediaItem?>(null) }
     BackHandler(onBack = onClose)
+    // TV: the swipe has no key equivalent, so the focused pager pages with left/right,
+    // centre toggles the bars, and chevrons show where the neighbours are.
+    val tv = LocalIsTv.current
+    val scope = rememberCoroutineScope()
+    fun go(delta: Int) {
+        val target = (pager.currentPage + delta).coerceIn(0, (items.size - 1).coerceAtLeast(0))
+        if (target != pager.currentPage) scope.launch { pager.animateScrollToPage(target) }
+    }
+    val pagerKeys = if (tv) Modifier
+        .initialFocus()
+        .onKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+            when (e.key) {
+                Key.DirectionLeft -> { go(-1); true }
+                Key.DirectionRight -> { go(1); true }
+                Key.DirectionCenter, Key.Enter -> { chrome = !chrome; true }
+                else -> false
+            }
+        }
+        .focusable() else Modifier
     LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { zoomed = false; onPageChange(it) } }
     ImmersiveBars(visible = chrome)
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(state = pager, userScrollEnabled = !zoomed, key = { items[it].uri.toString() }, beyondViewportPageCount = 1) { page ->
+        HorizontalPager(state = pager, modifier = pagerKeys, userScrollEnabled = !zoomed, key = { items[it].uri.toString() }, beyondViewportPageCount = 1) { page ->
             val item = items[page]
             if (item.isVideo) VideoPage(item, active = pager.settledPage == page, onTap = { chrome = !chrome })
             else ZoomableImage(item, onTap = { chrome = !chrome }, onZoomChanged = { if (pager.settledPage == page) zoomed = it })
+        }
+        if (tv && chrome) {
+            if (pager.currentPage > 0) PageChevron(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous", Modifier.align(Alignment.CenterStart)) { go(-1) }
+            if (pager.currentPage < items.size - 1) PageChevron(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next", Modifier.align(Alignment.CenterEnd)) { go(1) }
         }
         val current = items.getOrNull(pager.currentPage) ?: return@Box
         AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
@@ -355,5 +393,21 @@ private fun VideoPage(item: MediaItem, active: Boolean, onTap: () -> Unit) {
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = 0.55f), contentColor = Color.White),
             ) { Icon(Icons.Filled.PlayArrow, contentDescription = "Play video", modifier = Modifier.size(48.dp)) }
         }
+    }
+}
+
+/** TV prev/next hint over the viewer; not focusable (the pager takes left/right). */
+@Composable
+private fun PageChevron(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .padding(horizontal = 24.dp)
+            .size(56.dp)
+            .background(Color.Black.copy(alpha = 0.45f), androidx.compose.foundation.shape.CircleShape)
+            .focusProperties { canFocus = false }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(36.dp))
     }
 }

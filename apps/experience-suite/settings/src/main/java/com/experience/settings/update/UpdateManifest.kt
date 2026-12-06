@@ -54,6 +54,11 @@ object UpdateLogic {
      */
     const val OTA_BASE_URL = "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/"
     const val DEFAULT_MANIFEST_URL = OTA_BASE_URL + "experience-ui-11-gsi.json"
+    /** Manifest of the Android TV GSI (arm32 binder64, Android 11). */
+    const val TV_MANIFEST_URL = OTA_BASE_URL + "experience-ui-11-tv.json"
+
+    /** Fallback manifest when the image sets no ro.experience.updater.uri. */
+    fun defaultManifestUrl(isTv: Boolean): String = if (isTv) TV_MANIFEST_URL else DEFAULT_MANIFEST_URL
     val CHANNELS = listOf("stable", "beta")
     private val SHA256 = Regex("^[0-9a-fA-F]{64}$")
 

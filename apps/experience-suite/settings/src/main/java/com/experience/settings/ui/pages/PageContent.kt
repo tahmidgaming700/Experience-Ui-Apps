@@ -1,11 +1,16 @@
 package com.experience.settings.ui.pages
 
 import androidx.compose.runtime.Composable
+import com.experience.design.tv.LocalIsTv
 import com.experience.settings.Page
 
 /** Renders [page]; [onBack] is null in the two-pane layout. */
 @Composable
 fun PageContent(page: Page, onBack: (() -> Unit)?, onOpen: (Page) -> Unit) {
+    if (LocalIsTv.current && page in TV_HANDOFF_PAGES) {
+        TvHandoffPage(page, onBack)
+        return
+    }
     when (page) {
         Page.NETWORK -> NetworkPage(onBack)
         Page.CONNECTED -> ConnectedPage(onBack)

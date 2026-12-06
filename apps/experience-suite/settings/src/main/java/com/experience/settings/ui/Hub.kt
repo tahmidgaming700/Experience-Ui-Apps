@@ -47,6 +47,8 @@ import com.experience.design.components.HeroCard
 import com.experience.design.components.SectionHeader
 import com.experience.design.system.SystemInfo
 import com.experience.design.theme.ExperienceShape
+import com.experience.design.tv.LocalIsTv
+import com.experience.design.tv.initialFocus
 import com.experience.settings.Page
 import com.experience.settings.SettingsSearch
 
@@ -70,6 +72,9 @@ val Page.icon: ImageVector
         Page.ABOUT -> Icons.Outlined.Info
     }
 
+/** Pages that don't apply to a TV (no desktop mode, no battery). */
+val TV_HIDDEN_PAGES = setOf(Page.DESKTOP, Page.BATTERY)
+
 private val sections = listOf(
     "Connectivity" to listOf(Page.NETWORK, Page.CONNECTED, Page.DESKTOP),
     "Personalise" to listOf(Page.STYLE, Page.DISPLAY, Page.SOUND, Page.NOTIFICATIONS),
@@ -82,9 +87,12 @@ private val sections = listOf(
 @Composable
 fun Hub(query: String, onQuery: (String) -> Unit, selected: Page?, onOpen: (Page) -> Unit) {
     val context = LocalContext.current
+    val tv = LocalIsTv.current
     ExperienceScaffold(title = "Settings") { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
-            OutlinedTextField(
+            // TV: no search field (a focused text field opens the on-screen keyboard and
+            // traps left/right); the hub is short enough to browse with the D-pad.
+            if (!tv) OutlinedTextField(
                 value = query, onValueChange = onQuery,
                 placeholder = { Text("Search settings") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
@@ -94,7 +102,7 @@ fun Hub(query: String, onQuery: (String) -> Unit, selected: Page?, onOpen: (Page
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
             if (query.isNotBlank()) {
-                val results = SettingsSearch.search(query)
+                val results = SettingsSearch.search(query).filter { !tv || it.page !in TV_HIDDEN_PAGES }
                 if (results.isEmpty()) EmptyState(Icons.Outlined.SearchOff, "No results", "Try another word, such as “brightness” or “Bluetooth”.")
                 results.forEachIndexed { i, r ->
                     GroupedRow(title = r.title, summary = r.page.title, icon = r.page.icon, index = i, count = results.size, onClick = { onOpen(r.page) })
@@ -103,27 +111,38 @@ fun Hub(query: String, onQuery: (String) -> Unit, selected: Page?, onOpen: (Page
             }
             HeroCard(
                 title = SystemInfo.experienceDisplayVersion,
-                body = if (SystemInfo.isExperienceUi) "Build ${SystemInfo.experienceBuildNumber} · Android ${SystemInfo.androidVersion}" else "Android ${SystemInfo.androidVersion} · tap for device details",
+                body = if (SystemInfo.isExperienceUi) "Build ${SystemInfo.experienceBuildNumber} · Android ${SystemInfo.androidVersion}" else "Android ${SystemInfo.androidVersion} · ${if (tv) "select" else "tap"} for device details",
                 icon = Icons.Outlined.Info,
                 onClick = { onOpen(Page.ABOUT) },
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.padding(top = 8.dp).initialFocus(enabled = selected == null),
             )
-            sections.forEach { (header, pages) ->
+            sections.forEach { (header, all) ->
+                val pages = if (tv) all - TV_HIDDEN_PAGES else all
                 SectionHeader(header)
                 pages.forEachIndexed { i, p ->
                     GroupedRow(
-                        title = p.title, summary = p.summary, icon = p.icon, index = i, count = pages.size,
+                        title = p.title, summary = if (tv) p.tvSummary ?: p.summary else p.summary, icon = p.icon, index = i, count = pages.size,
                         onClick = { onOpen(p) },
-                        modifier = Modifier.semantics { this.selected = p == selected },
+                        // TV two-pane: focus starts on the open section.
+                        modifier = Modifier.semantics { this.selected = p == selected }.initialFocus(enabled = p == selected),
                     )
                 }
             }
-            val aosp = Intent(Settings.ACTION_SETTINGS).setPackage("com.android.settings")
-            if (context.canStart(aosp)) {
-                SectionHeader("More")
-                LinkRow("All Android settings", "Advanced pages in the system Settings app", Icons.Outlined.Tune, aosp, 0, 1)
+            if (tv) {
+                // Android TV Settings (com.android.tv.settings) owns the platform pages.
+                val atv = Intent(Settings.ACTION_SETTINGS)
+                if (context.canStart(atv)) {
+                    SectionHeader("More")
+                    LinkRow("Android TV settings", "Network, remotes & accessories, apps, device preferences", Icons.Outlined.Tune, atv, 0, 1)
+                }
+            } else {
+                val aosp = Intent(Settings.ACTION_SETTINGS).setPackage("com.android.settings")
+                if (context.canStart(aosp)) {
+                    SectionHeader("More")
+                    LinkRow("All Android settings", "Advanced pages in the system Settings app", Icons.Outlined.Tune, aosp, 0, 1)
+                }
             }
-            Text(
+            if (!tv) Text(
                 "Long-press a value on About to copy it.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp),

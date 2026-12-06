@@ -108,15 +108,18 @@ fun ExperienceTheme(
     val isTv = rememberIsTv()
     MaterialTheme(
         colorScheme = target.animated(),
-        typography = ExperienceTypography,
+        typography = if (isTv) ExperienceTvTypography else ExperienceTypography,
         shapes = ExperienceShapes,
     ) {
         if (isTv) {
             // Ten-foot UI: a strong focus indication for every clickable and Material
-            // component (the default focus state layer is a 10% overlay).
+            // component (the default focus state layer is a 10% overlay). Text placed
+            // straight on the transparent glass scaffold (e.g. GroupedRow titles) would
+            // otherwise fall back to black, unreadable on a dark TV backdrop.
             val accent = MaterialTheme.colorScheme.primary
             CompositionLocalProvider(
                 LocalIsTv provides true,
+                androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground,
                 LocalIndication provides remember(accent) { TvFocusIndication(accent) },
                 LocalRippleConfiguration provides RippleConfiguration(rippleAlpha = TvRippleAlpha),
                 content = content,

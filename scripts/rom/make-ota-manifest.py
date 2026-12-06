@@ -8,6 +8,8 @@ always find the newest build at a stable URL:
 
   https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-<target>.json
 
+(target "tv" is the Android TV GSI: experience-ui-11-tv.json.)
+
   make-ota-manifest.py --file <image or zip> --url <https download URL> \
       --repack-manifest repack-manifest.json --variant arm64_bgS --target gsi \
       [--changelog TEXT] [--boot-tested] --out experience-ui-11-gsi.json
@@ -39,7 +41,7 @@ def main():
     ap.add_argument("--file", required=True, help="the downloadable file (GSI .img.xz or device recovery .zip)")
     ap.add_argument("--url", required=True, help="direct HTTPS download URL of --file")
     ap.add_argument("--repack-manifest", required=True, help="repack-manifest.json of the build (has build_number)")
-    ap.add_argument("--target", required=True, help="gsi or a device codename, e.g. chagalllte")
+    ap.add_argument("--target", required=True, help="gsi, tv (Android TV GSI) or a device codename, e.g. chagalllte")
     ap.add_argument("--variant", required=True)
     ap.add_argument("--version", default="1.0.1")
     ap.add_argument("--display", default="Experience UI 1.0.1")
@@ -56,6 +58,10 @@ def main():
     bn = rm.get("build_number", "")
     if not BUILD_NUMBER.match(bn):
         sys.exit(f"repack manifest has no valid build_number: {bn!r}")
+    # A TV image (repack-tv-gsi.py writes variant "tv") must never be offered through a
+    # phone manifest, nor a phone image through the TV one.
+    if (rm.get("variant") == "tv") != (a.target == "tv"):
+        sys.exit(f"repack manifest variant {rm.get('variant', '(phone)')!r} does not fit target {a.target!r}")
     build_id = rm.get("build_id") or bn.split(".")[3]
     date = datetime.datetime.strptime(build_id, "%Y%m%d%H%M").strftime("%Y-%m-%d")
 

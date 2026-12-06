@@ -143,12 +143,26 @@ def main():
     ap.add_argument("--report")
     ap.add_argument("--expect-build-number")
     ap.add_argument("--edition", default="Vanilla", help="expected ro.experience.edition (Vanilla or GApps)")
-    ap.add_argument("--profile", choices=["gsi", "device"], default="gsi",
-                    help="gsi: generic arm64 image; device: a device build (any ABI, real device model)")
+    ap.add_argument("--profile", choices=["gsi", "device", "tv"], default="gsi",
+                    help="gsi: generic arm64 image; device: a device build (any ABI, real device model); "
+                         "tv: the Android TV GSI, checked by verify-tv-system-image.py")
     ap.add_argument("--expect-channel", help="expected ro.experience.release.channel")
     ap.add_argument("--expect-ota-manifest", help="expected ro.experience.updater.uri")
     ap.add_argument("--aapt2", help="aapt2 path: enables the privileged-permission allowlist check")
     a = ap.parse_args()
+    if a.profile == "tv":
+        # The TV image has its own app set, ABI and signing model: hand over to its verifier
+        # with the same arguments (minus --profile).
+        argv, skip = [], False
+        for arg in sys.argv[1:]:
+            if skip:
+                skip = False
+            elif arg == "--profile":
+                skip = True
+            elif not arg.startswith("--profile="):
+                argv.append(arg)
+        tv = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verify-tv-system-image.py")
+        sys.exit(subprocess.call([sys.executable, "-I", tv] + argv))
     if shutil.which("debugfs") is None:
         sys.exit("debugfs (e2fsprogs) is required")
 

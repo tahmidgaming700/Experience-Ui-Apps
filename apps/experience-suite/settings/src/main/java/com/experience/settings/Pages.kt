@@ -1,13 +1,13 @@
 package com.experience.settings
 
 /** Top-level sections of Experience Settings. */
-enum class Page(val title: String, val summary: String) {
-    NETWORK("Network & internet", "Wi-Fi, mobile data, airplane mode"),
+enum class Page(val title: String, val summary: String, val tvSummary: String? = null) {
+    NETWORK("Network & internet", "Wi-Fi, mobile data, airplane mode", tvSummary = "Wi-Fi, Ethernet"),
     CONNECTED("Connected devices", "Bluetooth, pairing"),
     DESKTOP("Desktop Mode", "Cast to a TV or PC, use your phone as a trackpad"),
     DISPLAY("Display", "Brightness, dark theme, timeout, font size"),
     STYLE("Style & wallpaper", "Colours, icon shape, font, wallpaper"),
-    SOUND("Sound & vibration", "Volume, ringer mode, ringtones"),
+    SOUND("Sound & vibration", "Volume, ringer mode, ringtones", tvSummary = "Volume, notification and alarm sounds"),
     NOTIFICATIONS("Notifications", "Do Not Disturb, notification access"),
     APPS("Apps", "Installed apps, default apps"),
     BATTERY("Battery", "Level, health, battery saver"),

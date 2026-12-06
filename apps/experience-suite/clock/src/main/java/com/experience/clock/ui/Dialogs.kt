@@ -17,7 +17,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
+import com.experience.design.tv.LocalIsTv
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,7 +45,8 @@ fun TimePickDialog(hour: Int, minute: Int, onPick: (Int, Int) -> Unit, onDismiss
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = { onPick(state.hour, state.minute); onDismiss() }) { Text(stringResource(android.R.string.ok)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
-        text = { TimePicker(state) },
+        // TV: the dial needs touch; the keyboard input mode works with the D-pad and remote.
+        text = { if (LocalIsTv.current) TimeInput(state) else TimePicker(state) },
     )
 }
 

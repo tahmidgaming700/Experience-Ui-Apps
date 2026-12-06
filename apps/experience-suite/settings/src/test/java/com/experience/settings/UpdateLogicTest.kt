@@ -118,6 +118,9 @@ class UpdateLogicTest {
         assertTrue(UpdateLogic.evaluate(m, "stable", "EXP1.0.1.202612020101.userdebug", 30) is UpdateStatus.UpToDate)
         assertTrue(UpdateLogic.evaluate(m, "stable", "EXP1.0.1.202611291643.userdebug", 30) is UpdateStatus.Available)
         assertTrue(UpdateLogic.DEFAULT_MANIFEST_URL.startsWith(UpdateLogic.OTA_BASE_URL))
+        // The phone default is unchanged; a TV without ro.experience.updater.uri uses the TV manifest.
+        assertEquals(UpdateLogic.DEFAULT_MANIFEST_URL, UpdateLogic.defaultManifestUrl(isTv = false))
+        assertEquals(UpdateLogic.OTA_BASE_URL + "experience-ui-11-tv.json", UpdateLogic.defaultManifestUrl(isTv = true))
     }
 
     @Test fun hexEncoding() {

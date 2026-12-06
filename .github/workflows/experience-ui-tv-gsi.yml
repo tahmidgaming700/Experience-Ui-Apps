@@ -1,0 +1,305 @@
+name: Experience UI for Android TV (GSI repack)
+
+# Adds Experience UI to the prebuilt LineageOS 18.1 Android TV GSI (arm32 binder64, A/B,
+# GApps for TV; phh a64_bgN) instead of compiling Android: builds the 9 TV apps, signs
+# them with the Experience TV app key (the base is signed with a private platform key, so
+# the apps are NOT platform-signed; see scripts/gsi/repack-tv-gsi.py), builds the overlays,
+# repacks the system image with scripts/gsi/repack-tv.sh and runs the static TV image
+# checks (scripts/rom/verify-tv-system-image.py). Nothing here boots the image.
+#
+# With "publish" the image and a flashable zip become the GitHub release `tag` (never
+# marked Latest, so the phone GSI stays the repository's latest release) and the TV OTA
+# manifest experience-ui-11-tv.json in the `ota` release is rewritten and verified end
+# to end. Asset names carry no build id, so their download URLs are permanent.
+#
+# Signing: repository secrets EXPERIENCE_TV_APP_KEY_PK8_B64 (base64 PKCS#8 DER key) and
+# EXPERIENCE_TV_APP_CERT_B64 (base64 X.509 PEM) give a stable key; without them each run
+# generates its own key, recorded in repack-manifest.json and the release notes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Base Android TV GSI (.img.xz)"
+        default: "https://drive.usercontent.google.com/download?id=1-ESBEpjWVZjzqvp4W_2QQvgtMfMTmruJ&export=download&confirm=t"
+      base_sha256:
+        description: "SHA-256 of the base .img.xz"
+        default: "fdfd9b59aed3941206ce6767b841e5fae3e5af580350c9d31fead300543f37c2"
+      channel:
+        description: "ro.experience.release.channel"
+        type: choice
+        options: [stable, beta]
+        default: stable
+      publish:
+        description: "Publish the GitHub release (image + flashable zip) and the TV OTA manifest"
+        type: boolean
+        default: false
+      prerelease:
+        description: "Publish as a pre-release (keep true until the image has booted on a TV box and the TV runtime test has passed)"
+        type: boolean
+        default: true
+      tag:
+        description: "Release tag (when publishing)"
+        default: "experience-ui-1.0.1-tv"
+  # Push (workflow file only) registers the workflow so it can be dispatched. A push run
+  # only writes "registration only" to its summary: it builds, checks and publishes nothing.
+  push:
+    paths:
+      - ".github/workflows/experience-ui-tv-gsi.yml"
+
+permissions:
+  contents: read
+
+# Build-only runs replace each other; a publishing run is in its own group and is never
+# cancelled (it would leave the release and experience-ui-11-tv.json out of step).
+concurrency:
+  group: experience-tv-gsi-${{ github.ref }}-${{ inputs.publish && 'publish' || 'build' }}
+  cancel-in-progress: ${{ !inputs.publish }}
+
+env:
+  BASE_URL: ${{ inputs.base_url || 'https://drive.usercontent.google.com/download?id=1-ESBEpjWVZjzqvp4W_2QQvgtMfMTmruJ&export=download&confirm=t' }}
+  BASE_SHA256: ${{ inputs.base_sha256 || 'fdfd9b59aed3941206ce6767b841e5fae3e5af580350c9d31fead300543f37c2' }}
+  EXPERIENCE_CHANNEL: ${{ inputs.channel || 'stable' }}
+  EXPERIENCE_BASE_LABEL: "LineageOS 18.1 Android TV a64_bgN 20250716 (phh GSI, arm32 binder64, GApps for TV; Android 11)"
+  # The base's own file name ("14.0" in it is the uploader's naming; the image is LineageOS 18.1 / Android 11).
+  BASE_FILE: lineage-arm32_binder64-ab-gapps-14.0-20250716.img.xz
+  WORK: /mnt/experience-tv-gsi
+  NAME: ExperienceUI-1.0.1-tv-a64_bgN
+
+jobs:
+  registration:
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Registration only
+        run: |
+          {
+            echo "## Registration only: nothing was built, checked or published"
+            echo "This run exists because the workflow file was pushed. Dispatch the workflow to build the TV GSI."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  repack:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      build_id: ${{ steps.id.outputs.build_id }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build ID and workspace
+        id: id
+        run: |
+          echo "build_id=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
+          sudo mkdir -p "$WORK/base" && sudo chown -R "$(id -u):$(id -g)" "$WORK"
+          df -h / /mnt
+
+      - name: Tools
+        # libext2fs-dev: scripts/gsi/ext4-dedup.c re-deduplicates the image (see repack-tv-gsi.py)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq e2fsprogs xz-utils libext2fs-dev comerr-dev gcc > /dev/null
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "platforms;android-30" "build-tools;35.0.0" > /dev/null
+          echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
+
+      - name: Build the TV apps (release)
+        working-directory: apps/experience-suite
+        run: |
+          set -euo pipefail
+          tasks=(:tvlauncher:assembleRelease :settings:assembleRelease :files:assembleRelease :gallery:assembleRelease
+                 :notes:assembleRelease :clock:assembleRelease :calculator:assembleRelease :converter:assembleRelease
+                 :calendar:assembleRelease)
+          # Maven Central sometimes rate-limits dependency downloads; retry the build.
+          for t in 1 2 3; do
+            ./gradlew --no-daemon --console=plain "${tasks[@]}" && exit 0
+            echo "::warning::Gradle attempt $t failed; retrying"; sleep $((t * 30))
+          done
+          exit 1
+
+      - name: Restore the base image from cache
+        id: base-cache
+        uses: actions/cache@v4
+        with:
+          path: /mnt/experience-tv-gsi/base
+          key: experience-tv-base-${{ env.BASE_SHA256 }}
+
+      - name: Download and verify the base GSI
+        run: |
+          set -euo pipefail
+          f="$WORK/base/$BASE_FILE"
+          if [[ ! -f "$f" ]] || ! echo "$BASE_SHA256  $f" | sha256sum -c - >/dev/null 2>&1; then
+            rm -f "$f"
+            curl -fL --retry 5 --retry-delay 15 --retry-all-errors --connect-timeout 30 -o "$f" "$BASE_URL"
+          fi
+          ls -l "$f"
+          if head -c 512 "$f" | grep -qi '<html'; then
+            echo "::error::the base URL returned an HTML page (Google Drive quota or confirmation page), not the image"; exit 1
+          fi
+          echo "$BASE_SHA256  $f" | sha256sum -c -
+
+      - name: Repack with Experience UI and verify
+        env:
+          EXPERIENCE_BUILD_ID: ${{ steps.id.outputs.build_id }}
+          EXPERIENCE_SKIP_GRADLE: "1"
+          EXPERIENCE_BASE_SHA256: ${{ env.BASE_SHA256 }}
+          EXPERIENCE_TV_APP_KEY_PK8_B64: ${{ secrets.EXPERIENCE_TV_APP_KEY_PK8_B64 }}
+          EXPERIENCE_TV_APP_CERT_B64: ${{ secrets.EXPERIENCE_TV_APP_CERT_B64 }}
+        run: bash scripts/gsi/repack-tv.sh "$WORK/base/$BASE_FILE" "$WORK/out"
+
+      - name: Build the flashable zip (AOSP test-key JAR signature, as the phone GSI)
+        run: |
+          set -euo pipefail
+          # The public AOSP *testkey* only signs the zip container for custom recoveries;
+          # it is not the platform key and nothing in the image is signed with it.
+          sec="https://raw.githubusercontent.com/LineageOS/android_build/lineage-18.1/target/product/security"
+          mkdir -p "$WORK/zipkey"
+          curl -fsSL "$sec/testkey.pk8" -o "$WORK/zipkey/testkey.pk8"
+          curl -fsSL "$sec/testkey.x509.pem" -o "$WORK/zipkey/testkey.x509.pem"
+          openssl pkcs8 -inform DER -in "$WORK/zipkey/testkey.pk8" -out "$WORK/zipkey/testkey.key" -nocrypt
+          openssl pkcs12 -export -in "$WORK/zipkey/testkey.x509.pem" -inkey "$WORK/zipkey/testkey.key" \
+            -name testkey -out "$WORK/zipkey/testkey.p12" -passout pass:android
+          python3 -I scripts/gsi/make-tv-flashable-zip.py --image "$WORK/out/image/system.img" \
+            --out "$WORK/out/flashable" --name "$NAME" \
+            --keystore "$WORK/zipkey/testkey.p12" --storepass android --alias testkey \
+            --manifest "$WORK/out/image/repack-manifest.json"
+          rm -rf "$WORK/zipkey" "$WORK/out/keys"
+
+      - name: Upload image
+        uses: actions/upload-artifact@v4
+        with:
+          name: experience-ui-tv-gsi-${{ steps.id.outputs.build_id }}
+          path: /mnt/experience-tv-gsi/out/release/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload signed TV APKs (for the runtime test's artifact mode)
+        uses: actions/upload-artifact@v4
+        with:
+          name: experience-ui-tv-apks-${{ steps.id.outputs.build_id }}
+          path: /mnt/experience-tv-gsi/out/apks/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload flashable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: experience-ui-tv-flashable-zip-${{ steps.id.outputs.build_id }}
+          path: |
+            /mnt/experience-tv-gsi/out/flashable/*.zip
+            /mnt/experience-tv-gsi/out/flashable/*.sha256
+            /mnt/experience-tv-gsi/out/flashable/*.info.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: experience-ui-tv-gsi-report-${{ steps.id.outputs.build_id }}
+          path: |
+            /mnt/experience-tv-gsi/out/image/verification.json
+            /mnt/experience-tv-gsi/out/image/repack-manifest.json
+            /mnt/experience-tv-gsi/out/image/privapp-permissions-experience-tv.xml
+          if-no-files-found: ignore
+
+  release:
+    needs: repack
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: experience-tv-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: experience-ui-tv-gsi-${{ needs.repack.outputs.build_id }}
+          path: dl/image
+
+      - name: Download flashable zip artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: experience-ui-tv-flashable-zip-${{ needs.repack.outputs.build_id }}
+          path: dl/zip
+
+      - name: Assemble assets and release notes
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          find dl -type f \( -name '*.img.xz' -o -name '*.zip' -o -name 'repack-manifest.json' \
+                 -o -name 'verification.json' -o -name '*.sha256' -o -name 'privapp-permissions-experience-tv.xml' \) \
+                 -exec cp -n {} assets/ \;
+          test -f "assets/$NAME.img.xz" || { echo '::error::no image'; exit 1; }
+          test -f "assets/$NAME.zip"    || { echo '::error::no flashable zip'; exit 1; }
+          ( cd assets && rm -f SHA256SUMS && sha256sum ./*.img.xz ./*.zip ./*.json ./*.xml | sed 's# \./# #' > SHA256SUMS )
+          python3 - <<'PY'
+          import json
+          notes = open("docs/releases/experience-ui-1.0.1-tv.md").read().rstrip() + "\n\n## This build\n\n"
+          man = json.load(open("assets/repack-manifest.json"))
+          ver = json.load(open("assets/verification.json"))
+          key = {"stable": "stable Experience TV key (repository secret)",
+                 "per-run": "key generated for this build only (no stable key configured)"}
+          notes += f"- Build number: `{man['build_number']}`\n"
+          notes += f"- Base image: `{man['base_image']}` (SHA-256 `{man['base_image_sha256']}`)\n"
+          notes += f"- Base platform certificate: `{man['platform_certificate_sha256']}` (private to the base's builder; not used by us)\n"
+          notes += (f"- Experience apps signed with: `{man['app_signing_certificate_sha256']}`, "
+                    f"{key.get(man['app_signing_key_source'], man['app_signing_key_source'])}\n")
+          notes += f"- Apps installed: {', '.join(sorted(man['installed_apps']))}\n"
+          notes += f"- Removed from the base: {', '.join(p.rsplit('/', 1)[-1] for p in man['removed'])}\n"
+          notes += f"- Overlays: {len(man['overlays'])}; system image {man['image_bytes'] / 2**20:.0f} MiB unpacked\n"
+          for m, perms in man.get("permission_classes", {}).items():
+              tol = perms.get("tolerated_ungranted") or {}
+              for p, why in tol.items():
+                  notes += f"- Not granted to {m}: `{p}` (needs the platform key); {why}\n"
+          ok = sum(1 for c in ver.get("checks", []) if c["ok"])
+          notes += f"- Static image checks: {ok}/{len(ver.get('checks', []))} passed (verification.json; not a boot test)\n"
+          notes += "\n### Checksums\n\n```\n" + open("assets/SHA256SUMS").read().strip() + "\n```\n"
+          notes += ("\n---\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n\n"
+                    "https://claude.ai/code/session_01686Rfxjgen1Dx6B3SmgmM5\n")
+          open("release-notes.md", "w").write(notes)
+          PY
+          ls -la assets
+
+      - name: Publish release (never marked Latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          PRE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          title="Experience UI 1.0.1 for Android TV (Android 11 GSI, arm32 binder64)"
+          [[ "$PRE" == true ]] && title="$title - pre-release"
+          bash scripts/ci/publish-release.sh "$TAG" "$title" release-notes.md assets "$PRE" false
+
+      - name: Publish and verify the TV OTA manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          img="assets/$NAME.img.xz"
+          bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
+          # Never --boot-tested: this image has not been booted on any device.
+          python3 -I scripts/rom/make-ota-manifest.py --file "$img" --target tv --variant tv-a64_bgN \
+            --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$(basename "$img")" \
+            --repack-manifest assets/repack-manifest.json \
+            --changelog "Experience UI 1.0.1 for Android TV: Experience TV Home, Liquid Glass design, 8 Experience apps on the LineageOS 18.1 Android TV GSI." \
+            --out experience-ui-11-tv.json
+          bash scripts/ci/publish-ota.sh experience-ui-11-tv.json "$bn" "$TAG"

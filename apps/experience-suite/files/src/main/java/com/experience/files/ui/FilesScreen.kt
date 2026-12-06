@@ -73,6 +73,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.experience.design.tv.initialFocus
+import com.experience.design.tv.onMenuKey
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -308,7 +310,8 @@ private fun ListEntry(item: FileItem, index: Int, count: Int, selected: Boolean,
         modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp).heightIn(min = 64.dp).semantics { this.selected = selected },
     ) {
         Row(
-            Modifier.combinedClickable(role = Role.Button, onClick = { onClick(item) }, onLongClick = { onLong(item) }, onLongClickLabel = "Select")
+            Modifier.onMenuKey { onLong(item) }
+                .combinedClickable(role = Role.Button, onClick = { onClick(item) }, onLongClick = { onLong(item) }, onLongClickLabel = "Select")
                 .padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -334,7 +337,7 @@ private fun GridEntry(item: FileItem, selected: Boolean, onClick: (FileItem) -> 
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.semantics { this.selected = selected },
     ) {
-        Column(Modifier.combinedClickable(role = Role.Button, onClick = { onClick(item) }, onLongClick = { onLong(item) }, onLongClickLabel = "Select").padding(8.dp)) {
+        Column(Modifier.onMenuKey { onLong(item) }.combinedClickable(role = Role.Button, onClick = { onClick(item) }, onLongClick = { onLong(item) }, onLongClickLabel = "Select").padding(8.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
                 FileThumb(item, 104.dp, MaterialTheme.shapes.medium)
                 if (selected) Icon(Icons.Filled.CheckCircle, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.TopEnd).size(24.dp))
@@ -381,16 +384,30 @@ private fun MenuAction(label: String, close: () -> Unit, action: () -> Unit) {
     DropdownMenuItem(text = { Text(label) }, onClick = { close(); action() })
 }
 
-/** Shown until the user grants All-files access (Android 11 MANAGE_EXTERNAL_STORAGE). */
+/**
+ * Shown until the user grants All-files access (Android 11 MANAGE_EXTERNAL_STORAGE).
+ * [settingsAvailable] is false on a TV whose Settings app has no All-files-access screen
+ * (Android TV Settings): the gate then says how the access is given instead.
+ */
 @Composable
-fun AccessGate(onGrant: () -> Unit) {
+fun AccessGate(onGrant: () -> Unit, settingsAvailable: Boolean = true, onCheckAgain: () -> Unit = {}) {
     ExperienceScaffold(title = "Files") { padding ->
         Column(Modifier.padding(padding)) {
-            EmptyState(
-                Icons.Outlined.FolderOpen,
-                "Allow access to manage all files",
-                "Experience Files needs “All files access” to browse, copy, move and delete files on internal storage and SD cards.",
-            ) { Button(onClick = onGrant) { Text("Open settings") } }
+            if (settingsAvailable) {
+                EmptyState(
+                    Icons.Outlined.FolderOpen,
+                    "Allow access to manage all files",
+                    "Experience Files needs “All files access” to browse, copy, move and delete files on internal storage and SD cards.",
+                ) { Button(onClick = onGrant, modifier = Modifier.initialFocus()) { Text("Open settings") } }
+            } else {
+                EmptyState(
+                    Icons.Outlined.FolderOpen,
+                    "All files access can't be turned on here",
+                    "This TV's Settings app has no “All files access” screen. On the Experience UI TV system image, " +
+                        "Experience Files gets this access automatically. Elsewhere, connect a computer and run:\n" +
+                        "adb shell appops set com.experience.files MANAGE_EXTERNAL_STORAGE allow",
+                ) { Button(onClick = onCheckAgain, modifier = Modifier.initialFocus()) { Text("Check again") } }
+            }
         }
     }
 }

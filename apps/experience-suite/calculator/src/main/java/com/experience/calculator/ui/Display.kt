@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.experience.design.tv.onMenuKey
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -118,6 +119,7 @@ fun CalculatorDisplay(
     ) {
         Column(
             Modifier
+                .onMenuKey(onCopy)
                 .combinedClickable(onClick = {}, onLongClick = onCopy, onLongClickLabel = copyLabel)
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.Bottom,

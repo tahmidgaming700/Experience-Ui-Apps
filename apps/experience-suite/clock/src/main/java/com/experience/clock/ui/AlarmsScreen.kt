@@ -250,7 +250,13 @@ private fun AlarmCard(
                         icon = Icons.Outlined.Label, onClick = { editLabel = true })
                     GroupedRow(stringResource(R.string.sound), 1, 4, summary = ringtoneTitle(context, alarm.ringtone), icon = Icons.Outlined.MusicNote,
                         onClick = { ringtonePicker.launch(ringtonePickerIntent(context, alarm.ringtone)) })
-                    SwitchRow(stringResource(R.string.vibrate), alarm.vibrate, { onChange(alarm.copy(vibrate = it)) }, 2, 4, icon = Icons.Outlined.Vibration)
+                    // A TV without a vibration motor: the switch would do nothing, so it is not shown
+                    // (phones and tablets keep it as before).
+                    val hasVibrator = remember {
+                        @Suppress("DEPRECATION")
+                        (context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator)?.hasVibrator() == true
+                    }
+                    if (hasVibrator || !com.experience.design.tv.LocalIsTv.current) SwitchRow(stringResource(R.string.vibrate), alarm.vibrate, { onChange(alarm.copy(vibrate = it)) }, 2, 4, icon = Icons.Outlined.Vibration)
                     SnoozeRow(alarm.snoozeMinutes) { onChange(alarm.copy(snoozeMinutes = it)) }
                     TextButton(onClick = onDelete, modifier = Modifier.padding(top = 4.dp)) {
                         Icon(Icons.Outlined.Delete, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.delete))

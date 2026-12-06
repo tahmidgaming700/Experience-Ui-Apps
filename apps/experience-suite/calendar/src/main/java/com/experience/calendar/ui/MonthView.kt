@@ -32,6 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.experience.design.tv.LocalIsTv
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -103,9 +106,22 @@ fun MonthView(vm: CalendarViewModel, wide: Boolean, onEvent: (EventInstance) -> 
         dayEvents = groupByDay(vm.instances(vm.selectedDate, vm.selectedDate.plusDays(1)), vm.zone)[vm.selectedDate].orEmpty()
     }
 
-    val grid = @Composable { modifier: Modifier ->
+    val tv = LocalIsTv.current
+    val pagerOf = @Composable { modifier: Modifier ->
         HorizontalPager(state = pager, modifier = modifier, beyondViewportPageCount = 1, verticalAlignment = Alignment.Top) { page ->
             MonthPage(vm, MonthGrid.monthForPage(anchor, ANCHOR_PAGE, page), firstDow, if (wide) 1.3f else 0.9f)
+        }
+    }
+    val grid = @Composable { modifier: Modifier ->
+        // TV: swiping is the only month control on phones; give the D-pad buttons.
+        if (!tv) pagerOf(modifier) else Column(modifier) {
+            TvStepper(
+                label = selectedMonth.format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", Locale.getDefault())),
+                previous = "Previous month", next = "Next month",
+                onPrevious = { vm.selectedDate = selectedMonth.minusMonths(1).atDay(1) },
+                onNext = { vm.selectedDate = selectedMonth.plusMonths(1).atDay(1) },
+            )
+            pagerOf(Modifier.weight(1f))
         }
     }
     val list = @Composable { modifier: Modifier ->
@@ -220,6 +236,20 @@ private fun DayCell(
                 events.distinctBy { it.color }.take(3).forEach { ColorDot(calendarColor(it.color), 6) }
                 if (events.size > 3) Text("+", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
             }
+        }
+    }
+}
+
+/** TV previous / next buttons with the current period between them. */
+@Composable
+fun TvStepper(label: String, previous: String, next: String, onPrevious: () -> Unit, onNext: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.IconButton(onClick = onPrevious) {
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowLeft, previous)
+        }
+        Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        androidx.compose.material3.IconButton(onClick = onNext) {
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, next)
         }
     }
 }

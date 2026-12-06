@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Wallpaper
+import com.experience.design.tv.LocalIsTv
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -158,7 +159,7 @@ fun StylePage(onBack: (() -> Unit)?) {
         Surface(shape = ExperienceShape.listSingle, color = MaterialTheme.colorScheme.surfaceContainer) {
             Column(Modifier.padding(16.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (wallpaperSeed != null) {
+                    if (wallpaperSeed != null && !LocalIsTv.current) {
                         Swatch(wallpaperSeed, "Match wallpaper", choice == SeedChoice.Wallpaper, badge = true) { applyChoice(SeedChoice.Wallpaper) }
                     }
                     ThemeController.PALETTE.forEach { s ->

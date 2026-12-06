@@ -47,6 +47,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import com.experience.design.tv.LocalIsTv
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -83,7 +88,9 @@ fun CalculatorScreen(vm: CalculatorViewModel) {
         Unit
     }
 
-    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
+    // TV: the remote's number keys type into the expression.
+    val keys = if (LocalIsTv.current) Modifier.onKeyEvent { e -> handleHardwareKey(e, vm) } else Modifier
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize().then(keys)) {
         Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             Column(Modifier.weight(1f).fillMaxHeight().padding(12.dp)) {
                 TopRow(
@@ -177,4 +184,29 @@ private fun TopRow(showHistoryButton: Boolean, onHistory: () -> Unit, onCopy: ()
             }
         }
     }
+}
+
+/**
+ * Digits and operators typed on a TV remote's number pad or a keyboard. The D-pad and
+ * centre/enter keys are left to focus navigation and the focused key.
+ */
+private fun handleHardwareKey(e: KeyEvent, vm: CalculatorViewModel): Boolean {
+    if (e.type != KeyEventType.KeyDown) return false
+    val native = e.nativeKeyEvent
+    val key: com.experience.calculator.Key? = when (native.keyCode) {
+        in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9 ->
+            if (native.isShiftPressed) null else com.experience.calculator.Key.Digit('0' + (native.keyCode - android.view.KeyEvent.KEYCODE_0))
+        in android.view.KeyEvent.KEYCODE_NUMPAD_0..android.view.KeyEvent.KEYCODE_NUMPAD_9 ->
+            com.experience.calculator.Key.Digit('0' + (native.keyCode - android.view.KeyEvent.KEYCODE_NUMPAD_0))
+        android.view.KeyEvent.KEYCODE_NUMPAD_ADD, android.view.KeyEvent.KEYCODE_PLUS -> com.experience.calculator.Key.Operator('+')
+        android.view.KeyEvent.KEYCODE_NUMPAD_SUBTRACT, android.view.KeyEvent.KEYCODE_MINUS -> com.experience.calculator.Key.Operator('−')
+        android.view.KeyEvent.KEYCODE_NUMPAD_MULTIPLY, android.view.KeyEvent.KEYCODE_STAR -> com.experience.calculator.Key.Operator('×')
+        android.view.KeyEvent.KEYCODE_NUMPAD_DIVIDE, android.view.KeyEvent.KEYCODE_SLASH -> com.experience.calculator.Key.Operator('÷')
+        android.view.KeyEvent.KEYCODE_PERIOD, android.view.KeyEvent.KEYCODE_NUMPAD_DOT -> com.experience.calculator.Key.Decimal
+        android.view.KeyEvent.KEYCODE_NUMPAD_EQUALS, android.view.KeyEvent.KEYCODE_EQUALS -> com.experience.calculator.Key.Equals
+        android.view.KeyEvent.KEYCODE_DEL -> com.experience.calculator.Key.Backspace
+        android.view.KeyEvent.KEYCODE_CLEAR -> com.experience.calculator.Key.Clear
+        else -> null
+    }
+    return if (key != null) { vm.press(key); true } else false
 }

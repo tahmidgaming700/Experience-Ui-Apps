@@ -131,10 +131,13 @@ fun Modifier.initialFocus(enabled: Boolean = true): Modifier = composed {
 
 /**
  * Runs [action] when the remote's MENU key is pressed while this element (or a child)
- * is focused: the D-pad alternative to a long-press. Place before the clickable.
+ * is focused: the D-pad alternative to a long-press. Place before the clickable. TV only.
  */
-fun Modifier.onMenuKey(action: () -> Unit): Modifier = onKeyEvent {
-    if (it.key == Key.Menu && it.type == KeyEventType.KeyUp) { action(); true } else false
+fun Modifier.onMenuKey(action: () -> Unit): Modifier = composed {
+    if (!LocalIsTv.current) return@composed this
+    onKeyEvent {
+        if (it.key == Key.Menu && it.type == KeyEventType.KeyUp) { action(); true } else false
+    }
 }
 
 /**

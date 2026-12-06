@@ -78,6 +78,7 @@ fun UpdatesPage(onBack: (() -> Unit)?) {
             row { i, n -> InfoRow("Current version", SystemInfo.experienceDisplayVersion, i, n) }
             row { i, n -> InfoRow("Build number", SystemInfo.experienceBuildNumber, i, n) }
             row { i, n -> InfoRow("Android security patch", SystemInfo.securityPatch.ifBlank { "Not reported" }, i, n) }
+            row { i, n -> InfoRow("Update source", Updater.manifestName, i, n) }
         }
         SectionHeader("Update channel")
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {

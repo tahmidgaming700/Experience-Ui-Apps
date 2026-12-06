@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The Experience UI Project. Licensed under the Apache License, Version 2.0. -->
+<!--
+    Runtime permissions granted by default to the Experience apps on the Android TV GSI
+    (/system/etc/default-permissions). Only the apps shipped on TV are listed. Grants
+    are not "fixed": users can revoke them in Settings > Apps.
+
+    Not grantable here: All-files access for Experience Files (MANAGE_EXTERNAL_STORAGE is
+    signature|appop|preinstalled; preinstalled apps hold it, the app-op is the user's).
+-->
+<exceptions>
+    <exception package="com.experience.calendar">
+        <permission name="android.permission.READ_CALENDAR" fixed="false" />
+        <permission name="android.permission.WRITE_CALENDAR" fixed="false" />
+    </exception>
+    <exception package="com.experience.gallery">
+        <permission name="android.permission.READ_EXTERNAL_STORAGE" fixed="false" />
+    </exception>
+    <!-- Wi-Fi scan results and the SSID require location on Android 11. -->
+    <exception package="com.experience.settings">
+        <permission name="android.permission.ACCESS_FINE_LOCATION" fixed="false" />
+    </exception>
+</exceptions>

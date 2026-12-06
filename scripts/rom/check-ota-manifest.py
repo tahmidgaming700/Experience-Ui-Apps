@@ -49,6 +49,11 @@ def main():
         errors.append(f"schema_version {m.get('schema_version')} != 1")
     if m.get("sdk") != 30 or m.get("android_version") != "11":
         errors.append("manifest must describe Android 11 / SDK 30")
+    # experience-ui-11-<target>.json must describe that target (e.g. the TV manifest must
+    # never point phones at a TV image, or the reverse).
+    named = re.match(r"^experience-ui-11-(.+)\.json$", os.path.basename(a.manifest.split("?")[0]))
+    if named and m.get("target") != named.group(1):
+        errors.append(f"target {m.get('target')!r} does not match the file name {os.path.basename(a.manifest)}")
     channels = m.get("channels") or {}
     if "stable" not in channels:
         errors.append("no stable channel")

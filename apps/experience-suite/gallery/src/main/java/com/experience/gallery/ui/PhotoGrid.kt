@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.experience.design.tv.onMenuKey
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -125,6 +126,7 @@ private fun GridCell(m: MediaItem, selected: Boolean, selecting: Boolean, cell: 
         modifier
             .aspectRatio(1f)
             .semantics { this.selected = selected; contentDescription = label }
+            .onMenuKey(onLongClick)
             .combinedClickable(role = Role.Image, onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Select"),
     ) {
         MediaThumb(m, cell, Modifier.fillMaxSize().scale(scale).clip(if (selected) MaterialTheme.shapes.medium else MaterialTheme.shapes.extraSmall))

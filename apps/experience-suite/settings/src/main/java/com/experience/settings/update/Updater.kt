@@ -2,6 +2,7 @@ package com.experience.settings.update
 
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import com.experience.design.system.SystemInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,7 @@ sealed interface DownloadState {
  * UI shows the fastbootd steps instead.
  */
 object Updater {
+    private const val TAG = "ExperienceUpdater"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
@@ -49,7 +51,18 @@ object Updater {
     private val _download = MutableStateFlow<DownloadState>(DownloadState.Idle)
     val download: StateFlow<DownloadState> = _download
 
-    val manifestUrl: String get() = SystemInfo.prop("ro.experience.updater.uri").ifBlank { UpdateLogic.DEFAULT_MANIFEST_URL }
+    /**
+     * The OTA manifest of this build: ro.experience.updater.uri, written into each image
+     * by the build (the TV GSI points it at experience-ui-11-tv.json). Without it (not
+     * Experience UI, or an older build), a TV uses the TV manifest and anything else the
+     * phone GSI manifest.
+     */
+    val manifestUrl: String get() = SystemInfo.prop("ro.experience.updater.uri").ifBlank {
+        UpdateLogic.defaultManifestUrl(isTv = SystemInfo.isTvBuild)
+    }
+
+    /** File name of [manifestUrl], shown as the update source. */
+    val manifestName: String get() = manifestUrl.substringAfterLast('/').substringBefore('?')
     val installedBuild: String get() = SystemInfo.prop("ro.experience.build.number").ifBlank { "0" }
 
     fun defaultChannel(): String = SystemInfo.experienceReleaseChannel.lowercase().takeIf { it in UpdateLogic.CHANNELS } ?: "stable"
@@ -58,6 +71,7 @@ object Updater {
         checkJob?.cancel()
         _check.value = CheckState.Checking
         checkJob = scope.launch {
+            Log.i(TAG, "manifest $manifestUrl")
             val status = try {
                 val manifest = UpdateLogic.parse(fetch(manifestUrl))
                 UpdateLogic.evaluate(manifest, channel, installedBuild, Build.VERSION.SDK_INT)

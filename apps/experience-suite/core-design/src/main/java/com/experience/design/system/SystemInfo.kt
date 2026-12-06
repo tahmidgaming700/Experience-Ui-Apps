@@ -32,4 +32,8 @@ object SystemInfo {
     val kernel: String get() = System.getProperty("os.version") ?: ""
     val vendorSecurityPatch: String get() = prop("ro.vendor.build.security_patch", "")
     val isGsi: Boolean get() = prop("ro.experience.gsi") == "1"
+    /** Experience UI variant ("tv" on the Android TV GSI; empty on phone builds). */
+    val experienceVariant: String get() = prop("ro.experience.variant", "")
+    /** A television build: the TV GSI, or any image with ro.build.characteristics=tv. */
+    val isTvBuild: Boolean get() = experienceVariant == "tv" || prop("ro.build.characteristics").split(',').contains("tv")
 }

@@ -2,6 +2,8 @@ package com.experience.calculator.ui
 
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.clickable
+import com.experience.design.tv.initialFocus
+import com.experience.design.tv.tvFocusRing
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -67,7 +69,10 @@ fun RowScope.CalcButton(spec: KeySpec, onPress: (Key) -> Unit, textStyle: TextSt
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
-            .heightIn(min = 48.dp),
+            .heightIn(min = 48.dp)
+            // TV: focus ring + glow, and the keypad opens with "5" focused.
+            .tvFocusRing(RoundedCornerShape(percent = radius), scale = 1.06f)
+            .initialFocus(enabled = spec.key == Key.Digit('5')),
     ) {
         Box(
             Modifier

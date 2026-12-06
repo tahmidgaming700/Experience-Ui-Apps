@@ -33,6 +33,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.experience.design.tv.LocalIsTv
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -71,8 +72,23 @@ fun DayView(vm: CalendarViewModel, onEvent: (EventInstance) -> Unit, onCreateAt:
         val d = anchor.plusDays((pager.settledPage - DAY_ANCHOR).toLong())
         if (d != vm.selectedDate) vm.selectedDate = d
     }
-    HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, verticalAlignment = Alignment.Top) { page ->
-        DayPage(vm, anchor.plusDays((page - DAY_ANCHOR).toLong()), onEvent, onCreateAt)
+    if (!LocalIsTv.current) {
+        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, verticalAlignment = Alignment.Top) { page ->
+            DayPage(vm, anchor.plusDays((page - DAY_ANCHOR).toLong()), onEvent, onCreateAt)
+        }
+        return
+    }
+    // TV: previous / next day buttons (the swipe has no D-pad equivalent).
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+        TvStepper(
+            label = vm.selectedDate.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.getDefault())),
+            previous = "Previous day", next = "Next day",
+            onPrevious = { vm.selectedDate = vm.selectedDate.minusDays(1) },
+            onNext = { vm.selectedDate = vm.selectedDate.plusDays(1) },
+        )
+        HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1, verticalAlignment = Alignment.Top) { page ->
+            DayPage(vm, anchor.plusDays((page - DAY_ANCHOR).toLong()), onEvent, onCreateAt)
+        }
     }
 }
 
