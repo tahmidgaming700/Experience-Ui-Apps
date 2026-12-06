@@ -239,6 +239,12 @@ jobs:
           name: experience-ui-tv-flashable-zip-${{ needs.repack.outputs.build_id }}
           path: dl/zip
 
+      - name: Download signed TV APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: experience-ui-tv-apks-${{ needs.repack.outputs.build_id }}
+          path: dl/apks
+
       - name: Assemble assets and release notes
         run: |
           set -euo pipefail
@@ -246,9 +252,12 @@ jobs:
           find dl -type f \( -name '*.img.xz' -o -name '*.zip' -o -name 'repack-manifest.json' \
                  -o -name 'verification.json' -o -name '*.sha256' -o -name 'privapp-permissions-experience-tv.xml' \) \
                  -exec cp -n {} assets/ \;
+          # The same signed APKs that are inside the image, for sideloading and the runtime test.
+          find dl/apks -type f -name 'Experience*.apk' -exec cp -n {} assets/ \;
+          ls assets/Experience*.apk > /dev/null || { echo '::error::no TV APKs'; exit 1; }
           test -f "assets/$NAME.img.xz" || { echo '::error::no image'; exit 1; }
           test -f "assets/$NAME.zip"    || { echo '::error::no flashable zip'; exit 1; }
-          ( cd assets && rm -f SHA256SUMS && sha256sum ./*.img.xz ./*.zip ./*.json ./*.xml | sed 's# \./# #' > SHA256SUMS )
+          ( cd assets && rm -f SHA256SUMS && sha256sum ./*.img.xz ./*.zip ./*.apk ./*.json ./*.xml | sed 's# \./# #' > SHA256SUMS )
           python3 - <<'PY'
           import json
           notes = open("docs/releases/experience-ui-1.0.1-tv.md").read().rstrip() + "\n\n## This build\n\n"
