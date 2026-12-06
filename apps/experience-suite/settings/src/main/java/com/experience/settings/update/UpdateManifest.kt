@@ -139,6 +139,14 @@ object UpdateLogic {
         }
     }
 
+    /** One-line summary of a check result for the log ("available build X", "error: ..."). */
+    fun describe(status: UpdateStatus): String = when (status) {
+        is UpdateStatus.Available -> "available build ${status.build.buildNumber}"
+        is UpdateStatus.UpToDate -> "uptodate build ${status.build.buildNumber}"
+        is UpdateStatus.NotPublished -> "notpublished build ${status.build.buildNumber}"
+        is UpdateStatus.Error -> "error: ${status.message}"
+    }
+
     /**
      * How to install a downloaded update (the app never flashes itself): a device
      * build's recovery zip goes through TWRP / Lineage recovery, a GSI image through

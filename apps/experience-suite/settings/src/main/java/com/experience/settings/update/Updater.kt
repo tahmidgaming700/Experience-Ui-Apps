@@ -88,6 +88,8 @@ object Updater {
             } catch (e: IOException) {
                 UpdateStatus.Error("Couldn't reach the update server (${e.message ?: e.javaClass.simpleName})")
             }
+            // The outcome too, so a log shows what the page was given to display.
+            Log.i(TAG, "result ${UpdateLogic.describe(status)} (channel $channel, installed $installedBuild)")
             _check.value = CheckState.Done(status, System.currentTimeMillis())
         }
     }

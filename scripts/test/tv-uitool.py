@@ -23,8 +23,10 @@ Keeping the decisions here makes them testable without a device:
     tv-uitool.py roleholders <dumpsys-role.txt> <role>
                                                     holders of <role> in `dumpsys role` output, one
                                                     per line (exit 1 if the role is not listed)
-    tv-uitool.py updates   <ui.xml> <logcat.txt> <http-status> <manifest.json|-> <expected-file>
-                                                    grade Settings > System updates
+    tv-uitool.py updfocus  <ui.xml>                 D-pad focus inside the System updates pane?
+    tv-uitool.py updates   <logcat.txt> <http-status> <manifest.json|-> <expected-file> <ui.xml>...
+                                                    grade Settings > System updates from the dumps
+                                                    of a D-pad walk through the page
 
 The resource ids come from the TV home's Compose test tags
 (Modifier.semantics { testTagsAsResourceId = true }): tv_topbar_<name>, tv_row_<name>,
@@ -417,19 +419,115 @@ def cmd_roleholders(path, role):
 
 MANIFEST_FILE = re.compile(r"experience-ui-11-[A-Za-z0-9_.-]+?\.json")
 SOURCE_LOG = re.compile(r"ExperienceUpdater\s*:\s*manifest[:=]?\s+(\S+)")
+# Written by Updater.check(): "result available build X (channel stable, installed N)"; N is
+# ro.experience.build.number, "0" on a device that is not Experience UI.
+RESULT_LOG = re.compile(r"ExperienceUpdater\s*:\s*result\s+(available|uptodate|notpublished|error)(?:\s+build\s+(\S+))?"
+                        r"(?:.*?\binstalled\s+([^\s)]+))?")
+# Texts that only the System updates page shows; they identify its container (the right pane
+# of the TV two-pane layout; the Settings list on the left has none of them).
+UPDATES_MARKERS = ("Installed", "Update source", "Update channel", "Update available", "Checking for updates…",
+                   "Your system is up to date", "Couldn't check for updates", "Couldn’t check for updates",
+                   "What's new", "Download size", "No build published yet")
+DOWNLOAD_CONTROLS = ("Download", "Downloaded and verified", "Verifying checksum…")
+NOT_EXPERIENCE = "Not running on Experience UI"
 
 
-def cmd_updates(ui_path, logcat_path, http_status, manifest_path, expected):
-    """Settings > System updates on a device that is not Experience UI (no build number):
+def updates_pane(root):
+    """Bounds of the System updates page's container, or None when no page text is on screen.
 
-      pass  the source is <expected>, the live manifest parses with a stable channel and
-            the page says "Update available" or "up to date"
+    The scrollable node that holds one of UPDATES_MARKERS (the right pane when it scrolls);
+    when the pane is not reported as scrollable (its content fits), the outermost node that
+    holds the page texts but none of the Settings list's rows. Never a container identified
+    by position alone: a fallback to "the rightmost scrollable" would take the Settings list
+    whenever the pane does not scroll, and count focus on its rows as focus in the pane."""
+    all_nodes = [n for n in nodes(root) if area(bounds(n)) > 0]
+    marked = lambda n: any((m.get("text") or "") in UPDATES_MARKERS for m in n.iter("node"))
+    for sc in all_nodes:
+        if sc.get("scrollable") == "true" and marked(sc):
+            return bounds(sc)
+    markers = [n for n in all_nodes if (n.get("text") or "") in UPDATES_MARKERS]
+    if not markers:
+        return None
+    # The Settings list: the scrollable nodes that hold no page text, and the rows (focusable
+    # nodes) that end left of every page text. A container holding either is not the pane.
+    lists = [bounds(n) for n in all_nodes if n.get("scrollable") == "true" and not marked(n)]
+    page_left = min(bounds(n)[0] for n in markers)
+
+    def overlaps(a, b):
+        return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+    def holds_left_rows(n):
+        return any(m.get("focusable") == "true" and 0 < bounds(m)[2] <= page_left for m in n.iter("node"))
+    best = None
+    for n in all_nodes:
+        b = bounds(n)
+        if not marked(n) or any(overlaps(b, l) for l in lists) or holds_left_rows(n):
+            continue
+        if best is None or area(b) > area(best):
+            best = b
+    return best
+
+
+def pane_focus(root, parents):
+    """{"in_pane", "key", "label"}: is D-pad focus on an element inside the updates pane?"""
+    info = focused_info(root, parents)
+    pane = updates_pane(root)
+    res = {"in_pane": False, "key": info and info["key"], "label": info and info["label"],
+           "pane": list(pane) if pane else None}
+    if info is None or info["full_window"] or pane is None:
+        return res
+    b = info["bounds"]
+    cx, cy = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+    res["in_pane"] = pane[0] <= cx <= pane[2] and pane[1] <= cy <= pane[3]
+    return res
+
+
+def cmd_updfocus(path):
+    root, parents = load(path)
+    r = pane_focus(root, parents)
+    out(r, ok=r["in_pane"])
+
+
+def page_state(texts):
+    screen = "\n".join(texts)
+    if "Update available" in screen:
+        return "available"
+    if "up to date" in screen:
+        return "uptodate"
+    if "Couldn't check" in screen or "Couldn’t check" in screen:
+        return "error"
+    if "Checking for updates" in screen:
+        return "checking"
+    return "none"
+
+
+def cmd_updates(ui_paths, logcat_path, http_status, manifest_path, expected):
+    """Settings > System updates, graded from the uiautomator dumps of a TV user's walk
+    through the page (<ui_paths>: one or more dumps; the D-pad walk of tv-runtime-smoke.sh
+    enters the System updates pane and scrolls it). Only what was on screen counts:
+    uiautomator dumps visible nodes only, so a result below the fold of every dump is not
+    seen, as a user who does not scroll would not see it.
+
+      pass  the source is <expected>, the live manifest (HTTP 200) parses with a published
+            stable channel, D-pad focus reached the System updates pane, and the page shows
+            "Update available" with a live manifest build number and a download control.
+            On a device that is not Experience UI ("Not running on Experience UI", installed
+            build 0) every published build is newer, so "up to date" fails there. "Up to
+            date" naming the live build number passes only when the updater's logged result
+            line names a non-zero installed build (on screen text alone it never passes: the
+            "Not running on Experience UI" texts can be off screen).
       warn  the source is <expected> and the live manifest is 404 (not published yet),
             and the page reports exactly that
-      fail  anything else (wrong source, page error, unparsable manifest, crash)
+      fail  anything else (wrong source, page error, unparsable manifest, result not on
+            screen, focus never in the pane, crash)
     """
-    root, _ = load(ui_path)
-    texts = [t for n in nodes(root) for t in (n.get("text"), n.get("content-desc")) if t]
+    screens = []
+    for path in ui_paths:
+        root, parents = load(path)
+        texts = [t for n in nodes(root) for t in (n.get("text"), n.get("content-desc")) if t]
+        screens.append({"path": path, "texts": texts, "focus": pane_focus(root, parents),
+                        "page": page_state(texts)})
+    texts = [t for sc in screens for t in sc["texts"]]
     screen = "\n".join(texts)
     try:
         log = open(logcat_path, errors="replace").read()
@@ -437,18 +535,17 @@ def cmd_updates(ui_path, logcat_path, http_status, manifest_path, expected):
         log = ""
     sources = SOURCE_LOG.findall(log)
     source = sources[-1] if sources else None
+    logged = RESULT_LOG.findall(log)
     shown = MANIFEST_FILE.findall(screen)
     source_file = source.rsplit("/", 1)[-1] if source else (shown[0] if shown else None)
+    status_on = [i for i, sc in enumerate(screens) if sc["page"] in ("available", "uptodate", "error")]
     res = {"source": source, "source_file": source_file, "shown_files": sorted(set(shown)),
-           "http_status": http_status}
-    if "Update available" in screen:
-        res["page"] = "available"
-    elif "up to date" in screen:
-        res["page"] = "uptodate"
-    elif "Couldn't check" in screen or "Couldn’t check" in screen:
-        res["page"] = "error"
-    else:
-        res["page"] = "none"
+           "http_status": http_status, "page": page_state(texts), "screens": len(screens),
+           "status_on_screens": status_on, "status_on_first_screen": bool(status_on) and status_on[0] == 0,
+           "focus_in_pane": any(sc["focus"]["in_pane"] for sc in screens),
+           "focus_walk": [sc["focus"]["label"] or sc["focus"]["key"] for sc in screens if sc["focus"]["in_pane"]][:12],
+           "logged_result": (logged[-1][0] + (f" build {logged[-1][1]}" if logged[-1][1] else "")) if logged else None,
+           "logged_installed": (logged[-1][2] or None) if logged else None}
     if source_file != expected:
         res.update(result="fail", why=f"update source is {source_file or 'not shown or logged'}, expected {expected}")
         out(res, ok=False)
@@ -471,26 +568,70 @@ def cmd_updates(ui_path, logcat_path, http_status, manifest_path, expected):
                            "boot_tested": stable.get("boot_tested")}
         if not stable.get("build_number") or not stable.get("url"):
             raise KeyError("stable.build_number/url")
-    except (OSError, ValueError, KeyError, TypeError) as e:
+        published = {c.get("build_number") for c in m["channels"].values()
+                     if isinstance(c, dict) and c.get("build_number") and c.get("url")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         res.update(result="fail", why=f"live manifest does not parse with a stable channel: {e}")
         out(res, ok=False)
-    if res["page"] in ("available", "uptodate"):
-        res.update(result="pass", why=f"manifest fetched and parsed ({res['page']}, build {stable['build_number']})")
-        out(res)
-    err = next((t for t in texts if t.startswith("Couldn") or "manifest" in t.lower()), "")
-    res.update(result="fail", why=f"page shows '{res['page']}' {err}".strip())
-    out(res, ok=False)
+    shown_builds = sorted(b for b in published if b in screen)
+    res["shown_builds"] = shown_builds
+    # "Up to date" passes only on proof of an installed Experience UI build: the updater's
+    # result line names a non-zero installed build and the screen does not say "Not running
+    # on Experience UI". Not seeing that text (it is in the Hub card and the Installed row,
+    # either of which can be off screen) is no proof; the logged installed build is.
+    installed = res["logged_installed"]
+    installed_zero = NOT_EXPERIENCE in screen or installed in (None, "0")
+    res["installed"] = ("0 (not Experience UI)" if NOT_EXPERIENCE in screen or installed == "0"
+                        else f"Experience UI build {installed}" if installed else "unknown (no updater result line)")
+    problems = []
+    if res["page"] == "available" or (res["page"] == "uptodate" and not installed_zero):
+        if not shown_builds:
+            problems.append(f"no live manifest build number on screen (published: {', '.join(sorted(published))})")
+        if res["page"] == "available" and not any(t in DOWNLOAD_CONTROLS or t.startswith("Downloading") for t in texts):
+            problems.append("no download control on screen")
+    elif res["page"] == "uptodate":
+        if res["installed"].startswith("unknown"):
+            problems.append("page says up to date, but no installed Experience UI build is logged (no "
+                            f"'ExperienceUpdater: result ... installed N' line), so the live build "
+                            f"{stable['build_number']} must be offered")
+        else:
+            problems.append("page says up to date, but this device is not Experience UI (installed build 0), "
+                            f"so the live build {stable['build_number']} must be offered")
+    else:
+        err = next((t for t in texts if t.startswith("Couldn") or "manifest" in t.lower()), "")
+        hint = ""
+        if res["page"] in ("none", "checking") and res["logged_result"]:
+            hint = f" (the updater logged '{res['logged_result']}': the result is not on any screen of the walk)"
+        problems.append(f"page shows '{res['page']}' {err}".strip() + hint)
+    if not res["focus_in_pane"]:
+        problems.append("D-pad focus never reached the System updates pane")
+    if problems:
+        res.update(result="fail", why="; ".join(problems))
+        out(res, ok=False)
+    res.update(result="pass", why=f"manifest fetched and parsed ({res['page']}, build {', '.join(shown_builds)} on screen "
+                                  f"{status_on[0] + 1 if status_on else '?'} of {len(screens)})")
+    out(res)
 
 
 def main(argv):
     cmds = {"focus": (cmd_focus, 1), "home": (cmd_home, 1), "menu": (cmd_menu, 1),
             "appfocus": (cmd_appfocus, 3), "firstcard": (cmd_firstcard, 1), "moved": (cmd_moved, 4), "center": (cmd_center, 2),
             "text": (cmd_text, 1), "resumed": (cmd_resumed, 1),
-            "roleholders": (cmd_roleholders, 2), "updates": (cmd_updates, 5)}
-    if len(argv) < 2 or argv[1] not in cmds or len(argv) - 2 != cmds[argv[1]][1]:
+            "roleholders": (cmd_roleholders, 2), "updfocus": (cmd_updfocus, 1), "updates": (None, 5)}
+    if len(argv) < 2 or argv[1] not in cmds:
         print(__doc__, file=sys.stderr)
         sys.exit(2)
-    fn, _ = cmds[argv[1]]
+    if argv[1] == "updates":
+        # updates <logcat> <http-status> <manifest> <expected> <ui.xml> [<ui.xml> ...]
+        if len(argv) < 7:
+            print(__doc__, file=sys.stderr)
+            sys.exit(2)
+        cmd_updates(argv[6:], *argv[2:6])
+        return
+    fn, n = cmds[argv[1]]
+    if len(argv) - 2 != n:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
     fn(*argv[2:])
 
 

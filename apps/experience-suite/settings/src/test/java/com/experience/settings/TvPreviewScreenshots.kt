@@ -17,6 +17,11 @@ import androidx.compose.ui.unit.dp
 import com.experience.design.theme.ExperienceTheme
 import com.experience.settings.ui.Hub
 import com.experience.settings.ui.pages.PageContent
+import com.experience.settings.ui.pages.UpdatesContent
+import com.experience.settings.update.ChannelBuild
+import com.experience.settings.update.CheckState
+import com.experience.settings.update.DownloadState
+import com.experience.settings.update.UpdateStatus
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -70,6 +75,29 @@ class TvPreviewScreenshots {
 
     @Test
     fun updates() = twoPane(Page.UPDATES)
+
+    /** System updates with an update offered (the stock-emulator case: installed build 0). */
+    @Test
+    fun updatesAvailable() = render("settings_tv_updates_available") {
+        val build = ChannelBuild(
+            version = "1.0.1", buildNumber = "EXP1.0.1.202612061609.userdebug", display = "Experience UI 1.0.1",
+            date = "2026-12-06", variant = "tv-a64_bgN", url = "https://example.org/ExperienceUI-1.0.1-tv-a64_bgN.img.xz",
+            size = 469_099_816, sha256 = "0".repeat(64), changelog = "Experience UI 1.0.1 for Android TV.", bootTested = false,
+        )
+        ExperienceTheme(darkTheme = true) {
+            Row {
+                Box(Modifier.width(400.dp).fillMaxHeight()) { Hub("", {}, Page.UPDATES) {} }
+                VerticalDivider()
+                Box(Modifier.weight(1f)) {
+                    UpdatesContent(
+                        onBack = null, channel = "stable", onChannel = {},
+                        check = CheckState.Done(UpdateStatus.Available(build), System.currentTimeMillis()),
+                        download = DownloadState.Idle, onCheck = {},
+                    )
+                }
+            }
+        }
+    }
 
     @Test
     fun network() = twoPane(Page.NETWORK)

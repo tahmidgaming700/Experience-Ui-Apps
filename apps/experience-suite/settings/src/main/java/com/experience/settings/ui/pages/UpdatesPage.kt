@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.experience.design.components.SectionHeader
 import com.experience.design.system.SystemInfo
 import com.experience.design.theme.ExperienceShape
+import com.experience.design.tv.LocalIsTv
 import com.experience.settings.ui.Group
 import com.experience.settings.ui.InfoRow
 import com.experience.settings.ui.PageScaffold
@@ -64,7 +65,6 @@ import com.experience.settings.update.Updater
 
 private fun prefs(context: Context) = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdatesPage(onBack: (() -> Unit)?) {
     val context = LocalContext.current
@@ -72,69 +72,136 @@ fun UpdatesPage(onBack: (() -> Unit)?) {
     val check by Updater.check.collectAsState()
     val download by Updater.download.collectAsState()
     LaunchedEffect(channel) { Updater.check(context, channel) }
+    UpdatesContent(
+        onBack = onBack,
+        channel = channel,
+        onChannel = { c -> channel = c; prefs(context).edit().putString("channel", c).apply() },
+        check = check,
+        download = download,
+        onCheck = { Updater.check(context, channel) },
+    )
+}
 
+/**
+ * The System updates page for a given check and download state (stateless, so tests can
+ * render every state).
+ *
+ * Phone and tablet: what is installed, the channel, then the result of the check.
+ * TV: the two-pane layout leaves this pane about 370dp of height at 1080p, which the
+ * Installed group and the channel picker fill on their own, so the result of the check
+ * (checking / up to date / update available with version, size and the download) comes
+ * first, where a TV user sees it without scrolling; Installed and the channel follow.
+ */
+@Composable
+internal fun UpdatesContent(
+    onBack: (() -> Unit)?,
+    channel: String,
+    onChannel: (String) -> Unit,
+    check: CheckState,
+    download: DownloadState,
+    onCheck: () -> Unit,
+) {
+    val tv = LocalIsTv.current
     PageScaffold("System updates", onBack) {
-        Group("Installed") {
-            row { i, n -> InfoRow("Current version", SystemInfo.experienceDisplayVersion, i, n) }
-            row { i, n -> InfoRow("Build number", SystemInfo.experienceBuildNumber, i, n) }
-            row { i, n -> InfoRow("Android security patch", SystemInfo.securityPatch.ifBlank { "Not reported" }, i, n) }
-            row { i, n -> InfoRow("Update source", Updater.manifestName(context), i, n) }
-        }
-        SectionHeader("Update channel")
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            UpdateLogic.CHANNELS.forEachIndexed { i, c ->
-                SegmentedButton(
-                    selected = channel == c,
-                    onClick = { channel = c; prefs(context).edit().putString("channel", c).apply() },
-                    shape = SegmentedButtonDefaults.itemShape(i, UpdateLogic.CHANNELS.size),
-                    label = { Text(c.replaceFirstChar { it.uppercase() }) },
-                )
-            }
-        }
-        Text(
-            if (channel == "beta") "Beta builds arrive sooner and may have bugs." else "Stable builds are recommended for everyday use.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-
-        Spacer(Modifier.height(8.dp))
-        StatusCard(check, onCheck = { Updater.check(context, channel) })
-
-        val build = when (val c = check) {
-            is CheckState.Done -> when (val s = c.status) {
-                is UpdateStatus.Available -> s.build
-                is UpdateStatus.UpToDate -> s.build
-                is UpdateStatus.NotPublished -> s.build
-                is UpdateStatus.Error -> null
-            }
-            else -> null
-        }
-        val available = (check as? CheckState.Done)?.status as? UpdateStatus.Available
-
-        if (build != null) {
-            Group(if (available != null) "What's new" else "Latest ${channel} build") {
-                row { i, n -> InfoRow(build.display, "Version ${build.version} · build ${build.buildNumber}" + (if (build.date.isNotBlank()) " · ${build.date}" else ""), i, n) }
-                if (build.variant.isNotBlank()) row { i, n -> InfoRow("Variant", build.variant, i, n) }
-                if (build.size > 0) row { i, n -> InfoRow("Download size", Formatter.formatFileSize(context, build.size), i, n) }
-                if (build.changelog.isNotBlank()) row { i, n -> InfoRow("Changelog", build.changelog, i, n) }
-            }
-            if (!build.bootTested && build.url != null) {
-                Notice(Icons.Outlined.Warning, "Not boot-tested", "The maintainers have not confirmed this build boots on real hardware yet. Keep a backup and a way to reflash.")
-            }
-        }
-
-        if (available != null) {
-            Spacer(Modifier.height(16.dp))
-            DownloadSection(context, available.build, download)
-        } else if (download is DownloadState.Ready) {
-            Spacer(Modifier.height(16.dp))
-            DownloadSection(context, (download as DownloadState.Ready).build, download)
+        if (tv) {
+            CheckResult(channel, check, download, onCheck, tv = true)
+            InstalledGroup()
+            ChannelPicker(channel, onChannel)
+        } else {
+            InstalledGroup()
+            ChannelPicker(channel, onChannel)
+            Spacer(Modifier.height(8.dp))
+            CheckResult(channel, check, download, onCheck, tv = false)
         }
     }
 }
 
 @Composable
-private fun StatusCard(check: CheckState, onCheck: () -> Unit) {
+private fun InstalledGroup() {
+    val context = LocalContext.current
+    Group("Installed") {
+        row { i, n -> InfoRow("Current version", SystemInfo.experienceDisplayVersion, i, n) }
+        row { i, n -> InfoRow("Build number", SystemInfo.experienceBuildNumber, i, n) }
+        row { i, n -> InfoRow("Android security patch", SystemInfo.securityPatch.ifBlank { "Not reported" }, i, n) }
+        row { i, n -> InfoRow("Update source", Updater.manifestName(context), i, n) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChannelPicker(channel: String, onChannel: (String) -> Unit) {
+    SectionHeader("Update channel")
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        UpdateLogic.CHANNELS.forEachIndexed { i, c ->
+            SegmentedButton(
+                selected = channel == c,
+                onClick = { onChannel(c) },
+                shape = SegmentedButtonDefaults.itemShape(i, UpdateLogic.CHANNELS.size),
+                label = { Text(c.replaceFirstChar { it.uppercase() }) },
+            )
+        }
+    }
+    Text(
+        if (channel == "beta") "Beta builds arrive sooner and may have bugs." else "Stable builds are recommended for everyday use.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
+/**
+ * The status card, then the offered build and its download. On TV the offer and its
+ * action share the first screen of the pane: the card carries the version, the size and
+ * the Download button, download progress follows right under it, then the build details.
+ */
+@Composable
+private fun CheckResult(channel: String, check: CheckState, download: DownloadState, onCheck: () -> Unit, tv: Boolean) {
+    val context = LocalContext.current
+    val available = (check as? CheckState.Done)?.status as? UpdateStatus.Available
+    val downloadBuild = available?.build ?: (download as? DownloadState.Ready)?.build
+    if (tv) Spacer(Modifier.height(12.dp))
+    StatusCard(
+        check, onCheck, tv,
+        onDownload = if (tv && available != null && download is DownloadState.Idle) ({ Updater.startDownload(context, available.build) }) else null,
+    )
+
+    val build = when (val c = check) {
+        is CheckState.Done -> when (val s = c.status) {
+            is UpdateStatus.Available -> s.build
+            is UpdateStatus.UpToDate -> s.build
+            is UpdateStatus.NotPublished -> s.build
+            is UpdateStatus.Error -> null
+        }
+        else -> null
+    }
+    val untested = build != null && !build.bootTested && build.url != null
+    @Composable fun untestedNotice() =
+        Notice(Icons.Outlined.Warning, "Not boot-tested", "The maintainers have not confirmed this build boots on real hardware yet. Keep a backup and a way to reflash.")
+
+    // TV: the warning belongs next to the Download button in the card.
+    if (tv && untested) untestedNotice()
+    if (tv && downloadBuild != null && download !is DownloadState.Idle) {
+        Spacer(Modifier.height(12.dp))
+        DownloadSection(context, downloadBuild, download)
+    }
+
+    if (build != null) {
+        Group(if (available != null) "What's new" else "Latest $channel build") {
+            row { i, n -> InfoRow(build.display, "Version ${build.version} · build ${build.buildNumber}" + (if (build.date.isNotBlank()) " · ${build.date}" else ""), i, n) }
+            if (build.variant.isNotBlank()) row { i, n -> InfoRow("Variant", build.variant, i, n) }
+            if (build.size > 0) row { i, n -> InfoRow("Download size", Formatter.formatFileSize(context, build.size), i, n) }
+            if (build.changelog.isNotBlank()) row { i, n -> InfoRow("Changelog", build.changelog, i, n) }
+        }
+        if (!tv && untested) untestedNotice()
+    }
+
+    if (!tv && downloadBuild != null) {
+        Spacer(Modifier.height(16.dp))
+        DownloadSection(context, downloadBuild, download)
+    }
+}
+
+@Composable
+private fun StatusCard(check: CheckState, onCheck: () -> Unit, tv: Boolean, onDownload: (() -> Unit)? = null) {
     val context = LocalContext.current
     val (icon, title, body) = when (check) {
         CheckState.Idle, CheckState.Checking -> Triple(Icons.Outlined.HourglassEmpty, "Checking for updates…", "Contacting ${java.net.URI(Updater.manifestUrl(context)).host ?: "the update server"}")
@@ -155,10 +222,30 @@ private fun StatusCard(check: CheckState, onCheck: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             Text(body, style = MaterialTheme.typography.bodyMedium)
+            // TV: version and size in the card itself, the first thing on the pane.
+            val offered = ((check as? CheckState.Done)?.status as? UpdateStatus.Available)?.build
+            if (tv && offered != null) {
+                Text(
+                    "Version ${offered.version}" + (if (offered.size > 0) " · " + Formatter.formatFileSize(context, offered.size) + " download" else ""),
+                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp),
+                )
+            }
             if (check is CheckState.Done) {
                 Text("Last checked " + DateUtils.getRelativeTimeSpanString(check.checkedAt), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = onCheck) { Text("Check again") }
+                if (onDownload != null) {
+                    // TV: the download is the first action of the pane.
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(onClick = onDownload) { Text("Download") }
+                        OutlinedButton(onClick = onCheck) { Text("Check again") }
+                    }
+                    Text(
+                        "Saved to this app's storage and verified with SHA-256 before use.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp),
+                    )
+                } else {
+                    OutlinedButton(onClick = onCheck) { Text("Check again") }
+                }
             }
         }
     }

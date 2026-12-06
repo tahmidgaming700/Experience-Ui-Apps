@@ -9,8 +9,10 @@ name: Runtime test (Android TV emulator)
 # for the TV GSI, which removes the stock launchers; HOME must then open TV Home), home
 # rendered, D-pad focus, card menu, every TV app through its
 # LEANBACK_LAUNCHER intent (7 s without a crash or ANR), and Settings > System updates
-# against the live TV OTA manifest (a 404 is reported as "manifest not published yet", a
-# warning, never as a pass). Any crash or ANR of an Experience app fails the job.
+# against the live TV OTA manifest, graded from the screens of a D-pad walk into and
+# through the System updates pane: the live build must be offered with a download control
+# (a 404 is reported as "manifest not published yet", a warning, never as a pass). Any
+# crash or ANR of an Experience app fails the job.
 #
 # This is NOT a boot test of the Experience UI TV GSI: that image is arm32 (binder64) and
 # cannot run on an x86 emulator; it is checked statically by verify-tv-system-image.py.

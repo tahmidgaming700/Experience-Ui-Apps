@@ -17,9 +17,12 @@
 # 4. launches every TV app through its LEANBACK_LAUNCHER intent, checks it is still running
 #    after 7 s with no crash or ANR, that a D-pad key (DOWN, else RIGHT, UP, LEFT) moves
 #    focus to another element of that app, and that no access gate or crash dialog shows;
-# 5. opens "System updates" through TV Home's SystemUpdatesActivity (Experience Settings)
-#    and grades it against the live TV OTA manifest: a 404 is reported as a distinct
-#    warning ("manifest not published yet"), never as a pass.
+# 5. opens "System updates" through TV Home's SystemUpdatesActivity (Experience Settings),
+#    D-pads into the System updates pane and through it as a TV user would (RIGHT into the
+#    pane, UP to its top, DOWN to its end), and grades what was on screen on that walk
+#    against the live TV OTA manifest: the page must offer the live build (this emulator is
+#    not Experience UI, so every published build is newer) with a download control; a 404
+#    is reported as a distinct warning ("manifest not published yet"), never as a pass.
 #
 # Writes results.md, screenshots (screens/), uiautomator dumps (ui/) and logcat to the
 # output dir. Exit status: 1 on any failure (any crash or ANR of an Experience app fails);
@@ -389,13 +392,60 @@ go_home
 clearlog
 adb shell am start -W -n "$HOME_PKG/.SystemUpdatesActivity" > "$OUT/updates-start.txt" 2>&1
 landed=""
+# Wait for the check to finish (a result anywhere on the first screen, or the updater's
+# result line in the log), at most 40 s.
 for _ in $(seq 1 20); do
     sleep 2
     landed="$(resumed)"
     dump updates >/dev/null || continue
     if ui text "$OUT/ui/updates.xml" | grep -qE "Update available|up to date|Couldn.t check"; then break; fi
+    adb logcat -d 2>/dev/null | grep -qE 'ExperienceUpdater *: *result ' && break
 done
 shot 20_system_updates
+# The user's walk: the TV two-pane layout has the Settings list on the left and the System
+# updates pane on the right. RIGHT moves focus into the pane (the first key may only give
+# focus to the window), UP goes back to the top of the pane, DOWN scrolls through it to its
+# end. Every screen is dumped and the grade reads them all; CENTER is never pressed (it
+# would start the download). updates-walk.txt records where focus went.
+walk=("$OUT/ui/updates.xml") w=0 prev_focus="" focus_key="" in_pane=0
+: > "$OUT/updates-walk.txt"
+# walk_key <keycode>: press it, dump the screen into the walk, set $focus_key; exit status 0
+# if focus is inside the System updates pane, 1 if not, 2 if the dump failed. (Called
+# directly, not in $(...), so that walk+=() reaches this shell.)
+walk_key() {
+    local f r rc
+    w=$((w + 1)); f="updates_w$w"
+    key "$1"
+    dump "$f" || { echo "${1#KEYCODE_DPAD_}: uiautomator dump failed" >> "$OUT/updates-walk.txt"; focus_key=""; return 2; }
+    walk+=("$OUT/ui/$f.xml")
+    r="$(ui updfocus "$OUT/ui/$f.xml")"; rc=$?
+    focus_key="$(jv "$r" 'd.get("key")')"
+    echo "${1#KEYCODE_DPAD_} -> $(jv "$r" 'd.get("label") or d.get("key") or "nothing focused"') (in pane: $(jv "$r" 'd.get("in_pane")'))" >> "$OUT/updates-walk.txt"
+    return $rc
+}
+if [[ "${landed%%/*}" == "$SETTINGS_PKG" ]]; then
+    for _ in 1 2 3; do
+        if walk_key KEYCODE_DPAD_RIGHT; then in_pane=1; break; fi
+    done
+    if [[ $in_pane -eq 1 ]]; then
+        # Up to the top of the pane; stop when focus stops moving or leaves the pane.
+        prev_focus="$focus_key"
+        for _ in 1 2 3 4 5 6; do
+            walk_key KEYCODE_DPAD_UP || { walk_key KEYCODE_DPAD_RIGHT; break; }
+            [[ "$focus_key" == "$prev_focus" ]] && break; prev_focus="$focus_key"
+        done
+        shot 21_system_updates_top
+        prev_focus="$focus_key"
+        # Down through the pane to its end.
+        for _ in $(seq 1 14); do
+            walk_key KEYCODE_DPAD_DOWN || break
+            [[ "$focus_key" == "$prev_focus" ]] && break; prev_focus="$focus_key"
+        done
+        shot 22_system_updates_end
+    else
+        echo "focus did not reach the System updates pane after RIGHT x3" >> "$OUT/updates-walk.txt"
+    fi
+fi
 adb logcat -d > "$OUT/updates-logcat.txt" 2>/dev/null
 code="$(curl -sS -L --retry 3 -o "$OUT/live-manifest.json" -w '%{http_code}' "$OTA_URL" 2>/dev/null || echo 000)"
 why="$(health "$SETTINGS_PKG")"
@@ -404,7 +454,7 @@ if [[ -n "$why" ]]; then
 elif [[ "${landed%%/*}" != "$SETTINGS_PKG" ]]; then
     fail_row "System updates" "did not open Experience Settings" "resumed: ${landed:-nothing}"
 else
-    r="$(ui updates "$OUT/ui/updates.xml" "$OUT/updates-logcat.txt" "$code" "$OUT/live-manifest.json" "$EXPECTED_MANIFEST")"
+    r="$(ui updates "$OUT/updates-logcat.txt" "$code" "$OUT/live-manifest.json" "$EXPECTED_MANIFEST" "${walk[@]}")"
     res="$(jv "$r" 'd.get("result")')"; detail="$(jv "$r" 'd.get("why")')"
     echo "$r" > "$OUT/updates-grade.json"
     case "$res" in
