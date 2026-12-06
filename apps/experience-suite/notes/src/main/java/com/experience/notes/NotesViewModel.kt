@@ -49,6 +49,13 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
     /** The note open in the editor (id 0 = new, not yet saved), or null. */
     var draft by mutableStateOf<Note?>(null)
         private set
+
+    /**
+     * Set when the editor closes: the id of the note it showed (as saved on close), or 0 when
+     * it showed a new note that was discarded empty. Only TV focus hand-back reads it.
+     */
+    var closedNoteId by mutableStateOf<Long?>(null)
+        private set
     private var saveJob: Job? = null
     private val saveLock = Mutex()
 
@@ -110,6 +117,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             flush()
             val d = draft
+            closedNoteId = d?.let { if (it.isBlank) 0L else it.id }
             draft = null
             if (d != null && d.id != 0L && d.isBlank) withContext(Dispatchers.IO) { repo.deleteForever(d.id) }
         }
@@ -117,7 +125,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
 
     fun trash(id: Long) {
         viewModelScope.launch {
-            if (draft?.id == id) { flush(); draft = null }
+            if (draft?.id == id) { flush(); closedNoteId = id; draft = null }
             withContext(Dispatchers.IO) { repo.trash(id) }
             _messages.tryEmit(UiMessage(R.string.moved_to_trash, id, UndoAction.RESTORE_FROM_TRASH))
         }
@@ -125,7 +133,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setArchived(id: Long, archived: Boolean) {
         viewModelScope.launch {
-            if (draft?.id == id) { flush(); draft = null }
+            if (draft?.id == id) { flush(); closedNoteId = id; draft = null }
             withContext(Dispatchers.IO) { repo.setArchived(id, archived) }
             _messages.tryEmit(
                 UiMessage(if (archived) R.string.archived else R.string.unarchived, id, if (archived) UndoAction.UNARCHIVE else UndoAction.REARCHIVE)

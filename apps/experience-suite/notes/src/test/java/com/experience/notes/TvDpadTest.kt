@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.input.key.KeyEvent as ComposeKeyEvent
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
@@ -16,9 +17,12 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.experience.notes.data.NotesRepository
@@ -65,29 +69,20 @@ class TvDpadTest {
 
     /**
      * One key press (down + up) from a virtual device, like `adb shell input keyevent`,
-     * delivered to the Compose host the way the focused window delivers it. Robolectric
+     * delivered to the Compose root the way the focused window delivers it. Robolectric
      * gives no view focus to the host (ViewRootImpl does on a device), so the events go to
-     * its key dispatch directly. A BACK that Compose does not consume goes to the activity's
-     * OnBackPressedDispatcher, as Activity.onKeyUp does on a device.
+     * the root's key dispatch through the public `performKeyPress` test API. A BACK that
+     * Compose does not consume goes to the activity's OnBackPressedDispatcher, as
+     * Activity.onKeyUp does on a device.
      */
     private fun press(code: Int) {
-        compose.runOnUiThread {
-            val a = compose.activity
-            val host = composeHost(a.window.decorView)
-            val send = host.javaClass.getMethod("sendKeyEvent-ZmokQxo", KeyEvent::class.java)
-            val down = send.invoke(host, KeyEvent(KeyEvent.ACTION_DOWN, code)) as Boolean
-            val up = send.invoke(host, KeyEvent(KeyEvent.ACTION_UP, code)) as Boolean
-            if (code == KeyEvent.KEYCODE_BACK && !down && !up) a.onBackPressedDispatcher.onBackPressed()
+        val root = compose.onAllNodes(isRoot()).onFirst()
+        val down = root.performKeyPress(ComposeKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)))
+        val up = root.performKeyPress(ComposeKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)))
+        if (code == KeyEvent.KEYCODE_BACK && !down && !up) {
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         }
         compose.waitForIdle()
-    }
-
-    private fun composeHost(v: View): View {
-        if (v.javaClass.name == "androidx.compose.ui.platform.AndroidComposeView") return v
-        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) {
-            runCatching { return composeHost(v.getChildAt(i)) }
-        }
-        throw NoSuchElementException("no AndroidComposeView")
     }
 
     private fun keyboardVisible(): Boolean {
@@ -177,6 +172,48 @@ class TvDpadTest {
         waitFocused("Groceries")
         assertEquals(1, NotesRepository.get(compose.activity).list(com.experience.notes.data.NoteFilter.NOTES).size)
         snapshot("notes_tv_list_focus")
+    }
+
+    @Test fun closingADiscardedNewNoteReturnsToNewNoteAndASavedOneToItsCard() {
+        // Open an existing note and close it: focus is on its card.
+        compose.waitUntil(5_000) { newNoteFocused() }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil(5_000) { exists(hostFocused("Title")) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil(5_000) { exists(focusedField and hasText("Title")) }
+        compose.onNode(focusedField).performTextInput("First")
+        press(KeyEvent.KEYCODE_BACK) // leave the field
+        press(KeyEvent.KEYCODE_BACK) // leave the editor
+        compose.waitUntil(5_000) { !exists(editorOpen) }
+        waitFocused("First")
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil(5_000) { exists(hostFocused("First")) }
+        press(KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(5_000) { !exists(editorOpen) }
+        waitFocused("First")
+
+        // A new note closed empty is discarded: focus goes back to "New note", not to the
+        // note opened before it.
+        repeat(3) { if (!newNoteFocused()) press(KeyEvent.KEYCODE_DPAD_UP) }
+        assertTrue("UP did not reach New note", newNoteFocused())
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil(5_000) { exists(hostFocused("Title")) }
+        press(KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(5_000) { !exists(editorOpen) }
+        compose.waitUntil(5_000) { newNoteFocused() }
+        assertEquals(1, NotesRepository.get(compose.activity).list(com.experience.notes.data.NoteFilter.NOTES).size)
+
+        // A new note typed in and closed right away returns to its own card (saved on close).
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil(5_000) { exists(hostFocused("Title")) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil(5_000) { exists(focusedField and hasText("Title")) }
+        compose.onNode(focusedField).performTextInput("Second")
+        press(KeyEvent.KEYCODE_BACK)
+        press(KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(5_000) { !exists(editorOpen) }
+        waitFocused("Second")
+        assertEquals(2, NotesRepository.get(compose.activity).list(com.experience.notes.data.NoteFilter.NOTES).size)
     }
 
     @Test fun firstKeyMovesFocusLikeTheEmulatorCheck() {

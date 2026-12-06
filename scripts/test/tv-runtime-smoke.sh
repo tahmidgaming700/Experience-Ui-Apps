@@ -146,8 +146,14 @@ if [[ -n "${INSTALLED[com.experience.files]:-}" ]]; then
 fi
 
 # --- 2. TV Home as the default home ------------------------------------------------------------
-# Installed as user apps here, so TV Home's HOME priority (2) is clamped to 0 and the stock
-# launcher stays installed. First try the HOME role alone. Android 11's `cmd role` has
+# Installed as a user app here, TV Home's HOME priority (2) is clamped to 0, while Google's
+# TV launcher is a privileged system app and keeps HOME priority 2. When the HOME matches
+# differ in priority, the package manager returns the highest-priority one before it looks
+# at preferred activities, so the HOME role holder is never consulted: on the stock image
+# the role alone is expected to leave HOME on Google's launcher (the earlier emulator run
+# logged "Package is already a role holder" for TV Home and HOME still opened Google's
+# launcher). The role-only attempt is kept so a stock image without a higher-priority
+# launcher passes without disabling anything. Android 11's `cmd role` has
 # add-role-holder / remove-role-holder / clear-role-holders only (no get-role-holders), so
 # the holder is read back from `dumpsys role`.
 # If HOME still opens another launcher, the competing launchers are disabled for this test
@@ -155,7 +161,8 @@ fi
 # TV GSI, which removes the stock launchers from the image (scripts/gsi/tvlib.py REMOVED:
 # TVLauncherNoGMS = com.google.android.tvlauncher, TvSampleLeanbackLauncher); setup-flow
 # HOME activities and the platform FallbackHome are left alone (tvlib.py
-# SETUP_HOME_PACKAGES / FALLBACK_HOME). They are enabled again when the script exits.
+# SETUP_HOME_PACKAGES / FALLBACK_HOME). They are put back to their default enabled state
+# (pm default-state) when the script exits.
 # Either way the check passes only if the HOME key opens TV Home and dumpsys role names
 # TV Home as the HOME role holder.
 HOME_ROLE=android.app.role.HOME
@@ -164,7 +171,9 @@ DISABLED_LAUNCHERS=()
 # shellcheck disable=SC2329  # invoked by the EXIT trap
 cleanup() {
     kill "$LOGCAT_PID" 2>/dev/null
-    for p in "${DISABLED_LAUNCHERS[@]}"; do adb shell pm enable --user 0 "$p" >/dev/null 2>&1; done
+    for p in "${DISABLED_LAUNCHERS[@]}"; do
+        adb shell pm default-state --user 0 "$p" >/dev/null 2>&1 || adb shell pm enable --user 0 "$p" >/dev/null 2>&1
+    done
 }
 trap cleanup EXIT
 assign_home() { # <step label>; sets $holders, logs to role.txt
@@ -193,7 +202,7 @@ assign_home "HOME role only"
 press_home
 how="cmd role add-role-holder"
 if [[ "$top" != "$HOME_COMP" ]] || ! holder_ok; then
-    info_row "HOME role alone" "did not make TV Home the default home" \
+    info_row "HOME role alone" "did not make TV Home the default home (expected on the stock image: a higher-priority system launcher wins before the role holder)" \
         "HOME opened ${top:-nothing}; HOME role holders (dumpsys role): ${holders:-none}"
     adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME \
         > "$OUT/home-activities.txt" 2>&1

@@ -23,7 +23,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,11 +63,10 @@ fun NotesApp(vm: NotesViewModel) {
 
     // TV (D-pad) focus hand-over between list and editor; unused off TV. editorFocus asks the
     // editor to focus its title: bumped when the editor opens and when another note is
-    // opened into an open editor. lastOpenId is where list focus returns when it closes.
+    // opened into an open editor. When it closes, list focus returns to vm.closedNoteId
+    // (the note that was open, or "New note" for a new note discarded empty).
     var editorFocus by remember { mutableIntStateOf(0) }
-    var lastOpenId by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(draft != null) { if (draft != null) editorFocus++ }
-    LaunchedEffect(draft?.id) { draft?.id?.takeIf { it != 0L }?.let { lastOpenId = it } }
 
     val list = @Composable { modifier: Modifier ->
         NotesListScreen(
@@ -83,7 +81,7 @@ fun NotesApp(vm: NotesViewModel) {
             onEmptyTrash = vm::emptyTrash,
             modifier = modifier,
             editorOpen = draft != null,
-            returnFocusTo = lastOpenId,
+            returnFocusTo = vm.closedNoteId,
         )
     }
     val editor = @Composable { modifier: Modifier ->

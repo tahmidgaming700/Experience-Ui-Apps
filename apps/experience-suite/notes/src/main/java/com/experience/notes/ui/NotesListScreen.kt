@@ -112,6 +112,11 @@ fun NotesListScreen(
     val currentNotes by rememberUpdatedState(notes)
     val currentFilter by rememberUpdatedState(filter)
     suspend fun focusFirst(preferId: Long?) {
+        if (preferId == 0L) { // a new note closed empty (discarded): back to "New note"
+            val back = if (currentFilter == NoteFilter.NOTES) newNoteFocus else filterFocus
+            if (!back.requestFocusSoon()) filterFocus.requestFocusSoon()
+            return
+        }
         // The note just closed can reach the list a moment after the editor closes (saved on
         // close): wait briefly for it before falling back to the first note.
         var waited = 0

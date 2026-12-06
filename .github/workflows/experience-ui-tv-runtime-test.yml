@@ -3,9 +3,11 @@ name: Runtime test (Android TV emulator)
 # Boots the stock Google Android TV emulator (API 30, x86; system image
 # system-images;android-30;android-tv;x86) with KVM, installs the 9 Experience TV apps as
 # user apps and runs scripts/test/tv-runtime-smoke.sh: Experience TV Home as the HOME
-# role holder (cmd role add-role-holder, read back from dumpsys role; if Google's TV
-# launcher keeps HOME it is disabled for the run with pm disable-user, standing in for the
-# TV GSI, which removes the stock launchers; HOME must then open TV Home), home rendered, D-pad focus, card menu, every TV app through its
+# role holder (cmd role add-role-holder, read back from dumpsys role; Google's TV launcher
+# is a system app with HOME priority 2 against TV Home's clamped 0 as a user app, so it
+# keeps HOME despite the role and is disabled for the run with pm disable-user, standing in
+# for the TV GSI, which removes the stock launchers; HOME must then open TV Home), home
+# rendered, D-pad focus, card menu, every TV app through its
 # LEANBACK_LAUNCHER intent (7 s without a crash or ANR), and Settings > System updates
 # against the live TV OTA manifest (a 404 is reported as "manifest not published yet", a
 # warning, never as a pass). Any crash or ANR of an Experience app fails the job.
