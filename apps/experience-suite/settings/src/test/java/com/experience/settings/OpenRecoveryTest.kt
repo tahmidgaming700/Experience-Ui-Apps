@@ -36,6 +36,8 @@ class OpenRecoveryTest {
         assertTrue(s.contains("/cache/recovery") && s.contains("/data/cache/recovery"))
         assertTrue(s.contains("openrecoveryscript"))
         assertTrue(s.contains("reboot recovery"))
+        assertTrue(s.contains("chcon u:object_r:misc_block_device:s0"))
+        assertTrue(s.indexOf("chcon") < s.indexOf("reboot recovery"))
         assertFalse(OpenRecovery.rootScript("/data/a.zip", reboot = false).contains("reboot"))
         assertFalse(s.contains("wipe"))
     }

@@ -247,7 +247,13 @@ object Updater {
             val r = Root.run(OpenRecovery.rootScript(zip))
             Log.i(TAG, "ORS exit ${r.exitCode}: ${r.output}")
             // On success the device is rebooting; we only get here to report a failure.
-            if (!r.ok || !r.output.contains("ORS_OK")) {
+            if (r.exitCode == 6 && r.output.contains("ORS_OK")) {
+                // Script written, but the system wouldn't reboot. TWRP still picks it up.
+                _install.value = InstallState.Failed(
+                    "The install is queued, but the system refused to reboot to recovery. " +
+                        "Power off, then hold Volume Up + Power to start TWRP; it will install the update automatically."
+                )
+            } else if (!r.ok || !r.output.contains("ORS_OK")) {
                 prefs.edit().remove("pending_build").remove("pending_from").apply()
                 _install.value = InstallState.Failed("Couldn't prepare TWRP (exit ${r.exitCode}): ${r.output.lines().lastOrNull { it.isNotBlank() } ?: "no output"}")
             }

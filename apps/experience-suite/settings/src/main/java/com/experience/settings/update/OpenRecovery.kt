@@ -46,7 +46,19 @@ object OpenRecovery {
             appendLine("chmod 0644 \"\$d/openrecoveryscript\"")
             appendLine("echo \"ORS_OK \$d/openrecoveryscript\"")
             appendLine("sync")
-            if (reboot) appendLine("svc power reboot recovery 2>/dev/null || reboot recovery")
+            if (reboot) {
+                // Android 11's init writes "boot-recovery" to misc before rebooting to
+                // recovery and silently cancels the reboot if it can't. Some vendors (Huawei
+                // Kirin, e.g. JKM-LX2) leave misc labeled block_device, which init may not
+                // write under the GSI's policy. Relabel the node (tmpfs, reset at boot).
+                appendLine("m=\$(readlink -f /dev/block/by-name/misc 2>/dev/null)")
+                appendLine("[ -b \"\$m\" ] && chcon u:object_r:misc_block_device:s0 \"\$m\" 2>/dev/null")
+                appendLine("svc power reboot recovery 2>/dev/null || reboot recovery")
+                // Still running after this means init refused the reboot.
+                appendLine("sleep 20")
+                appendLine("echo 'ORS_ERR the system refused to reboot to recovery'")
+                appendLine("exit 6")
+            }
         }
     }
 

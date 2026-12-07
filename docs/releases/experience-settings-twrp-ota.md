@@ -5,8 +5,19 @@ Experience UI 1.0.2 (Android 11 GSI, `arm64_bgS`); everything else stays as it i
 
 | File | What it is |
 |---|---|
-| `ExperienceSettings.apk` | Experience Settings 1.0.2 (versionCode 10003), signed with the same AOSP platform test key as the ROM, so it installs as an update of the built-in app. |
+| `ExperienceSettings.apk` | Experience Settings 1.0.2 (versionCode 10004), signed with the same AOSP platform test key as the ROM, so it installs as an update of the built-in app. |
 | `SHA256SUMS` | Checksum. |
+
+## Fixed in versionCode 10004
+
+**Install with TWRP now didn't reboot on some phones (Huawei Kirin, e.g. Y9 2019 JKM-LX2).**
+Android 11 writes "boot-recovery" to the `misc` partition before it reboots to recovery,
+and cancels the reboot without any message if it can't. These phones label `misc` as a
+generic block device that init may not write under the GSI's SELinux policy
+(`init: Failed to set bootloader message: ... Permission denied`). Settings now relabels the
+`misc` node (only until the next boot) before rebooting. If the system still refuses to reboot,
+Settings says so: the install stays queued, so start TWRP manually (power off, then
+Volume Up + Power) and it installs the update.
 
 ## What's new
 
