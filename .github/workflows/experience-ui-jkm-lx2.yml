@@ -1,6 +1,6 @@
 name: Publish Experience UI JKM-LX2 (GSI fitted to the Huawei Y9 2019)
 
-# The generic Experience UI GSI image (3,270,725,632 bytes for 1.0.2) is larger than the
+# The generic Experience UI GSI image (about 3.27 GB) is larger than the
 # Huawei Y9 2019 (JKM-LX2) system partition (2,508,193,792 bytes, measured on the phone),
 # so its zip must not be flashed there. This takes the published, verified GSI image of
 # source_tag (no apps are rebuilt), points its updater at experience-ui-11-jkm-lx2.json,
@@ -19,7 +19,7 @@ on:
     inputs:
       source_tag:
         description: "Release holding the GSI image to fit"
-        default: "experience-ui-1.0.2"
+        default: "experience-ui-1.0.3"
       partition_bytes:
         description: "JKM-LX2 system partition size in bytes"
         default: "2508193792"
@@ -37,7 +37,7 @@ on:
         default: false
       tag:
         description: "Release tag"
-        default: "experience-ui-1.0.2-jkm-lx2"
+        default: "experience-ui-1.0.3-jkm-lx2"
 
 permissions:
   contents: read
@@ -47,9 +47,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SOURCE_TAG: ${{ inputs.source_tag || 'experience-ui-1.0.2' }}
+  SOURCE_TAG: ${{ inputs.source_tag || 'experience-ui-1.0.3' }}
   PARTITION_BYTES: ${{ inputs.partition_bytes || '2508193792' }}
-  NAME: ExperienceUI-1.0.2-jkm-lx2
+  NAME: ExperienceUI-1.0.3-jkm-lx2
   OTA_URL: https://github.com/${{ github.repository }}/releases/download/ota/experience-ui-11-jkm-lx2.json
   WORK: /mnt/experience-jkm
 
@@ -110,7 +110,7 @@ jobs:
           openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
             -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
           python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
-            --out "$WORK/zip" --name "$NAME" --title "Experience UI 1.0.2 (Android 11)" \
+            --out "$WORK/zip" --name "$NAME" --title "Experience UI 1.0.3 (Android 11)" \
             --update-binary scripts/gsi/devices/jkm-lx2/update-binary --readme scripts/gsi/devices/jkm-lx2/README.txt \
             --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
             --manifest "$WORK/out/repack-manifest.json"
@@ -168,7 +168,7 @@ jobs:
           import json
           m = json.load(open("assets/repack-manifest.json"))
           v = json.load(open("assets/verification.json"))
-          notes = open("docs/releases/experience-ui-1.0.2-jkm-lx2.md").read().rstrip() + "\n\n## This build\n\n"
+          notes = open("docs/releases/experience-ui-1.0.3-jkm-lx2.md").read().rstrip() + "\n\n## This build\n\n"
           notes += f"- Build number: `{m['build_number']}` (the GSI build of the same number, fitted)\n"
           notes += f"- system.img: {m['image_bytes']:,} bytes = the JKM-LX2 system partition; {m['free_bytes'] // 2**20} MiB free; SHA-256 `{m['image_sha256']}`\n"
           notes += f"- Generic GSI image it was fitted from: {m['derived_from_gsi_image_bytes']:,} bytes\n"
@@ -184,7 +184,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          title="Experience UI 1.0.2 — Huawei Y9 2019 (JKM-LX2)"
+          title="Experience UI 1.0.3 — Huawei Y9 2019 (JKM-LX2)"
           [[ "${{ inputs.prerelease }}" == true ]] && title="$title - pre-release"
           bash scripts/ci/publish-release.sh '${{ inputs.tag }}' "$title" release-notes.md assets \
             "${{ inputs.prerelease }}" false
@@ -198,9 +198,9 @@ jobs:
           zip="assets/$NAME.zip"
           bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
           python3 -I scripts/rom/make-ota-manifest.py --file "$zip" --target jkm-lx2 --variant jkm-lx2 \
-            --version 1.0.2 --display "Experience UI 1.0.2" \
+            --version 1.0.3 --display "Experience UI 1.0.3" \
             --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$zip")" \
             --repack-manifest assets/repack-manifest.json \
-            --changelog "Experience UI 1.0.2 for the Huawei Y9 2019, fitted to its system partition: Setup Wizard update (Google sign-in step on GApps builds)." \
+            --changelog "Experience UI 1.0.3 for the Huawei Y9 2019: the Liquid Glass 2 design update. Clearer, more refractive glass with a vivid ambient backdrop in every Experience app, One UI-style colour icons, continuous grouped cards and a taller header in Settings, glass quick settings, and a new boot animation." \
             ${{ inputs.boot_tested && '--boot-tested' || '' }} --out experience-ui-11-jkm-lx2.json
           bash scripts/ci/publish-ota.sh experience-ui-11-jkm-lx2.json "$bn" "$tag"

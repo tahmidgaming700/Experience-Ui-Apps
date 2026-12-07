@@ -32,9 +32,12 @@ object ExperienceShape {
     /** Floating glass bars (dock, bottom bars, drawer chrome). */
     val bar = RoundedCornerShape(30.dp)
     val card = RoundedCornerShape(26.dp)
-    val listTop = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
-    val listMiddle = RoundedCornerShape(6.dp)
-    val listBottom = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 26.dp, bottomEnd = 26.dp)
+    /** Corner radius of grouped cards. */
+    val GROUP_RADIUS = 26.dp
+    // A group is one continuous card: only its outer corners are rounded.
+    val listTop = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+    val listMiddle = RoundedCornerShape(0.dp)
+    val listBottom = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 26.dp, bottomEnd = 26.dp)
     val listSingle = RoundedCornerShape(26.dp)
 
     /** Shape for item [index] of [count] in a grouped (segmented) list. */

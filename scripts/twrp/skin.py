@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reskin a TWRP theme in place: EMUI-style dark palette + Experience logo.
+"""Reskin a TWRP theme in place: Liquid Glass / One UI-inspired dark look + Experience logo.
 
 Only recolours theme <variable> values and regenerates image assets at their EXACT
 original dimensions. It never changes layout/positions, so the recovery stays
@@ -11,16 +11,17 @@ import os
 import re
 import sys
 import math
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
-# EMUI-style dark surfaces with an Experience indigo-blue accent.
-BG = "#0E0F13"
-SURFACE = "#1B1E27"
-SURFACE2 = "#232733"
+# One UI-style near-black backdrop; controls are pre-rendered Liquid Glass (translucent
+# gradient fill, specular band, bright rim, accent glow). The accent stays Experience blue.
+BG = "#05070D"
+SURFACE = "#141824"
+SURFACE2 = "#1C2130"
 ACCENT = "#5B7CFA"
 ACCENT_DK = "#3B51C4"
-TEXT = "#F2F3F7"
-MUTED = "#8A90A6"
+TEXT = "#F4F6FB"
+MUTED = "#8E96AD"
 
 # theme variable -> new value (only keys that already exist are replaced)
 COLORS = {
@@ -28,9 +29,9 @@ COLORS = {
     "background_color": BG,
     "text_color": TEXT,
     "text_button_color": "#FFFFFF",
-    "header_color": "#2A3550",
+    "header_color": "#10162A",
     "fileselector_highlight_color": SURFACE2,
-    "fileselector_linecolor": "#2A2E3A",
+    "fileselector_linecolor": "#222A40",
     "highlight_color": "#5B7CFA40",
     "caps_highlight_color": "#5B7CFA40",
 }
@@ -85,6 +86,94 @@ def rounded(size, radius, fill, border=None, bw=0):
     return img.resize(size, Image.LANCZOS)
 
 
+def _vgrad(size, top, bottom):
+    """'L' image fading vertically from `top` to `bottom` (0..255)."""
+    g = Image.linear_gradient("L").resize(size)
+    return g.point(lambda v: int(top + (bottom - top) * v / 255))
+
+
+def glass(size, radius, tint="#FFFFFF", fill=(0.20, 0.07), glow=None, rim=0.85, sheen=0.20):
+    """A Liquid Glass control of exactly `size` on a transparent canvas.
+
+    tint/fill: body colour and its opacity at the top and bottom; glow: optional colour
+    pooled at the bottom edge (light passing through the glass); rim: strength of the
+    edge light (brightest top-left, weaker bottom-right); sheen: specular band at the top.
+    """
+    w, h = size[0] * SS, size[1] * SS
+    r = min(radius * SS, w // 2, h // 2)
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, w - 1, h - 1], radius=r, fill=255)
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    # body
+    body = Image.new("RGBA", (w, h), rgb(tint)[:3] + (0,))
+    body.putalpha(ImageChops.multiply(mask, _vgrad((w, h), 255 * fill[0], 255 * fill[1])))
+    img.alpha_composite(body)
+    # light pooled at the bottom
+    if glow:
+        g = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(g).ellipse([w * 0.08, h * 0.62, w * 0.92, h * 1.45], fill=150)
+        g = ImageChops.multiply(g.filter(ImageFilter.GaussianBlur(h * 0.16)), mask)
+        layer = Image.new("RGBA", (w, h), rgb(glow)[:3] + (0,))
+        layer.putalpha(g)
+        img.alpha_composite(layer)
+    # specular band across the top
+    sp = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(sp).ellipse([-w * 0.15, -h * 0.75, w * 1.15, h * 0.46], fill=int(255 * sheen))
+    sp = ImageChops.multiply(sp.filter(ImageFilter.GaussianBlur(h * 0.09)), mask)
+    layer = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+    layer.putalpha(sp)
+    img.alpha_composite(layer)
+    # rim light
+    if rim:
+        bw = max(SS, int(SS * 2.2))
+        ring = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(ring).rounded_rectangle([0, 0, w - 1, h - 1], radius=r, outline=255, width=bw)
+        diag = Image.new("L", (64, 64), 0)
+        px = diag.load()
+        for y in range(64):
+            for x in range(64):
+                d = (x / 63 * 0.45 + y / 63 * 0.55)          # 0 top-left .. 1 bottom-right
+                px[x, y] = int(255 * rim * (0.16 + 0.84 * abs(1 - 2 * d) ** 1.6 * (1.0 if d < 0.5 else 0.55)))
+        ring = ImageChops.multiply(ring, diag.resize((w, h), Image.BICUBIC))
+        layer = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+        layer.putalpha(ring)
+        img.alpha_composite(layer)
+    return img.resize(size, Image.LANCZOS)
+
+
+def glass_button(size):
+    """Main menu / action button: a glass card with the accent glowing through its base."""
+    return glass(size, 44, fill=(0.17, 0.06), glow=ACCENT)
+
+
+def glass_track(size):
+    return glass(size, size[1] // 2, fill=(0.13, 0.06), rim=0.55, sheen=0.10)
+
+
+def glass_accent(size, radius=None):
+    """Accent-filled glass (slider knob, progress fill)."""
+    return glass(size, size[1] // 2 if radius is None else radius, tint=ACCENT, fill=(1.0, 0.82), glow="#9FB4FF", rim=0.9, sheen=0.34)
+
+
+def glass_toggle(size, on, round_=False):
+    """Checkbox / radio at the original canvas size: a glass well, accent-filled when on."""
+    box = min(size)
+    d = int(box * 0.78)
+    ctl = glass_accent((d, d), d // 2 if round_ else d // 3) if on else glass((d, d), d // 2 if round_ else d // 3, fill=(0.14, 0.07), rim=0.7, sheen=0.12)
+    if on:
+        m = Image.new("RGBA", (d * SS, d * SS), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(m)
+        if round_:
+            dr.ellipse([d * SS * 0.33, d * SS * 0.33, d * SS * 0.67, d * SS * 0.67], fill=(255, 255, 255, 255))
+        else:
+            dr.line([(d * SS * 0.27, d * SS * 0.52), (d * SS * 0.44, d * SS * 0.68), (d * SS * 0.74, d * SS * 0.34)],
+                    fill=(255, 255, 255, 255), width=int(d * SS * 0.10), joint="curve")
+        ctl.alpha_composite(m.resize((d, d), Image.LANCZOS))
+    img = Image.new("RGBA", size, (0, 0, 0, 0))
+    img.alpha_composite(ctl, ((size[0] - d) // 2, (size[1] - d) // 2))
+    return img
+
+
 def main():
     twres, f_semi, f_reg = sys.argv[1], sys.argv[2], sys.argv[3]
     imgs = os.path.join(twres, "images")
@@ -114,15 +203,14 @@ def main():
     # 3. EMUI-style controls (same sizes, rounded dark)
     for n in ("main_button.png", "main_button_half_width.png", "main_button_half_width_low.png"):
         w, h = size(n)
-        save(n, rounded((w, h), min(w, h) // 2, SURFACE2, ACCENT, 2))
+        save(n, glass_button((w, h)))
     for n in ("tab_3.png", "tab_4.png"):
-        w, h = size(n)
-        save(n, rounded((w, h), h // 2, SURFACE))
-    w, h = size("slider.png"); save("slider.png", rounded((w, h), h // 2, SURFACE2))
-    save("slider_used.png", rounded(size("slider_used.png"), size("slider_used.png")[1] // 2, ACCENT_DK))
-    w, h = size("slider_touch.png"); save("slider_touch.png", rounded((w, h), h // 2, ACCENT))
-    w, h = size("progress_empty.png"); save("progress_empty.png", rounded((w, h), h // 2, SURFACE))
-    save("progress_fill.png", rounded(size("progress_fill.png"), size("progress_fill.png")[1] // 2, ACCENT))
+        save(n, glass_track(size(n)))
+    save("slider.png", glass_track(size("slider.png")))
+    save("slider_used.png", glass(size("slider_used.png"), size("slider_used.png")[1] // 2, tint=ACCENT, fill=(0.42, 0.24), rim=0.5, sheen=0.12))
+    save("slider_touch.png", glass_accent(size("slider_touch.png")))
+    save("progress_empty.png", glass_track(size("progress_empty.png")))
+    save("progress_fill.png", glass_accent(size("progress_fill.png")))
     print("reskinned:", twres)
 
 

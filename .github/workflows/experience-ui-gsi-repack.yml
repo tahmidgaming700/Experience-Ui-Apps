@@ -37,7 +37,7 @@ on:
         default: false
       tag:
         description: "Release tag (when publishing)"
-        default: "experience-ui-1.0.2"
+        default: "experience-ui-1.0.3"
   push:
     paths:
       - "scripts/gsi/**"
@@ -125,7 +125,7 @@ jobs:
           openssl pkcs8 -inform DER -in "$WORK/keys/testkey.pk8" -out "$WORK/keys/testkey.key" -nocrypt
           openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
             -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
-          name="ExperienceUI-1.0.2-arm64_bgS"   # stable name: permanent download URL
+          name="ExperienceUI-1.0.3-arm64_bgS"   # stable name: permanent download URL
           python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/image/system.img" \
             --out "$WORK/out/flashable" --name "$name" \
             --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
@@ -186,7 +186,7 @@ jobs:
           ( cd assets && rm -f SHA256SUMS && sha256sum ./*.img.xz ./*.zip | sed 's# \./# #' > SHA256SUMS )
           python3 - <<'PY'
           import glob, json
-          notes = open("docs/releases/experience-ui-1.0.2.md").read().rstrip() + "\n\n## This build\n\n"
+          notes = open("docs/releases/experience-ui-1.0.3.md").read().rstrip() + "\n\n## This build\n\n"
           man = next((json.load(open(p)) for p in glob.glob("assets/repack-manifest.json")), {})
           if man:
               notes += f"- Build number: `{man.get('build_number','')}`\n"
@@ -199,7 +199,7 @@ jobs:
               notes += f"- Static image checks: {ok}/{len(ver.get('checks', []))} passed (verification.json)\n"
           notes += "\n### Checksums\n\n```\n" + open("assets/SHA256SUMS").read().strip() + "\n```\n"
           notes += ("\n---\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n\n"
-                    "https://claude.ai/code/session_01686Rfxjgen1Dx6B3SmgmM5\n")
+                    )
           open("release-notes.md", "w").write(notes)
           PY
           ls -la assets
@@ -209,7 +209,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          title="Experience UI 1.0.2 (Android 11 GSI)"
+          title="Experience UI 1.0.3 (Android 11 GSI)"
           [[ "${{ inputs.prerelease }}" == true ]] && title="$title - pre-release"
           bash scripts/ci/publish-release.sh '${{ inputs.tag }}' "$title" release-notes.md assets \
             "${{ inputs.prerelease }}" true
@@ -223,9 +223,9 @@ jobs:
           img="$(ls assets/*.img.xz | head -1)"
           bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
           python3 -I scripts/rom/make-ota-manifest.py --file "$img" --target gsi --variant arm64_bgS \
-            --version 1.0.2 --display "Experience UI 1.0.2" \
+            --version 1.0.3 --display "Experience UI 1.0.3" \
             --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$img")" \
             --repack-manifest assets/repack-manifest.json \
-            --changelog "Experience UI 1.0.2: adds Google account sign-in to the Setup Wizard (GApps builds)." \
+            --changelog "Experience UI 1.0.3: the Liquid Glass 2 design update. Clearer, more refractive glass with a vivid ambient backdrop in every Experience app, One UI-style colour icons, continuous grouped cards and a taller header in Settings, glass quick settings, and a new boot animation." \
             ${{ inputs.boot_tested && '--boot-tested' || '' }} --out experience-ui-11-gsi.json
           bash scripts/ci/publish-ota.sh experience-ui-11-gsi.json "$bn" "$tag"

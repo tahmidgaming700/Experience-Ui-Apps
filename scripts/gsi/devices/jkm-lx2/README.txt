@@ -1,7 +1,7 @@
-Experience UI 1.0.2 for the Huawei Y9 2019 (JKM-LX2) - TWRP zip ({name})
+Experience UI 1.0.3 for the Huawei Y9 2019 (JKM-LX2) - TWRP zip ({name})
 ======================================================================
 
-This is the Experience UI 1.0.2 GSI fitted to the JKM-LX2 system partition
+This is the Experience UI 1.0.3 GSI fitted to the JKM-LX2 system partition
 (2,508,193,792 bytes). The generic GSI zip is about 760 MB too large for this phone
 and must not be flashed on it.
 

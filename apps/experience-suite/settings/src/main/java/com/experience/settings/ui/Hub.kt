@@ -35,6 +35,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import com.experience.design.components.BadgeColors
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.selected
@@ -72,6 +75,27 @@ val Page.icon: ImageVector
         Page.ABOUT -> Icons.Outlined.Info
     }
 
+/** One UI-style category colours for the hub icons. */
+val Page.color: Color
+    get() = when (this) {
+        Page.NETWORK -> BadgeColors.blue
+        Page.CONNECTED -> BadgeColors.indigo
+        Page.DESKTOP -> BadgeColors.teal
+        Page.DISPLAY -> BadgeColors.green
+        Page.STYLE -> BadgeColors.pink
+        Page.SOUND -> BadgeColors.purple
+        Page.NOTIFICATIONS -> BadgeColors.orange
+        Page.APPS -> BadgeColors.blue
+        Page.BATTERY -> BadgeColors.green
+        Page.STORAGE -> BadgeColors.amber
+        Page.SECURITY -> BadgeColors.indigo
+        Page.ACCESSIBILITY -> BadgeColors.teal
+        Page.LOCATION -> BadgeColors.red
+        Page.SYSTEM -> BadgeColors.slate
+        Page.UPDATES -> BadgeColors.purple
+        Page.ABOUT -> BadgeColors.slate
+    }
+
 /** Pages that don't apply to a TV (no desktop mode, no battery). */
 val TV_HIDDEN_PAGES = setOf(Page.DESKTOP, Page.BATTERY)
 
@@ -99,13 +123,19 @@ fun Hub(query: String, onQuery: (String) -> Unit, selected: Page?, onOpen: (Page
                 trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { onQuery("") }) { Icon(Icons.Filled.Close, "Clear search") } }) else null,
                 singleLine = true,
                 shape = ExperienceShape.pill,
+                // A glass pill: translucent body, bright rim, accent rim when focused.
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.62f),
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.46f),
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.45f),
+                ),
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
             if (query.isNotBlank()) {
                 val results = SettingsSearch.search(query).filter { !tv || it.page !in TV_HIDDEN_PAGES }
                 if (results.isEmpty()) EmptyState(Icons.Outlined.SearchOff, "No results", "Try another word, such as “brightness” or “Bluetooth”.")
                 results.forEachIndexed { i, r ->
-                    GroupedRow(title = r.title, summary = r.page.title, icon = r.page.icon, index = i, count = results.size, onClick = { onOpen(r.page) })
+                    GroupedRow(title = r.title, summary = r.page.title, icon = r.page.icon, iconColor = r.page.color, index = i, count = results.size, onClick = { onOpen(r.page) })
                 }
                 return@Column
             }
@@ -121,7 +151,7 @@ fun Hub(query: String, onQuery: (String) -> Unit, selected: Page?, onOpen: (Page
                 SectionHeader(header)
                 pages.forEachIndexed { i, p ->
                     GroupedRow(
-                        title = p.title, summary = if (tv) p.tvSummary ?: p.summary else p.summary, icon = p.icon, index = i, count = pages.size,
+                        title = p.title, summary = if (tv) p.tvSummary ?: p.summary else p.summary, icon = p.icon, iconColor = p.color, index = i, count = pages.size,
                         onClick = { onOpen(p) },
                         // TV two-pane: focus starts on the open section.
                         modifier = Modifier.semantics { this.selected = p == selected }.initialFocus(enabled = p == selected),

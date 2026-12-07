@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the Experience TWRP look (colours + logos, same as the chagalllte ExperienceTWRP) to a
+"""Apply the Experience TWRP look (Liquid Glass controls, colours + logos, same as the chagalllte ExperienceTWRP) to a
 built TWRP recovery image, changing nothing else.
 
   reskin_ramdisk.py IN.img OUT.img FONT.otf [--label TEXT]
@@ -86,20 +86,23 @@ def apply_theme(twres, font, label):
         save("logo.png", skin.draw_mark(size("logo.png"), min(size("logo.png"))))
     if has("splashteamwin.png"):  # keep the TWRP credit, say it is unofficial
         save("splashteamwin.png", fit_text(size("splashteamwin.png"), label, font, skin.MUTED))
+    # Liquid Glass controls (pre-rendered at the exact original sizes).
     for n in BUTTONS:
         if has(n):
-            w, h = size(n)
-            save(n, skin.rounded((w, h), min(w, h) // 2, skin.SURFACE2, skin.ACCENT, 2))
-    for n in ("tab_3.png", "tab_4.png"):
+            save(n, skin.glass_button(size(n)))
+    for n in ("tab_3.png", "tab_4.png", "slider.png", "progress_empty.png"):
         if has(n):
-            w, h = size(n)
-            save(n, skin.rounded((w, h), h // 2, skin.SURFACE))
-    for n, col in (("slider.png", skin.SURFACE2), ("slider_used.png", skin.ACCENT_DK),
-                   ("slider_touch.png", skin.ACCENT), ("progress_empty.png", skin.SURFACE),
-                   ("progress_fill.png", skin.ACCENT)):
+            save(n, skin.glass_track(size(n)))
+    if has("slider_used.png"):
+        w, h = size("slider_used.png")
+        save("slider_used.png", skin.glass((w, h), h // 2, tint=skin.ACCENT, fill=(0.42, 0.24), rim=0.5, sheen=0.12))
+    for n in ("slider_touch.png", "progress_fill.png"):
         if has(n):
-            w, h = size(n)
-            save(n, skin.rounded((w, h), h // 2, col))
+            save(n, skin.glass_accent(size(n)))
+    for n, on, rnd in (("checkbox_false.png", False, False), ("checkbox_true.png", True, False),
+                       ("radio_false.png", False, True), ("radio_true.png", True, True)):
+        if has(n):
+            save(n, skin.glass_toggle(size(n), on, rnd))
 
 
 def parse_cpio(data):

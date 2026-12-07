@@ -41,7 +41,7 @@ abort()    { ui_print "$1"; exit 1; }
 
 ui_print " "
 ui_print "============================================"
-ui_print " Experience UI 1.0.2 (Android 11 GSI)"
+ui_print " Experience UI 1.0.3 (Android 11 GSI)"
 ui_print "============================================"
 ui_print " "
 
@@ -83,7 +83,7 @@ ui_print "(If it does not boot, disable AVB: fastboot --disable-verity --disable
 exit 0
 """
 
-README = """Experience UI 1.0.2 - flashable zip ({name})
+README = """Experience UI 1.0.3 - flashable zip ({name})
 ======================================================================
 
 Contents: system.img (Experience UI, Android 11 ARM64 A/B GSI) in a recovery-style
@@ -129,7 +129,7 @@ def main():
     ap.add_argument("--update-binary", help="device installer template replacing the generic one; "
                     "@IMAGE_BYTES@, @IMAGE_SHA256@ and @TITLE@ are filled in")
     ap.add_argument("--readme", help="README template replacing the generic one ({name} is filled in)")
-    ap.add_argument("--title", default="Experience UI 1.0.2 (Android 11 GSI)")
+    ap.add_argument("--title", default="Experience UI 1.0.3 (Android 11 GSI)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     unsigned = os.path.join(a.out, a.name + ".unsigned.zip")

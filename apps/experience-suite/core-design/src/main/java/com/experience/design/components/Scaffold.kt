@@ -67,7 +67,8 @@ fun ExperienceScaffold(
                             title,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.headlineLarge,
+                            // Large and light in the expanded header, as in One UI.
+                            style = if (tv) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displaySmall,
                         )
                     },
                     navigationIcon = {
@@ -79,10 +80,10 @@ fun ExperienceScaffold(
                     },
                     actions = actions,
                     scrollBehavior = scrollBehavior,
-                    expandedHeight = if (tv) 112.dp else 196.dp,
+                    expandedHeight = if (tv) 112.dp else 224.dp,
                     colors = TopAppBarDefaults.largeTopAppBarColors(
                         containerColor = Color.Transparent,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                        scrolledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
                     ),
                 )
             },

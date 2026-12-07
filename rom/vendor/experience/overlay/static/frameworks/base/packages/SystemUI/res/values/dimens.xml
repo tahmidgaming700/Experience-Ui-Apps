@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright (C) 2026 The Experience UI Project. Licensed under the Apache License, Version 2.0. -->
 <resources>
-    <!-- Thicker, rounded brightness slider track. -->
-    <dimen name="seek_bar_height">12dp</dimen>
-    <dimen name="seek_bar_corner_radius">6dp</dimen>
+    <!-- One UI-style brightness slider: a thick pill track. -->
+    <dimen name="seek_bar_height">22dp</dimen>
+    <dimen name="seek_bar_corner_radius">11dp</dimen>
     <!-- Inset notification cards so their large radius reads as cards. -->
     <dimen name="notification_side_paddings">12dp</dimen>
     <!-- Quick settings: larger tile icon background and spacing. -->
-    <dimen name="qs_tile_background_size">48dp</dimen>
+    <dimen name="qs_tile_background_size">50dp</dimen>
     <dimen name="qs_quick_tile_size">52dp</dimen>
     <dimen name="qs_tile_height">104dp</dimen>
     <!-- Controls and smart replies follow the expressive radius scale. -->

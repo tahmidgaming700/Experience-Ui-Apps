@@ -19,11 +19,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -34,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import com.experience.design.theme.ExperienceShape
 import com.experience.design.theme.Glass
 import com.experience.design.theme.glass
+import com.experience.design.theme.glassSegment
+import com.experience.design.theme.liquidPress
 import com.experience.design.tv.tvFocusRing
 
 /** Section heading above a grouped list (One UI: small, coloured, left-aligned). */
@@ -47,12 +60,53 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Tonal squircle icon badge used at the start of list rows. */
+/**
+ * One UI-style icon colours: every settings category gets its own vivid colour, so a
+ * list can be scanned by colour as well as by shape.
+ */
+object BadgeColors {
+    val blue = Color(0xFF3D8BFF)
+    val green = Color(0xFF2FBF71)
+    val orange = Color(0xFFFF9330)
+    val purple = Color(0xFF9B6BFF)
+    val teal = Color(0xFF14B8C4)
+    val pink = Color(0xFFFF5C8A)
+    val amber = Color(0xFFEDA300)
+    val indigo = Color(0xFF5E6BFF)
+    val red = Color(0xFFF2554A)
+    val slate = Color(0xFF6E7C93)
+    internal val cycle = listOf(blue, green, orange, purple, teal, pink, amber, indigo)
+
+    /** A stable colour for [key] (the same icon always gets the same colour). */
+    fun of(key: String): Color = cycle[(key.hashCode() and 0x7fffffff) % cycle.size]
+}
+
+/**
+ * Glass bead icon badge used at the start of list rows: a vivid disc lit from above,
+ * with a white glyph. By default the colour is derived from the icon ([BadgeColors.of]);
+ * pass [container] to choose it.
+ */
 @Composable
-fun IconBadge(icon: ImageVector, container: Color = MaterialTheme.colorScheme.primaryContainer, content: Color = MaterialTheme.colorScheme.onPrimaryContainer) {
-    Surface(shape = RoundedCornerShape(14.dp), color = container, modifier = Modifier.size(42.dp)) {
-        Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(22.dp)) }
-    }
+fun IconBadge(icon: ImageVector, container: Color = Color.Unspecified, content: Color = Color.Unspecified) {
+    val base = if (container.isSpecified) container else BadgeColors.of(icon.name)
+    val glyph = if (content.isSpecified) content else Color.White
+    Box(
+        Modifier
+            .size(42.dp)
+            .shadow(5.dp, CircleShape, ambientColor = base.copy(alpha = 0.55f), spotColor = base.copy(alpha = 0.70f))
+            .clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(lerp(base, Color.White, 0.30f), base, lerp(base, Color.Black, 0.14f))))
+            .drawBehind {
+                // light entering the top of the bead
+                drawOval(
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.50f), Color.Transparent), startY = size.height * 0.04f, endY = size.height * 0.52f),
+                    topLeft = Offset(size.width * 0.14f, size.height * 0.04f),
+                    size = Size(size.width * 0.72f, size.height * 0.48f),
+                )
+            }
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.10f))), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = glyph, modifier = Modifier.size(22.dp)) }
 }
 
 /**
@@ -67,6 +121,7 @@ fun GroupedRow(
     modifier: Modifier = Modifier,
     summary: String? = null,
     icon: ImageVector? = null,
+    iconColor: Color = Color.Unspecified,
     onClick: (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
 ) {
@@ -74,20 +129,25 @@ fun GroupedRow(
     Box(
         modifier
             .fillMaxWidth()
-            .padding(vertical = 1.dp)
             .then(if (onClick != null) Modifier.tvFocusRing(shape, scale = 1.02f) else Modifier)
-            .glass(shape, MaterialTheme.colorScheme.surfaceContainerLowest, alpha = Glass.FILL_ALPHA, elevation = 2.dp, sheen = 0.14f)
-            .heightIn(min = 68.dp),
+            .glassSegment(
+                index, count,
+                tint = MaterialTheme.colorScheme.surfaceContainerLowest,
+                divider = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+                dividerInset = if (icon != null) 76.dp else 20.dp,
+            )
+            .heightIn(min = 70.dp),
     ) {
         Row(
             Modifier
                 .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-                .padding(horizontal = 18.dp, vertical = 13.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp)
                 .animateContentSize(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
-                IconBadge(icon)
+                IconBadge(icon, container = iconColor)
                 Spacer(Modifier.width(16.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
@@ -110,19 +170,37 @@ fun SwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Uni
     GroupedRow(
         title = title, summary = summary, icon = icon, index = index, count = count,
         onClick = if (enabled) ({ onCheckedChange(!checked) }) else null,
-        trailing = { Switch(checked = checked, onCheckedChange = if (enabled) onCheckedChange else null, enabled = enabled) },
+        trailing = { ExperienceSwitch(checked = checked, onCheckedChange = if (enabled) onCheckedChange else null, enabled = enabled) },
+    )
+}
+
+/** One UI-style switch: a white thumb on an accent (on) or frosted (off) track, no outline. */
+@Composable
+fun ExperienceSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val cs = MaterialTheme.colorScheme
+    Switch(
+        checked = checked, onCheckedChange = onCheckedChange, enabled = enabled, modifier = modifier,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White,
+            checkedTrackColor = cs.primary,
+            checkedBorderColor = Color.Transparent,
+            uncheckedThumbColor = Color.White,
+            uncheckedTrackColor = cs.onSurface.copy(alpha = 0.22f),
+            uncheckedBorderColor = Color.Transparent,
+        ),
     )
 }
 
 /** A free-form glass card. */
 @Composable
 fun GlassCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.tvFocusRing(ExperienceShape.card, scale = 1.03f) else Modifier)
+            .then(if (onClick != null) Modifier.liquidPress(source).tvFocusRing(ExperienceShape.card, scale = 1.03f) else Modifier)
             .glass(ExperienceShape.card, MaterialTheme.colorScheme.surfaceContainerLowest, elevation = 4.dp)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick) else Modifier)
             .padding(20.dp),
     ) { content() }
 }
@@ -134,15 +212,16 @@ fun GlassCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, cont
 @Composable
 fun HeroCard(title: String, body: String, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.tvFocusRing(ExperienceShape.hero, scale = 1.03f) else Modifier)
-            .shadow(10.dp, ExperienceShape.hero, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.22f))
+            .then(if (onClick != null) Modifier.liquidPress(source).tvFocusRing(ExperienceShape.hero, scale = 1.03f) else Modifier)
+            .shadow(12.dp, ExperienceShape.hero, ambientColor = cs.primary.copy(alpha = 0.40f), spotColor = cs.primary.copy(alpha = 0.55f))
             .clip(ExperienceShape.hero)
             .background(Brush.linearGradient(listOf(cs.primary, cs.tertiary)))
-            .glass(ExperienceShape.hero, cs.primaryContainer, alpha = 0.55f, elevation = 0.dp, sheen = 0.34f)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .glass(ExperienceShape.hero, cs.primaryContainer, alpha = if (cs.primaryContainer.luminance() > 0.5f) 0.42f else 0.72f, elevation = 0.dp, sheen = 0.40f)
+            .then(if (onClick != null) Modifier.clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick) else Modifier),
     ) {
         Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

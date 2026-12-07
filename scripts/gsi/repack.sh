@@ -62,7 +62,7 @@ drop=()
 python3 -I "$REPO/scripts/gsi/build-overlays.py" --out "$OUT/overlays" --android-jar "$JAR" \
     --aapt2 "$BT/aapt2" --apksigner "$BT/apksigner" --zipalign "$BT/zipalign" \
     --key "$KEYS/platform.pk8" --cert "$KEYS/platform.x509.pem" "${drop[@]}" \
-  --version-name 1.0.2 --version-code 10002 >/dev/null
+  --version-name 1.0.3 --version-code 10006 >/dev/null
 
 log "repack"
 python3 -I "$REPO/scripts/gsi/repack-gsi.py" --base "$BASE" --apks "$OUT/apks" --overlays "$OUT/overlays" \
@@ -71,14 +71,14 @@ python3 -I "$REPO/scripts/gsi/repack-gsi.py" --base "$BASE" --apks "$OUT/apks" -
 
 log "verify"
 python3 -I "$REPO/scripts/rom/verify-system-image.py" "$OUT/image/system.img" --edition "$EXPERIENCE_EDITION" \
-    --expect-build-number "EXP1.0.2.$EXPERIENCE_BUILD_ID.userdebug" --report "$OUT/image/verification.json" \
+    --expect-build-number "EXP1.0.3.$EXPERIENCE_BUILD_ID.userdebug" --report "$OUT/image/verification.json" \
     --expect-channel stable --expect-ota-manifest "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-gsi.json" \
     --aapt2 "$BT/aapt2"
 
 log "package"
 # Stable file name (no build id) so the release download URL is permanent; the build
 # number lives in the image, repack-manifest.json and the OTA manifest.
-name="ExperienceUI-1.0.2-arm64_b$( [[ $EXPERIENCE_EDITION == GApps ]] && echo g || echo v )S"
+name="ExperienceUI-1.0.3-arm64_b$( [[ $EXPERIENCE_EDITION == GApps ]] && echo g || echo v )S"
 rel="$OUT/release"; rm -rf "$rel"; mkdir -p "$rel"
 img_sha="$(sha256sum "$OUT/image/system.img" | cut -d' ' -f1)"
 echo "$img_sha  $name.img" > "$rel/$name.img.sha256"

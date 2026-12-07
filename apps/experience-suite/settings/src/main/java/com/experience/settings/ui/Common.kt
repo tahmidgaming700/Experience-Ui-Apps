@@ -14,6 +14,7 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -67,6 +68,7 @@ import com.experience.design.components.GroupedRow
 import com.experience.design.components.IconBadge
 import com.experience.design.components.SectionHeader
 import com.experience.design.theme.ExperienceShape
+import com.experience.design.theme.glassSegment
 import kotlinx.coroutines.launch
 
 /** Shows a short message in the current page's snackbar. */
@@ -195,12 +197,15 @@ fun SliderRow(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f, steps: Int = 0, valueLabel: String? = null,
     enabled: Boolean = true, onValueChangeFinished: (() -> Unit)? = null,
 ) {
-    Surface(
-        shape = ExperienceShape.grouped(index, count),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
+    Box(
+        Modifier.fillMaxWidth().glassSegment(
+            index, count,
+            tint = MaterialTheme.colorScheme.surfaceContainerLowest,
+            divider = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+            dividerInset = if (icon != null) 76.dp else 20.dp,
+        ),
     ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) { IconBadge(icon); Spacer(Modifier.width(16.dp)) }
             Column(Modifier.weight(1f)) {
                 Row {
@@ -223,13 +228,16 @@ fun SliderRow(
 fun InfoRow(title: String, value: String, index: Int, count: Int, onClick: (() -> Unit)? = null) {
     val context = LocalContext.current
     val msg = LocalMessenger.current
-    Surface(
-        shape = ExperienceShape.grouped(index, count),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp).heightIn(min = 64.dp),
+    Box(
+        Modifier.fillMaxWidth().glassSegment(
+            index, count,
+            tint = MaterialTheme.colorScheme.surfaceContainerLowest,
+            divider = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+        ).heightIn(min = 64.dp),
     ) {
         Column(
             Modifier
+                .fillMaxWidth()
                 .onMenuKey {
                     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(title, value))
                     msg("$title copied")
@@ -242,7 +250,7 @@ fun InfoRow(title: String, value: String, index: Int, count: Int, onClick: (() -
                     },
                     onLongClickLabel = "Copy",
                 )
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 18.dp, vertical = 12.dp),
         ) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)

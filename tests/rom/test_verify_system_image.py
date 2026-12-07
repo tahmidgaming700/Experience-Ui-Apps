@@ -15,17 +15,17 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "..", "scripts", "rom", "verify-system-image.py")
 
-PROPS_DEFAULT = """ro.experience.version=1.0.2
-ro.experience.build.number=EXP1.0.2.202611151530.userdebug
+PROPS_DEFAULT = """ro.experience.version=1.0.3
+ro.experience.build.number=EXP1.0.3.202611151530.userdebug
 ro.experience.edition=Vanilla
 """
 PROPS_BUILD = """ro.build.version.release=11
 ro.build.version.sdk=30
 ro.build.version.security_patch=2024-01-05
-ro.build.display.id=Experience UI 1.0.2 (EXP1.0.2.202611151530.userdebug)
+ro.build.display.id=Experience UI 1.0.3 (EXP1.0.3.202611151530.userdebug)
 ro.product.cpu.abilist=arm64-v8a,armeabi-v7a,armeabi
 ro.product.system.model=Experience Device
-ro.experience.display.version=Experience UI 1.0.2
+ro.experience.display.version=Experience UI 1.0.3
 ro.experience.base=LineageOS 18.1 + TrebleDroid (Android 11)
 ro.experience.release.channel=stable
 ro.experience.updater.uri=https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-gsi.json
