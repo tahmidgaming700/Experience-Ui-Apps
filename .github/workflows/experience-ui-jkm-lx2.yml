@@ -1,0 +1,205 @@
+name: Publish Experience UI JKM-LX2 (GSI fitted to the Huawei Y9 2019)
+
+# The generic Experience UI GSI image (3,270,725,632 bytes for 1.0.2) is larger than the
+# Huawei Y9 2019 (JKM-LX2) system partition (2,508,193,792 bytes, measured on the phone),
+# so its zip must not be flashed there. This takes the published, verified GSI image of
+# source_tag (no apps are rebuilt), points its updater at experience-ui-11-jkm-lx2.json,
+# resizes the filesystem to exactly the partition (fails if it does not fit), runs the
+# static image checks and packages it in a TWRP zip whose installer checks the size and
+# the image's SHA-256 before writing, writes only the system partition (never vbmeta,
+# kernel, ramdisk or data) and verifies the written partition.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/experience-ui-jkm-lx2.yml"
+      - "scripts/gsi/fit-device-image.py"
+      - "scripts/gsi/devices/jkm-lx2/**"
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: "Release holding the GSI image to fit"
+        default: "experience-ui-1.0.2"
+      partition_bytes:
+        description: "JKM-LX2 system partition size in bytes"
+        default: "2508193792"
+      publish:
+        description: "Publish the GitHub release and the OTA manifest"
+        type: boolean
+        default: false
+      prerelease:
+        description: "Publish as a pre-release"
+        type: boolean
+        default: true
+      boot_tested:
+        description: "Record in the OTA manifest that this build was boot-tested on a JKM-LX2"
+        type: boolean
+        default: false
+      tag:
+        description: "Release tag"
+        default: "experience-ui-1.0.2-jkm-lx2"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experience-jkm-lx2
+  cancel-in-progress: false
+
+env:
+  SOURCE_TAG: ${{ inputs.source_tag || 'experience-ui-1.0.2' }}
+  PARTITION_BYTES: ${{ inputs.partition_bytes || '2508193792' }}
+  NAME: ExperienceUI-1.0.2-jkm-lx2
+  OTA_URL: https://github.com/${{ github.repository }}/releases/download/ota/experience-ui-11-jkm-lx2.json
+  WORK: /mnt/experience-jkm
+
+jobs:
+  fit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Tools and workspace
+        run: |
+          sudo apt-get install -y -qq e2fsprogs xz-utils > /dev/null
+          sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
+          df -h /mnt
+
+      - name: Download and verify the GSI image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$WORK"
+          gh release download "$SOURCE_TAG" -R "$GITHUB_REPOSITORY" -p '*.img.xz' -p SHA256SUMS -p repack-manifest.json
+          grep '\.img\.xz$' SHA256SUMS | sha256sum -c -
+          img="$(ls *.img.xz)"
+          xz -dc "$img" > gsi.img
+          want="$(grep -o '^[0-9a-f]\{64\}' <(gh release download "$SOURCE_TAG" -R "$GITHUB_REPOSITORY" -p '*.img.sha256' -O -))"
+          echo "$want  gsi.img" | sha256sum -c -
+          ls -la
+
+      - name: Fit to the JKM-LX2 system partition
+        run: |
+          python3 -I scripts/gsi/fit-device-image.py --image "$WORK/gsi.img" --gsi-manifest "$WORK/repack-manifest.json" \
+            --device jkm-lx2 --device-label "Huawei Y9 2019 (JKM-LX2)" --partition-bytes "$PARTITION_BYTES" \
+            --ota-manifest-url "$OTA_URL" --out "$WORK/out"
+          rm -f "$WORK/gsi.img"
+
+      - name: Static image checks
+        run: |
+          set -euo pipefail
+          bn="$(python3 -c "import json;print(json.load(open('$WORK/out/repack-manifest.json'))['build_number'])")"
+          ed="$(python3 -c "import json;print(json.load(open('$WORK/out/repack-manifest.json'))['edition'])")"
+          python3 -I scripts/rom/verify-system-image.py "$WORK/out/system.img" --edition "$ed" \
+            --expect-build-number "$bn" --expect-channel stable --expect-ota-manifest "$OTA_URL" \
+            --report "$WORK/out/verification.json"
+          test "$(stat -c %s "$WORK/out/system.img")" = "$PARTITION_BYTES"
+          debugfs -R 'cat /system/build.prop' "$WORK/out/system.img" 2>/dev/null | grep -x 'ro.experience.device=jkm-lx2'
+
+      - name: Build the TWRP zip (AOSP test key)
+        run: |
+          set -euo pipefail
+          sec="https://raw.githubusercontent.com/LineageOS/android_build/lineage-18.1/target/product/security"
+          mkdir -p "$WORK/keys"
+          curl -fsSL "$sec/testkey.pk8" -o "$WORK/keys/testkey.pk8"
+          curl -fsSL "$sec/testkey.x509.pem" -o "$WORK/keys/testkey.x509.pem"
+          openssl pkcs8 -inform DER -in "$WORK/keys/testkey.pk8" -out "$WORK/keys/testkey.key" -nocrypt
+          openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
+            -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
+          python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
+            --out "$WORK/zip" --name "$NAME" --title "Experience UI 1.0.2 (Android 11)" \
+            --update-binary scripts/gsi/devices/jkm-lx2/update-binary --readme scripts/gsi/devices/jkm-lx2/README.txt \
+            --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
+            --manifest "$WORK/out/repack-manifest.json"
+
+      - name: Check the installer inside the zip
+        run: |
+          set -euo pipefail
+          z="$WORK/zip/$NAME.zip"
+          unzip -p "$z" META-INF/com/google/android/update-binary > "$WORK/ub.sh"
+          sh -n "$WORK/ub.sh"
+          ! grep -n '@IMAGE_\|@TITLE@' "$WORK/ub.sh"
+          # Exactly one write, and it goes to the system partition.
+          test "$(grep -c 'dd ' "$WORK/ub.sh")" = 1
+          grep -q 'dd of="$SYS" ' "$WORK/ub.sh"
+          grep -q "IMG_BYTES=$PARTITION_BYTES\$" "$WORK/ub.sh"
+          sha="$(sha256sum "$WORK/out/system.img" | cut -d' ' -f1)"
+          grep -q "IMG_SHA256=$sha\$" "$WORK/ub.sh"
+          test "$(unzip -p "$z" system.img | sha256sum | cut -d' ' -f1)" = "$sha"
+          echo "installer OK: size $PARTITION_BYTES, sha256 $sha"
+
+      - name: Collect assets
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          cp "$WORK/zip/$NAME.zip" "$WORK/zip/$NAME.zip.sha256" "$WORK/out/repack-manifest.json" "$WORK/out/verification.json" assets/
+          ( cd assets && sha256sum "$NAME.zip" > SHA256SUMS )
+          ls -la assets
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experience-ui-jkm-lx2-${{ github.run_id }}
+          path: assets/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    needs: fit
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: experience-ui-jkm-lx2-${{ github.run_id }}
+          path: assets
+
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          m = json.load(open("assets/repack-manifest.json"))
+          v = json.load(open("assets/verification.json"))
+          notes = open("docs/releases/experience-ui-1.0.2-jkm-lx2.md").read().rstrip() + "\n\n## This build\n\n"
+          notes += f"- Build number: `{m['build_number']}` (the GSI build of the same number, fitted)\n"
+          notes += f"- system.img: {m['image_bytes']:,} bytes = the JKM-LX2 system partition; {m['free_bytes'] // 2**20} MiB free; SHA-256 `{m['image_sha256']}`\n"
+          notes += f"- Generic GSI image it was fitted from: {m['derived_from_gsi_image_bytes']:,} bytes\n"
+          ok = sum(1 for c in v.get("checks", []) if c["ok"])
+          notes += f"- Static image checks: {ok}/{len(v.get('checks', []))} passed (verification.json)\n"
+          notes += "\n### Checksums\n\n```\n" + open("assets/SHA256SUMS").read().strip() + "\n```\n"
+          notes += "\n---\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n"
+          open("release-notes.md", "w").write(notes)
+          PY
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="Experience UI 1.0.2 — Huawei Y9 2019 (JKM-LX2)"
+          [[ "${{ inputs.prerelease }}" == true ]] && title="$title - pre-release"
+          bash scripts/ci/publish-release.sh '${{ inputs.tag }}' "$title" release-notes.md assets \
+            "${{ inputs.prerelease }}" false
+
+      - name: Publish and verify the OTA manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag='${{ inputs.tag }}'
+          zip="assets/$NAME.zip"
+          bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
+          python3 -I scripts/rom/make-ota-manifest.py --file "$zip" --target jkm-lx2 --variant jkm-lx2 \
+            --version 1.0.2 --display "Experience UI 1.0.2" \
+            --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$zip")" \
+            --repack-manifest assets/repack-manifest.json \
+            --changelog "Experience UI 1.0.2 for the Huawei Y9 2019, fitted to its system partition: Setup Wizard update (Google sign-in step on GApps builds)." \
+            ${{ inputs.boot_tested && '--boot-tested' || '' }} --out experience-ui-11-jkm-lx2.json
+          bash scripts/ci/publish-ota.sh experience-ui-11-jkm-lx2.json "$bn" "$tag"

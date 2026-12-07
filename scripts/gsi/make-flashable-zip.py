@@ -83,11 +83,6 @@ ui_print "(If it does not boot, disable AVB: fastboot --disable-verity --disable
 exit 0
 """
 
-UPDATER_SCRIPT = (
-    'ui_print("Experience UI 1.0.2 (Android 11 GSI)");\n'
-    'ui_print("Installation is handled by update-binary.");\n'
-)
-
 README = """Experience UI 1.0.2 - flashable zip ({name})
 ======================================================================
 
@@ -131,18 +126,36 @@ def main():
     ap.add_argument("--alias", required=True)
     ap.add_argument("--jarsigner", default="jarsigner")
     ap.add_argument("--manifest")
+    ap.add_argument("--update-binary", help="device installer template replacing the generic one; "
+                    "@IMAGE_BYTES@, @IMAGE_SHA256@ and @TITLE@ are filled in")
+    ap.add_argument("--readme", help="README template replacing the generic one ({name} is filled in)")
+    ap.add_argument("--title", default="Experience UI 1.0.2 (Android 11 GSI)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     unsigned = os.path.join(a.out, a.name + ".unsigned.zip")
     signed = os.path.join(a.out, a.name + ".zip")
 
+    update_binary, readme = UPDATE_BINARY, README
+    if a.update_binary:
+        sha = hashlib.sha256()
+        with open(a.image, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 22), b""):
+                sha.update(chunk)
+        update_binary = (open(a.update_binary).read().replace("@IMAGE_BYTES@", str(os.path.getsize(a.image)))
+                         .replace("@IMAGE_SHA256@", sha.hexdigest()).replace("@TITLE@", a.title))
+        if "@" + "IMAGE_" in update_binary or "@TITLE@" in update_binary:
+            sys.exit("unfilled placeholder in " + a.update_binary)
+    if a.readme:
+        readme = open(a.readme).read()
+    updater_script = f'ui_print("{a.title}");\nui_print("Installation is handled by update-binary.");\n'
+
     print(f"[zip] packaging {a.image} ({os.path.getsize(a.image) / 2**20:.0f} MiB)")
     with zipfile.ZipFile(unsigned, "w", zipfile.ZIP_DEFLATED, allowZip64=True, compresslevel=6) as z:
         zi = zipfile.ZipInfo("META-INF/com/google/android/update-binary")
         zi.external_attr = 0o755 << 16
-        z.writestr(zi, UPDATE_BINARY)
-        z.writestr("META-INF/com/google/android/updater-script", UPDATER_SCRIPT)
-        z.writestr("experience-README.txt", README.format(name=a.name))
+        z.writestr(zi, update_binary)
+        z.writestr("META-INF/com/google/android/updater-script", updater_script)
+        z.writestr("experience-README.txt", readme.format(name=a.name))
         if a.manifest and os.path.isfile(a.manifest):
             z.write(a.manifest, "experience-build-info.json")
         # The payload last, stored at a predictable name for the installer and fastboot.
