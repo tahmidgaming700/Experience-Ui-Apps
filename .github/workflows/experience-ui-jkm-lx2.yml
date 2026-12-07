@@ -4,7 +4,7 @@ name: Publish Experience UI JKM-LX2 (GSI fitted to the Huawei Y9 2019)
 # Huawei Y9 2019 (JKM-LX2) system partition (2,508,193,792 bytes, measured on the phone),
 # so its zip must not be flashed there. This takes the published, verified GSI image of
 # source_tag (no apps are rebuilt), points its updater at experience-ui-11-jkm-lx2.json,
-# resizes the filesystem to exactly the partition (fails if it does not fit), runs the
+# re-deduplicates identical blocks (as the base GSI ships; checked file by file), resizes the filesystem to exactly the partition (fails if it does not fit), runs the
 # static image checks and packages it in a TWRP zip whose installer checks the size and
 # the image's SHA-256 before writing, writes only the system partition (never vbmeta,
 # kernel, ramdisk or data) and verifies the written partition.
@@ -62,7 +62,8 @@ jobs:
 
       - name: Tools and workspace
         run: |
-          sudo apt-get install -y -qq e2fsprogs xz-utils > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq e2fsprogs xz-utils libext2fs-dev comerr-dev gcc > /dev/null
           sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
           df -h /mnt
 
@@ -84,7 +85,7 @@ jobs:
         run: |
           python3 -I scripts/gsi/fit-device-image.py --image "$WORK/gsi.img" --gsi-manifest "$WORK/repack-manifest.json" \
             --device jkm-lx2 --device-label "Huawei Y9 2019 (JKM-LX2)" --partition-bytes "$PARTITION_BYTES" \
-            --ota-manifest-url "$OTA_URL" --out "$WORK/out"
+            --ota-manifest-url "$OTA_URL" --dedup --out "$WORK/out"
           rm -f "$WORK/gsi.img"
 
       - name: Static image checks

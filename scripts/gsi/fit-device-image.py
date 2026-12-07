@@ -10,9 +10,11 @@ This takes the already-built and verified GSI system.img (no apps are rebuilt) a
 
   1. points ro.experience.updater.uri at the device's own OTA manifest, so the phone
      keeps receiving builds that fit it, and records ro.experience.device;
-  2. checks the filesystem (e2fsck), then resizes it to exactly the partition size with
-     resize2fs. resize2fs refuses when the contents do not fit, and this script then
-     fails: an image that does not fit is never produced;
+  2. checks the filesystem (e2fsck); with --dedup, shares identical data blocks again
+     with ext4-dedup.c (the base GSI ships deduplicated; unsharing it to edit it costs
+     ~700 MiB) and proves every path's content, type and mode are unchanged; then resizes
+     it to exactly the partition size with resize2fs. When the contents do not fit, this
+     script fails: an image that does not fit is never produced;
   3. requires --min-free-mb of free space left in the filesystem, checks it again
      (e2fsck -fn) and truncates the file to exactly the partition size;
   4. writes repack-manifest.json (the GSI's, plus the device fields and new size).
@@ -46,6 +48,39 @@ def log(msg):
     print(f"[fit] {msg}", flush=True)
 
 
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 22), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def tree_digest(image, tree):
+    """{path: (kind, mode, sha256 or link target)} of every path in the image (as in repack-tv-gsi.py)."""
+    shutil.rmtree(tree, ignore_errors=True)
+    os.makedirs(tree)
+    try:
+        r = subprocess.run(["debugfs", "-R", f'rdump / "{tree}"', image], capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.exit("debugfs rdump failed:\n" + r.stderr[-2000:])
+        out = {}
+        for root, dirs, files in os.walk(tree):
+            for name in dirs + files:
+                p = os.path.join(root, name)
+                rel = os.path.relpath(p, tree)
+                st = os.lstat(p)
+                if os.path.islink(p):
+                    out[rel] = ("l", st.st_mode, os.readlink(p))
+                elif os.path.isdir(p):
+                    out[rel] = ("d", st.st_mode, "")
+                else:
+                    out[rel] = ("f", st.st_mode, sha256_file(p))
+        return out
+    finally:
+        shutil.rmtree(tree, ignore_errors=True)
+
+
 def superblock(image):
     info = subprocess.run(["dumpe2fs", "-h", image], capture_output=True, text=True, check=True).stdout
     get = lambda k: re.search(rf"^{k}:\s+(.+)$", info, re.M).group(1).strip()
@@ -62,6 +97,9 @@ def main():
     ap.add_argument("--partition-bytes", type=int, required=True, help="exact size of the device's system partition")
     ap.add_argument("--ota-manifest-url", required=True)
     ap.add_argument("--min-free-mb", type=int, default=16, help="free space the fitted filesystem must keep")
+    ap.add_argument("--dedup", action="store_true",
+                    help="re-deduplicate with ext4-dedup.c (needs libext2fs-dev); the result mounts read-only only")
+    ap.add_argument("--cc", default=os.environ.get("CC", "cc"))
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
@@ -73,8 +111,15 @@ def main():
     gsi = json.load(open(a.gsi_manifest))
     os.makedirs(a.out, exist_ok=True)
     image = os.path.join(a.out, "system.img")
-    work = tempfile.mkdtemp(prefix="fit-")
+    work = tempfile.mkdtemp(prefix="fit-", dir=a.out)
     rp = load_repack()
+    dedup_tool = None
+    if a.dedup:
+        dedup_tool = os.path.join(work, "ext4-dedup")
+        r = subprocess.run([a.cc, "-O2", "-Wall", "-o", dedup_tool, os.path.join(HERE, "ext4-dedup.c"),
+                            "-lext2fs", "-lcom_err"], capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.exit("could not build scripts/gsi/ext4-dedup.c (install libext2fs-dev):\n" + r.stderr[-2000:])
     try:
         log(f"copying {a.image} ({os.path.getsize(a.image)} bytes)")
         shutil.copyfile(a.image, image)
@@ -113,8 +158,21 @@ def main():
         r = subprocess.run(["e2fsck", "-fy", image], capture_output=True, text=True)
         if r.returncode not in (0, 1):
             sys.exit("e2fsck found errors after editing:\n" + r.stdout[-3000:])
-        if target_blocks < sb["blocks"]:
-            r = subprocess.run(["resize2fs", image, str(target_blocks)], capture_output=True, text=True)
+        dedup = {"enabled": False}
+        if dedup_tool:
+            subprocess.run(["resize2fs", "-M", image], check=True, capture_output=True)
+            before = tree_digest(image, os.path.join(work, "tree-before"))
+            r = subprocess.run([dedup_tool, image], capture_output=True, text=True)
+            if r.returncode != 0:
+                sys.exit("ext4-dedup failed:\n" + r.stderr[-2000:])
+            log("dedup: " + r.stdout.strip())
+            dedup = {"enabled": True, "tool": "scripts/gsi/ext4-dedup.c", "summary": r.stdout.strip()}
+            # shared blocks but not yet the feature: resize2fs only remaps block numbers
+            subprocess.run(["resize2fs", "-f", "-M", image], check=True, capture_output=True)
+        cur = superblock(image)["blocks"]
+        if cur > target_blocks:
+            r = subprocess.run(["resize2fs", "-f" if dedup_tool else "-p", image, str(target_blocks)],
+                               capture_output=True, text=True)
             if r.returncode != 0:
                 sys.exit(f"the filesystem does not fit the {a.device} system partition "
                          f"({a.partition_bytes} bytes):\n{r.stdout}{r.stderr}")
@@ -123,7 +181,18 @@ def main():
         else:
             with open(image, "r+b") as f:
                 f.truncate(target_blocks * bs)
-            subprocess.run(["resize2fs", image, str(target_blocks)], check=True, capture_output=True)
+            subprocess.run(["resize2fs"] + (["-f"] if dedup_tool else []) + [image, str(target_blocks)],
+                           check=True, capture_output=True)
+        if dedup_tool:
+            r = subprocess.run([dedup_tool, "--mark", image], capture_output=True, text=True)
+            if r.returncode != 0:
+                sys.exit("ext4-dedup --mark failed:\n" + r.stderr[-2000:])
+            after = tree_digest(image, os.path.join(work, "tree-after"))
+            if after != before:
+                diff = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+                sys.exit("deduplication changed file contents or metadata:\n  " + "\n  ".join(diff[:20]))
+            dedup["files_compared"] = len(after)
+            log(f"dedup verified: {len(after)} paths have identical content, type and mode before and after")
         r = subprocess.run(["e2fsck", "-fn", image], capture_output=True, text=True)
         if r.returncode != 0:
             sys.exit("filesystem not clean after resizing:\n" + r.stdout[-3000:])
@@ -136,10 +205,6 @@ def main():
             sys.exit(f"only {free_mb:.1f} MiB would be free on {a.device} (need {a.min_free_mb} MiB)")
         log(f"fitted: {size} bytes, {free_mb:.0f} MiB free")
 
-        h = hashlib.sha256()
-        with open(image, "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 22), b""):
-                h.update(chunk)
         manifest = dict(gsi)
         manifest.update({
             "device": a.device,
@@ -147,7 +212,8 @@ def main():
             "derived_from_gsi_image_bytes": gsi.get("image_bytes"),
             "partition_bytes": a.partition_bytes,
             "image_bytes": size,
-            "image_sha256": h.hexdigest(),
+            "image_sha256": sha256_file(image),
+            "deduplication": dedup,
             "free_bytes": sb["free"] * bs,
             "ota_manifest_url": a.ota_manifest_url,
         })

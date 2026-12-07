@@ -40,8 +40,15 @@ only offers builds fitted to this phone.
 
 `.github/workflows/experience-ui-jkm-lx2.yml` takes the published, verified 1.0.2 GSI
 image (no apps rebuilt), points `ro.experience.updater.uri` at the JKM-LX2 manifest, adds
-`ro.experience.device=jkm-lx2`, and resizes the ext4 filesystem to exactly the partition
-size with `resize2fs` (`scripts/gsi/fit-device-image.py`). The build fails if the
-contents do not fit or would leave less than 16 MiB free.
+`ro.experience.device=jkm-lx2`, shares identical data blocks again with
+`scripts/gsi/ext4-dedup.c` (AndyYan's base GSI ships deduplicated this way; editing it
+unshares them and costs ~700 MiB) and resizes the ext4 filesystem to exactly the partition
+size (`scripts/gsi/fit-device-image.py`). Every file's content, type and mode is compared
+before and after the deduplication. The build fails if anything changed, if the contents
+do not fit, or if less than 16 MiB would be free.
+
+Like the base GSI, the deduplicated system partition mounts **read-only**: remounting
+`/system` read-write (for example to edit files in it) does not work. Root via phh-su is
+unaffected.
 
 Not boot-tested by CI.
