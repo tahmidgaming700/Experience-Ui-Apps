@@ -32,7 +32,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 
@@ -55,8 +55,11 @@ jobs:
           # Tests run on SDK 30; Robolectric also loads the compileSdk (35) runtime for resources.
           for v in 11-robolectric-6757853-i7 15-robolectric-12650502-i7; do
             j=android-all-instrumented-$v.jar
-            curl -fL --retry 6 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/robolectric/$j" \
-              "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$j"
+            p="org/robolectric/android-all-instrumented/$v/$j"
+            # Google's Maven Central mirror first: Central rate-limits runners (HTTP 429).
+            curl -fL --max-time 600 --retry 3 --retry-delay 10 -o "$RUNNER_TEMP/robolectric/$j" \
+              "https://maven-central.storage-download.googleapis.com/maven2/$p" \
+              || curl -fL --max-time 600 --retry 3 --retry-delay 30 -o "$RUNNER_TEMP/robolectric/$j" "https://repo1.maven.org/maven2/$p"
           done
           ls -la "$RUNNER_TEMP/robolectric"
 
