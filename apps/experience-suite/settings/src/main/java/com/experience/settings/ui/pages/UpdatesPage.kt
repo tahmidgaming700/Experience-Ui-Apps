@@ -414,7 +414,8 @@ private fun TwrpInstall(state: DownloadState.Ready, actions: InstallActions) {
     when (val i = actions.install) {
         InstallState.Idle -> {
             Text(
-                "Settings will ask for root, tell TWRP to install this zip (OpenRecoveryScript) and reboot into recovery. " +
+                "Settings will ask for root, move the zip to the microSD card if it isn't there yet (TWRP can't read encrypted " +
+                    "internal storage), tell TWRP to install it (OpenRecoveryScript) and reboot into recovery. " +
                     "When TWRP shows the result, tap Reboot System.",
                 style = MaterialTheme.typography.bodyMedium,
             )

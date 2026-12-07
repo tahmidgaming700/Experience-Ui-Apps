@@ -24,6 +24,23 @@ class OpenRecoveryTest {
         assertEquals("/data/media/10/x.zip", OpenRecovery.recoveryPath("/storage/emulated/10/x.zip"))
     }
 
+    @Test fun mapsTheMicroSdCardToExternalSd() {
+        val sd = "/storage/6471-1425/Android/data/com.experience.settings/files/updates/a.zip"
+        assertEquals("/external_sd/Android/data/com.experience.settings/files/updates/a.zip", OpenRecovery.recoveryPath(sd))
+        assertEquals("/external_sd/ExperienceUI/a.zip", OpenRecovery.recoveryPath("/mnt/media_rw/6471-1425/ExperienceUI/a.zip"))
+        assertNull(OpenRecovery.removableRelative("/storage/emulated/0/a.zip"))
+        assertNull(OpenRecovery.removableRelative("/storage/self/primary/a.zip"))
+        assertNull(OpenRecovery.removableRelative("/storage/6471-1425"))
+        assertFalse(OpenRecovery.needsDataDecryption(sd))
+        assertTrue(OpenRecovery.needsDataDecryption("/storage/emulated/0/a.zip"))
+    }
+
+    @Test fun rootScriptChecksTheZipAtItsAndroidPath() {
+        val s = OpenRecovery.rootScript("/external_sd/u/a.zip", reboot = false, zipAndroidPath = "/storage/6471-1425/u/a.zip")
+        assertTrue(s.contains("[ -f '/storage/6471-1425/u/a.zip' ]"))
+        assertTrue(s.contains("install /external_sd/u/a.zip"))
+    }
+
     @Test fun scriptOnlyInstalls() {
         assertEquals("install /data/media/0/a.zip\n", OpenRecovery.script("/data/media/0/a.zip"))
         try { OpenRecovery.script("/data/a.zip\nwipe data"); fail("newline accepted") } catch (_: IllegalArgumentException) {}

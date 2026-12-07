@@ -2,6 +2,7 @@ package com.experience.settings.update
 
 import android.content.Context
 import android.os.Build
+import android.os.Environment
 import android.util.Log
 import com.experience.design.system.SystemInfo
 import com.experience.design.tv.Tv
@@ -123,8 +124,59 @@ object Updater {
         }
     }
 
-    fun downloadsDir(context: Context): File =
+    /**
+     * Where updates are saved: Settings' folder on the microSD card when one is inserted
+     * (/storage/<uuid>/Android/data/com.experience.settings/files/updates, no storage
+     * permission needed), else internal storage. TWRP builds without FBE decryption, such as
+     * the JKM ExperienceTWRP, can only read the zip from the microSD card.
+     */
+    fun downloadsDir(context: Context): File = sdCardDir(context) ?: internalDir(context)
+
+    private fun internalDir(context: Context): File =
         (context.getExternalFilesDir("updates") ?: File(context.filesDir, "updates")).apply { mkdirs() }
+
+    /** Settings' updates folder on a mounted, writable microSD card, or null. */
+    fun sdCardDir(context: Context): File? = context.getExternalFilesDirs("updates").asSequence()
+        .filterNotNull()
+        .filter { runCatching { Environment.isExternalStorageRemovable(it) && Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }.getOrDefault(false) }
+        .firstOrNull { it.mkdirs() || it.isDirectory }
+
+    /**
+     * /data is encrypted, so a TWRP without decryption (most builds for GSI phones, including
+     * the JKM ExperienceTWRP) can't read internal storage: the zip must be on the microSD card.
+     */
+    private val dataEncrypted: Boolean get() = SystemInfo.prop("ro.crypto.state") == "encrypted"
+
+    fun isOnSdCard(file: File): Boolean = OpenRecovery.removableRelative(file.absolutePath) != null
+
+    /**
+     * Moves a verified update from internal storage to the microSD card: copies it next to
+     * the card's copy as .part, checks the copy's SHA-256, renames it and deletes the
+     * original. Returns the file to use (the original if there's no card or it fails).
+     */
+    private fun moveToSdCard(context: Context, file: File, expectedSha: String?): File {
+        if (isOnSdCard(file)) return file
+        val dir = sdCardDir(context) ?: return file
+        val target = File(dir, file.name)
+        val part = File(dir, "${file.name}.part")
+        try {
+            if (dir.usableSpace < file.length() + (16L shl 20)) {
+                Log.w(TAG, "microSD has ${dir.usableSpace} bytes free, need ${file.length()}")
+                return file
+            }
+            file.inputStream().use { input -> part.outputStream().use { input.copyTo(it, 256 * 1024) } }
+            if (part.length() != file.length() || (expectedSha != null && sha256(part) != expectedSha)) {
+                part.delete(); Log.w(TAG, "copy of ${file.name} to microSD didn't verify"); return file
+            }
+            target.delete()
+            if (!part.renameTo(target)) { part.delete(); return file }
+            file.delete()
+            Log.i(TAG, "moved ${file.name} to ${target.absolutePath}")
+            return target
+        } catch (e: IOException) {
+            part.delete(); Log.w(TAG, "moving ${file.name} to microSD failed", e); return file
+        }
+    }
 
     /**
      * Devices whose system lives in a dynamic "super" partition can't have it written by a
@@ -149,7 +201,8 @@ object Updater {
     fun startDownload(context: Context, build: ChannelBuild, method: InstallMethod = InstallMethod.Fastboot) {
         if (downloadJob?.isActive == true) return
         if (build.url == null || build.sha256 == null) return
-        val dir = downloadsDir(context.applicationContext)
+        val appContext = context.applicationContext
+        val dir = downloadsDir(appContext)
         _install.value = InstallState.Idle
         downloadJob = scope.launch {
             var part: File? = null
@@ -159,9 +212,15 @@ object Updater {
                 val expected = art.sha256
                 val target = File(dir, art.fileName)
                 part = File(dir, "${art.fileName}.part")
-                // Reuse a previously verified download.
+                // Reuse a previously verified download (moving one saved on internal storage
+                // before a microSD card was used to the card).
                 if (target.isFile && sha256(target) == expected) {
                     _download.value = DownloadState.Ready(target, build, expected); return@launch
+                }
+                val old = File(internalDir(appContext), art.fileName)
+                if (old != target && old.isFile && sha256(old) == expected) {
+                    _download.value = DownloadState.Verifying
+                    _download.value = DownloadState.Ready(moveToSdCard(appContext, old, expected), build, expected); return@launch
                 }
                 _download.value = DownloadState.Downloading(0, art.size)
                 val digest = MessageDigest.getInstance("SHA-256")
@@ -225,7 +284,8 @@ object Updater {
      */
     fun installWithTwrp(context: Context, ready: DownloadState.Ready) {
         if (installJob?.isActive == true) return
-        val prefs = context.applicationContext.getSharedPreferences("updates", Context.MODE_PRIVATE)
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences("updates", Context.MODE_PRIVATE)
         installJob = scope.launch {
             if (Root.findSu() == null) {
                 _install.value = InstallState.NeedsRoot("This device has no su binary, so the updater can't hand the zip to TWRP.")
@@ -241,10 +301,25 @@ object Updater {
                 _install.value = InstallState.Failed("The downloaded file no longer matches its checksum. Delete it and download again.")
                 return@launch
             }
+            var file = ready.file
+            if (!isOnSdCard(file) && sdCardDir(appContext) != null) {
+                _install.value = InstallState.Working("Moving the update to the microSD card…")
+                file = moveToSdCard(appContext, file, ready.sha256)
+                if (file != ready.file) _download.value = ready.copy(file = file)
+            }
+            if (OpenRecovery.needsDataDecryption(file.absolutePath) && dataEncrypted) {
+                _install.value = InstallState.Failed(
+                    if (sdCardDir(appContext) == null)
+                        "Insert a microSD card and try again. This phone's storage is encrypted and TWRP can't read it, so the update has to be on the microSD card."
+                    else
+                        "Couldn't move the update to the microSD card (is it full?). TWRP can't read this phone's encrypted storage. Free some space on the card and try again."
+                )
+                return@launch
+            }
             _install.value = InstallState.Working("Writing OpenRecoveryScript and rebooting to TWRP…")
             prefs.edit().putString("pending_build", ready.build.buildNumber).putString("pending_from", installedBuild).commit()
-            val zip = OpenRecovery.recoveryPath(ready.file.absolutePath)
-            val r = Root.run(OpenRecovery.rootScript(zip))
+            val zip = OpenRecovery.recoveryPath(file.absolutePath)
+            val r = Root.run(OpenRecovery.rootScript(zip, zipAndroidPath = file.absolutePath))
             Log.i(TAG, "ORS exit ${r.exitCode}: ${r.output}")
             // On success the device is rebooting; we only get here to report a failure.
             if (r.exitCode == 6 && r.output.contains("ORS_OK")) {
