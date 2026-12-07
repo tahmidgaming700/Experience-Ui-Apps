@@ -237,7 +237,7 @@ def main():
         rep.check("display ID starts with Experience UI 1.0.3", info["ro.build.display.id"].startswith("Experience UI 1.0.3"),
                   info["ro.build.display.id"])
         bn = info["ro.experience.build.number"]
-        rep.check("Experience build number", re.fullmatch(r"EXP1\.0\.2\.\d{12}\.(userdebug|user|eng)", bn) is not None, bn)
+        rep.check("Experience build number", re.fullmatch(r"EXP1\.0\.3\.\d{12}\.(userdebug|user|eng)", bn) is not None, bn)
         if a.expect_build_number:
             rep.check("build number matches expected", bn == a.expect_build_number, a.expect_build_number)
         if a.profile == "gsi":
