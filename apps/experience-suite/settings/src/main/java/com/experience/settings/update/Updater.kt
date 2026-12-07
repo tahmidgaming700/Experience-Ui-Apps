@@ -30,16 +30,26 @@ sealed interface DownloadState {
     data object Idle : DownloadState
     data class Downloading(val done: Long, val total: Long) : DownloadState
     data object Verifying : DownloadState
-    data class Ready(val file: File, val build: ChannelBuild) : DownloadState
+    /** [sha256]: the verified checksum of [file] (the image's or the recovery zip's). */
+    data class Ready(val file: File, val build: ChannelBuild, val sha256: String? = build.sha256) : DownloadState
     data class Failed(val message: String) : DownloadState
+}
+
+sealed interface InstallState {
+    data object Idle : InstallState
+    data class Working(val step: String) : InstallState
+    /** No su, or su refused this app: show how to enable phh-su. */
+    data class NeedsRoot(val reason: String) : InstallState
+    data class Failed(val message: String) : InstallState
 }
 
 /**
  * The Experience "foundation" updater: fetches the OTA manifest, compares build
  * numbers and downloads + verifies the GSI image. It runs in an app-wide scope so a
  * download continues while the user leaves the screen (as long as the process lives).
- * It never flashes anything: an Android 11 GSI cannot install itself safely, so the
- * UI shows the fastbootd steps instead.
+ * It never writes partitions itself. Two install paths: the system image with fastbootd
+ * steps for a computer, or the recovery zip handed to TWRP through OpenRecoveryScript
+ * (root required, see [installWithTwrp]).
  */
 object Updater {
     private const val TAG = "ExperienceUpdater"
@@ -51,6 +61,9 @@ object Updater {
     val check: StateFlow<CheckState> = _check
     private val _download = MutableStateFlow<DownloadState>(DownloadState.Idle)
     val download: StateFlow<DownloadState> = _download
+    private val _install = MutableStateFlow<InstallState>(InstallState.Idle)
+    val install: StateFlow<InstallState> = _install
+    private var installJob: Job? = null
 
     /**
      * The OTA manifest of this device ([UpdateLogic.selectManifestUrl]):
@@ -95,7 +108,7 @@ object Updater {
     }
 
     private fun fetch(url: String): String {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+        val conn = (URL(art.url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000; readTimeout = 20_000
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Cache-Control", "no-cache")
@@ -113,28 +126,51 @@ object Updater {
     fun downloadsDir(context: Context): File =
         (context.getExternalFilesDir("updates") ?: File(context.filesDir, "updates")).apply { mkdirs() }
 
-    fun startDownload(context: Context, build: ChannelBuild) {
+    /**
+     * Devices whose system lives in a dynamic "super" partition can't have it written by a
+     * recovery zip; they install with fastbootd.
+     */
+    val hasDynamicPartitions: Boolean get() = SystemInfo.prop("ro.boot.dynamic_partitions") == "true"
+
+    fun defaultMethod(): InstallMethod = if (hasDynamicPartitions) InstallMethod.Fastboot else InstallMethod.Twrp
+
+    /** The recovery zip of [build]: from the manifest, else the .zip published next to the image. */
+    private fun resolveRecoveryZip(build: ChannelBuild): Artifact {
+        build.recoveryZip?.let { return it }
+        val url = UpdateLogic.siblingZipUrl(build.url) ?: throw IOException("this build has no recovery zip")
+        val sha = try {
+            UpdateLogic.parseSha256File(fetch("$url.sha256"))
+        } catch (e: IOException) {
+            throw IOException("no recovery zip is published for build ${build.buildNumber}")
+        } ?: throw IOException("the recovery zip's checksum file is malformed")
+        return Artifact(url, sha, 0L)
+    }
+
+    fun startDownload(context: Context, build: ChannelBuild, method: InstallMethod = InstallMethod.Fastboot) {
         if (downloadJob?.isActive == true) return
-        val url = build.url ?: return
-        val expected = build.sha256 ?: return
-        val name = build.fileName ?: "experience-update.img.xz"
+        if (build.url == null || build.sha256 == null) return
         val dir = downloadsDir(context.applicationContext)
-        val target = File(dir, name)
-        val part = File(dir, "$name.part")
+        _install.value = InstallState.Idle
         downloadJob = scope.launch {
+            var part: File? = null
             try {
+                _download.value = DownloadState.Downloading(0, if (method == InstallMethod.Fastboot) build.size else 0)
+                val art = if (method == InstallMethod.Twrp) resolveRecoveryZip(build) else build.image!!
+                val expected = art.sha256
+                val target = File(dir, art.fileName)
+                part = File(dir, "${art.fileName}.part")
                 // Reuse a previously verified download.
                 if (target.isFile && sha256(target) == expected) {
-                    _download.value = DownloadState.Ready(target, build); return@launch
+                    _download.value = DownloadState.Ready(target, build, expected); return@launch
                 }
-                _download.value = DownloadState.Downloading(0, build.size)
+                _download.value = DownloadState.Downloading(0, art.size)
                 val digest = MessageDigest.getInstance("SHA-256")
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 15_000; readTimeout = 30_000 }
+                val conn = (URL(art.url).openConnection() as HttpURLConnection).apply { connectTimeout = 15_000; readTimeout = 30_000 }
                 try {
                     if (conn.responseCode !in 200..299) throw IOException("HTTP ${conn.responseCode}")
-                    val total = conn.contentLengthLong.takeIf { it > 0 } ?: build.size
+                    val total = conn.contentLengthLong.takeIf { it > 0 } ?: art.size
                     conn.inputStream.use { input ->
-                        part.outputStream().use { out ->
+                        part!!.outputStream().use { out ->
                             val buf = ByteArray(256 * 1024)
                             var done = 0L
                             var lastEmit = 0L
@@ -155,19 +191,19 @@ object Updater {
                 _download.value = DownloadState.Verifying
                 val actual = UpdateLogic.hex(digest.digest())
                 if (actual != expected) {
-                    part.delete()
+                    part!!.delete()
                     _download.value = DownloadState.Failed("Checksum mismatch: the downloaded file is corrupt or was tampered with, so it was deleted.")
                     return@launch
                 }
                 target.delete()
-                if (!part.renameTo(target)) throw IOException("couldn't save ${target.name}")
-                _download.value = DownloadState.Ready(target, build)
+                if (!part!!.renameTo(target)) throw IOException("couldn't save ${target.name}")
+                _download.value = DownloadState.Ready(target, build, expected)
             } catch (e: CancellationException) {
-                part.delete()
+                part?.delete()
                 _download.value = DownloadState.Idle
                 throw e
             } catch (e: IOException) {
-                part.delete()
+                part?.delete()
                 _download.value = DownloadState.Failed("Download failed: ${e.message ?: e.javaClass.simpleName}")
             }
         }
@@ -178,7 +214,47 @@ object Updater {
     fun deleteDownload(file: File) {
         file.delete()
         _download.value = DownloadState.Idle
+        _install.value = InstallState.Idle
     }
+
+    /**
+     * Hands a verified recovery zip to TWRP: asks su for root, writes
+     * /cache/recovery/openrecoveryscript (or /data/cache/... on devices without a cache
+     * partition) with "install <zip>", then reboots to recovery. TWRP installs the zip on
+     * boot and stays on its result screen. Needs TWRP (stock or Lineage recovery ignore ORS).
+     */
+    fun installWithTwrp(context: Context, ready: DownloadState.Ready) {
+        if (installJob?.isActive == true) return
+        val prefs = context.applicationContext.getSharedPreferences("updates", Context.MODE_PRIVATE)
+        installJob = scope.launch {
+            if (Root.findSu() == null) {
+                _install.value = InstallState.NeedsRoot("This device has no su binary, so the updater can't hand the zip to TWRP.")
+                return@launch
+            }
+            _install.value = InstallState.Working("Requesting root access (${Root.providerName()})…")
+            if (!Root.isGranted()) {
+                _install.value = InstallState.NeedsRoot("Root access was denied or not answered. Settings needs root to write TWRP's OpenRecoveryScript.")
+                return@launch
+            }
+            _install.value = InstallState.Working("Verifying the download again…")
+            if (sha256(ready.file) != ready.sha256) {
+                _install.value = InstallState.Failed("The downloaded file no longer matches its checksum. Delete it and download again.")
+                return@launch
+            }
+            _install.value = InstallState.Working("Writing OpenRecoveryScript and rebooting to TWRP…")
+            prefs.edit().putString("pending_build", ready.build.buildNumber).putString("pending_from", installedBuild).commit()
+            val zip = OpenRecovery.recoveryPath(ready.file.absolutePath)
+            val r = Root.run(OpenRecovery.rootScript(zip))
+            Log.i(TAG, "ORS exit ${r.exitCode}: ${r.output}")
+            // On success the device is rebooting; we only get here to report a failure.
+            if (!r.ok || !r.output.contains("ORS_OK")) {
+                prefs.edit().remove("pending_build").remove("pending_from").apply()
+                _install.value = InstallState.Failed("Couldn't prepare TWRP (exit ${r.exitCode}): ${r.output.lines().lastOrNull { it.isNotBlank() } ?: "no output"}")
+            }
+        }
+    }
+
+    fun dismissInstallError() { _install.value = InstallState.Idle }
 
     private fun sha256(file: File): String {
         val md = MessageDigest.getInstance("SHA-256")

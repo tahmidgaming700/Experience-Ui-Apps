@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Button
@@ -59,18 +60,34 @@ import com.experience.settings.ui.PageScaffold
 import com.experience.settings.update.ChannelBuild
 import com.experience.settings.update.CheckState
 import com.experience.settings.update.DownloadState
+import com.experience.settings.update.InstallMethod
+import com.experience.settings.update.InstallState
 import com.experience.settings.update.UpdateLogic
 import com.experience.settings.update.UpdateStatus
 import com.experience.settings.update.Updater
 
 private fun prefs(context: Context) = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
 
+/** Outcome of the last TWRP install, seen on the first visit after it. */
+internal data class LastInstall(val installed: Boolean, val target: String)
+
+/** Reads (and clears) the pending TWRP install recorded by [Updater.installWithTwrp]. */
+private fun takeLastInstall(context: Context): LastInstall? {
+    val p = prefs(context)
+    val target = p.getString("pending_build", null) ?: return null
+    p.edit().remove("pending_build").remove("pending_from").apply()
+    return LastInstall(installed = Updater.installedBuild == target, target = target)
+}
+
 @Composable
 fun UpdatesPage(onBack: (() -> Unit)?) {
     val context = LocalContext.current
     var channel by remember { mutableStateOf(prefs(context).getString("channel", null) ?: Updater.defaultChannel()) }
+    var method by remember { mutableStateOf(InstallMethod.of(prefs(context).getString("method", null)) ?: Updater.defaultMethod()) }
+    var lastInstall by remember { mutableStateOf(takeLastInstall(context)) }
     val check by Updater.check.collectAsState()
     val download by Updater.download.collectAsState()
+    val install by Updater.install.collectAsState()
     LaunchedEffect(channel) { Updater.check(context, channel) }
     UpdatesContent(
         onBack = onBack,
@@ -79,6 +96,12 @@ fun UpdatesPage(onBack: (() -> Unit)?) {
         check = check,
         download = download,
         onCheck = { Updater.check(context, channel) },
+        method = method,
+        onMethod = { m -> method = m; prefs(context).edit().putString("method", m.key).apply() },
+        install = install,
+        onInstallTwrp = { ready -> Updater.installWithTwrp(context, ready) },
+        lastInstall = lastInstall,
+        onDismissLastInstall = { lastInstall = null },
     )
 }
 
@@ -100,20 +123,77 @@ internal fun UpdatesContent(
     check: CheckState,
     download: DownloadState,
     onCheck: () -> Unit,
+    method: InstallMethod = InstallMethod.Fastboot,
+    onMethod: (InstallMethod) -> Unit = {},
+    install: InstallState = InstallState.Idle,
+    onInstallTwrp: (DownloadState.Ready) -> Unit = {},
+    lastInstall: LastInstall? = null,
+    onDismissLastInstall: () -> Unit = {},
 ) {
     val tv = LocalIsTv.current
+    val actions = InstallActions(method, install, onInstallTwrp)
     PageScaffold("System updates", onBack) {
+        lastInstall?.let { LastInstallNotice(it, onDismissLastInstall) }
         if (tv) {
-            CheckResult(channel, check, download, onCheck, tv = true)
+            CheckResult(channel, check, download, onCheck, tv = true, actions)
             InstalledGroup()
             ChannelPicker(channel, onChannel)
+            MethodPicker(method, onMethod, download)
         } else {
             InstalledGroup()
             ChannelPicker(channel, onChannel)
+            MethodPicker(method, onMethod, download)
             Spacer(Modifier.height(8.dp))
-            CheckResult(channel, check, download, onCheck, tv = false)
+            CheckResult(channel, check, download, onCheck, tv = false, actions)
         }
     }
+}
+
+/** Install method, TWRP state and the TWRP action, passed down to the download section. */
+private class InstallActions(val method: InstallMethod, val install: InstallState, val onInstallTwrp: (DownloadState.Ready) -> Unit)
+
+@Composable
+private fun LastInstallNotice(last: LastInstall, onDismiss: () -> Unit) {
+    if (last.installed) {
+        Notice(Icons.Outlined.CheckCircle, "Update installed", "TWRP installed build ${last.target}.")
+    } else {
+        Notice(
+            Icons.Outlined.Warning, "The TWRP install didn't change the system",
+            "This is still build ${Updater.installedBuild}. TWRP may have stopped with a message: devices with dynamic partitions " +
+                "must flash the image from fastbootd, and a recovery other than TWRP ignores OpenRecoveryScript. " +
+                "You can install the zip from TWRP's Install menu, or switch the install method to Fastboot (PC).",
+        )
+    }
+    TextButton(onClick = onDismiss) { Text("Dismiss") }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MethodPicker(method: InstallMethod, onMethod: (InstallMethod) -> Unit, download: DownloadState) {
+    // Switching mid-download would mislabel the file being fetched.
+    val busy = download is DownloadState.Downloading || download is DownloadState.Verifying
+    SectionHeader("Install method")
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        InstallMethod.entries.forEachIndexed { i, m ->
+            SegmentedButton(
+                selected = method == m,
+                enabled = !busy,
+                onClick = { onMethod(m) },
+                shape = SegmentedButtonDefaults.itemShape(i, InstallMethod.entries.size),
+                label = { Text(m.label) },
+            )
+        }
+    }
+    val text = when (method) {
+        InstallMethod.Twrp -> "Downloads the recovery zip and installs it with TWRP automatically (OpenRecoveryScript). " +
+            "Needs TWRP as your recovery and root (phh-su or Magisk)." +
+            (if (Updater.hasDynamicPartitions) " This device uses dynamic partitions, so the zip can't write the system partition: use Fastboot (PC)." else "")
+        InstallMethod.Fastboot -> "Downloads the system image; you flash it from a computer in fastbootd."
+    }
+    Text(
+        text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 @Composable
@@ -154,14 +234,14 @@ private fun ChannelPicker(channel: String, onChannel: (String) -> Unit) {
  * the Download button, download progress follows right under it, then the build details.
  */
 @Composable
-private fun CheckResult(channel: String, check: CheckState, download: DownloadState, onCheck: () -> Unit, tv: Boolean) {
+private fun CheckResult(channel: String, check: CheckState, download: DownloadState, onCheck: () -> Unit, tv: Boolean, actions: InstallActions) {
     val context = LocalContext.current
     val available = (check as? CheckState.Done)?.status as? UpdateStatus.Available
     val downloadBuild = available?.build ?: (download as? DownloadState.Ready)?.build
     if (tv) Spacer(Modifier.height(12.dp))
     StatusCard(
         check, onCheck, tv,
-        onDownload = if (tv && available != null && download is DownloadState.Idle) ({ Updater.startDownload(context, available.build) }) else null,
+        onDownload = if (tv && available != null && download is DownloadState.Idle) ({ Updater.startDownload(context, available.build, actions.method) }) else null,
     )
 
     val build = when (val c = check) {
@@ -181,7 +261,7 @@ private fun CheckResult(channel: String, check: CheckState, download: DownloadSt
     if (tv && untested) untestedNotice()
     if (tv && downloadBuild != null && download !is DownloadState.Idle) {
         Spacer(Modifier.height(12.dp))
-        DownloadSection(context, downloadBuild, download)
+        DownloadSection(context, downloadBuild, download, actions)
     }
 
     if (build != null) {
@@ -196,7 +276,7 @@ private fun CheckResult(channel: String, check: CheckState, download: DownloadSt
 
     if (!tv && downloadBuild != null) {
         Spacer(Modifier.height(16.dp))
-        DownloadSection(context, downloadBuild, download)
+        DownloadSection(context, downloadBuild, download, actions)
     }
 }
 
@@ -252,13 +332,17 @@ private fun StatusCard(check: CheckState, onCheck: () -> Unit, tv: Boolean, onDo
 }
 
 @Composable
-private fun DownloadSection(context: Context, build: ChannelBuild, state: DownloadState) {
+private fun DownloadSection(context: Context, build: ChannelBuild, state: DownloadState, actions: InstallActions) {
     Surface(shape = ExperienceShape.listSingle, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (state) {
                 DownloadState.Idle -> {
-                    Text("Downloads to this app's storage and is verified with SHA-256 before use.", style = MaterialTheme.typography.bodyMedium)
-                    Button(onClick = { Updater.startDownload(context, build) }) { Text("Download") }
+                    Text(
+                        (if (actions.method == InstallMethod.Twrp) "Downloads the recovery zip" else "Downloads the system image") +
+                            " to this app's storage and verifies it with SHA-256 before use.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Button(onClick = { Updater.startDownload(context, build, actions.method) }) { Text("Download") }
                 }
                 is DownloadState.Downloading -> {
                     val fraction = if (state.total > 0) (state.done.toFloat() / state.total).coerceIn(0f, 1f) else null
@@ -276,30 +360,32 @@ private fun DownloadSection(context: Context, build: ChannelBuild, state: Downlo
                         Spacer(Modifier.size(8.dp))
                         Text(state.message, color = MaterialTheme.colorScheme.error)
                     }
-                    Button(onClick = { Updater.startDownload(context, build) }) { Text("Try again") }
+                    Button(onClick = { Updater.startDownload(context, build, actions.method) }) { Text("Try again") }
                 }
-                is DownloadState.Ready -> InstallInstructions(state)
+                is DownloadState.Ready -> InstallInstructions(state, actions)
             }
         }
     }
 }
 
 @Composable
-private fun InstallInstructions(state: DownloadState.Ready) {
+private fun InstallInstructions(state: DownloadState.Ready, actions: InstallActions) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.size(8.dp))
         Text("Downloaded and verified", style = MaterialTheme.typography.titleMedium)
     }
+    val zip = state.file.name.endsWith(".zip")
+    if (zip) TwrpInstall(state, actions)
     Text(
-        if (state.file.name.endsWith(".zip")) "Install it from recovery. This app never flashes the device itself."
+        if (zip) "Or install it yourself from recovery:"
         else "Experience UI is a generic system image: it is installed by flashing from a computer. This app never flashes the device itself.",
         style = MaterialTheme.typography.bodyMedium,
     )
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("File: ${state.file.absolutePath}", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-            state.build.sha256?.let { Text("SHA-256: $it", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+            state.sha256?.let { Text("SHA-256: $it", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
             UpdateLogic.installSteps(state.file.name, state.file.parentFile?.absolutePath).forEachIndexed { i, step ->
                 Text("${i + 1}. $step", style = MaterialTheme.typography.bodyMedium)
             }
@@ -320,4 +406,52 @@ private fun Notice(icon: ImageVector, title: String, body: String) {
             }
         }
     }
+}
+
+/** "Install with TWRP now": root check, OpenRecoveryScript, reboot to recovery. */
+@Composable
+private fun TwrpInstall(state: DownloadState.Ready, actions: InstallActions) {
+    when (val i = actions.install) {
+        InstallState.Idle -> {
+            Text(
+                "Settings will ask for root, tell TWRP to install this zip (OpenRecoveryScript) and reboot into recovery. " +
+                    "When TWRP shows the result, tap Reboot System.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Button(onClick = { actions.onInstallTwrp(state) }) { Text("Install with TWRP now") }
+        }
+        is InstallState.Working -> {
+            Text(i.step)
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        is InstallState.NeedsRoot -> {
+            Text(i.reason, color = MaterialTheme.colorScheme.error)
+            RootHelp()
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { actions.onInstallTwrp(state) }) { Text("Try again") }
+                TextButton(onClick = Updater::dismissInstallError) { Text("Dismiss") }
+            }
+        }
+        is InstallState.Failed -> {
+            Text(i.message, color = MaterialTheme.colorScheme.error)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { actions.onInstallTwrp(state) }) { Text("Try again") }
+                TextButton(onClick = Updater::dismissInstallError) { Text("Dismiss") }
+            }
+        }
+    }
+}
+
+/** How to turn on root on the bgS ("S" = phh Superuser) build. */
+@Composable
+private fun RootHelp() {
+    Notice(
+        Icons.Outlined.Info, "Turning on root (phh-su)",
+        "Experience UI arm64_bgS includes phh's su. Apps only get root once phh's Superuser app is installed:\n" +
+            "1. Install \"Phh's SuperUser\" (package me.phh.superuser) from F-Droid or IzzyOnDroid.\n" +
+            "2. Open it once.\n" +
+            "3. Come back here and tap Try again, then Allow on the root prompt.\n" +
+            "If there is no su at all, root was removed (Phh Treble Settings › Misc › Securize); reflash the image to get it back. " +
+            "Don't install Magisk on top of phh-su: they don't work together.",
+    )
 }

@@ -17,9 +17,35 @@ data class ChannelBuild(
     val sha256: String?,
     val changelog: String,
     val bootTested: Boolean,
+    /**
+     * The same build as a TWRP-installable zip (optional "recovery_zip" object of the
+     * manifest). When absent, [UpdateLogic.siblingZipUrl] derives it from [url].
+     */
+    val recoveryZip: Artifact? = null,
 ) {
     /** File name used for the download (last URL path segment). */
     val fileName: String? get() = url?.substringBefore('?')?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+
+    /** The system image download, or null when no build is published. */
+    val image: Artifact? get() = if (url != null && sha256 != null) Artifact(url, sha256, size) else null
+}
+
+/** One downloadable file: HTTPS URL, lower-case SHA-256, size in bytes (0 = unknown). */
+data class Artifact(val url: String, val sha256: String, val size: Long) {
+    val fileName: String get() = url.substringBefore('?').substringAfterLast('/').ifBlank { "experience-update.bin" }
+    val isZip: Boolean get() = fileName.endsWith(".zip")
+}
+
+/** How the user installs a downloaded update. */
+enum class InstallMethod(val key: String, val label: String) {
+    /** Recovery zip, installed by TWRP through OpenRecoveryScript (needs root). */
+    Twrp("twrp", "TWRP"),
+    /** System image, flashed from a computer in fastbootd. */
+    Fastboot("fastboot", "Fastboot (PC)");
+
+    companion object {
+        fun of(key: String?): InstallMethod? = entries.firstOrNull { it.key == key }
+    }
 }
 
 data class UpdateManifest(
@@ -121,8 +147,35 @@ object UpdateLogic {
             sha256 = sha?.lowercase(),
             changelog = c.optString("changelog", ""),
             bootTested = c.optBoolean("boot_tested", false),
+            recoveryZip = c.optJSONObject("recovery_zip")?.let { z ->
+                val zu = z.optString("url", "")
+                val zs = z.optString("sha256", "")
+                if (!zu.startsWith("https://")) throw ManifestException("Channel \"$name\" recovery zip must use HTTPS")
+                if (!SHA256.matches(zs)) throw ManifestException("Channel \"$name\" recovery zip has no valid SHA-256 checksum")
+                Artifact(zu, zs.lowercase(), z.optLong("size", 0L))
+            },
         )
     }
+
+    /**
+     * Release pages publish the recovery zip next to the image under the same name
+     * (ExperienceUI-1.0.2-arm64_bgS.img.xz -> ExperienceUI-1.0.2-arm64_bgS.zip, with a
+     * .zip.sha256 beside it). Null for anything that isn't an HTTPS image URL.
+     */
+    fun siblingZipUrl(imageUrl: String?): String? {
+        val u = imageUrl?.substringBefore('?') ?: return null
+        if (!u.startsWith("https://")) return null
+        return when {
+            u.endsWith(".zip") -> u
+            u.endsWith(".img.xz") -> u.removeSuffix(".img.xz") + ".zip"
+            u.endsWith(".img") -> u.removeSuffix(".img") + ".zip"
+            else -> null
+        }
+    }
+
+    /** The checksum in a sha256sum-style file ("<hex>  name" or bare hex), lower case. */
+    fun parseSha256File(text: String): String? =
+        text.trim().split(Regex("\\s+")).firstOrNull()?.takeIf { SHA256.matches(it) }?.lowercase()
 
     /** Build numbers are designed to sort lexically (e.g. 20250301.1 < 20250402.0). */
     fun isNewer(candidate: String, installed: String): Boolean = candidate > installed
