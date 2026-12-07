@@ -52,13 +52,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/robolectric"
-          j=android-all-11-robolectric-6757853.jar
-          curl -fL --retry 6 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/robolectric/$j" \
-            "https://repo1.maven.org/maven2/org/robolectric/android-all/11-robolectric-6757853/$j"
-          for i in i6 i7; do
-            j=android-all-instrumented-11-robolectric-6757853-$i.jar
+          # Tests run on SDK 30; Robolectric also loads the compileSdk (35) runtime for resources.
+          for v in 11-robolectric-6757853-i7 15-robolectric-12650502-i7; do
+            j=android-all-instrumented-$v.jar
             curl -fL --retry 6 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/robolectric/$j" \
-              "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/11-robolectric-6757853-$i/$j"
+              "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$j"
           done
           ls -la "$RUNNER_TEMP/robolectric"
 
