@@ -20,11 +20,11 @@ dependencies {
 }
 
 // CI: Robolectric's own Maven download is unreliable on runners, so the workflow fetches
-// android-all with curl and passes the directory here (offline mode).
+// android-all with curl and passes the directory here (offline mode; plain and preinstrumented android-all).
 providers.gradleProperty("robolectric.dependency.dir").orNull?.let { dir ->
     tasks.withType<Test>().configureEach {
         systemProperty("robolectric.offline", "true")
         systemProperty("robolectric.dependency.dir", dir)
-        systemProperty("robolectric.usePreinstrumentedJars", "false")
+        testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     }
 }

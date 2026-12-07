@@ -55,6 +55,11 @@ jobs:
           j=android-all-11-robolectric-6757853.jar
           curl -fL --retry 6 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/robolectric/$j" \
             "https://repo1.maven.org/maven2/org/robolectric/android-all/11-robolectric-6757853/$j"
+          for i in i6 i7; do
+            j=android-all-instrumented-11-robolectric-6757853-$i.jar
+            curl -fL --retry 6 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/robolectric/$j" \
+              "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/11-robolectric-6757853-$i/$j"
+          done
           ls -la "$RUNNER_TEMP/robolectric"
 
       - name: Test, lint and build Settings
