@@ -48,6 +48,19 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
           echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
 
+      - name: Maven Central mirror for Gradle
+        # Maven Central rate-limits shared runners (HTTP 429). Google's mirror of Central is
+        # tried first; google() and Central stay as fallbacks.
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/central-mirror.gradle <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          beforeSettings { s ->
+              s.pluginManagement.repositories { maven { url mirror } }
+              s.dependencyResolutionManagement.repositories { maven { url mirror } }
+          }
+          GRADLE
+
       - name: Robolectric runtime (Android 11)
         run: |
           set -euo pipefail
