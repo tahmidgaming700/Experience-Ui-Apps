@@ -18,3 +18,13 @@ dependencies {
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
 }
+
+// CI: Robolectric's own Maven download is unreliable on runners, so the workflow fetches
+// android-all with curl and passes the directory here (offline mode).
+providers.gradleProperty("robolectric.dependency.dir").orNull?.let { dir ->
+    tasks.withType<Test>().configureEach {
+        systemProperty("robolectric.offline", "true")
+        systemProperty("robolectric.dependency.dir", dir)
+        systemProperty("robolectric.usePreinstrumentedJars", "false")
+    }
+}

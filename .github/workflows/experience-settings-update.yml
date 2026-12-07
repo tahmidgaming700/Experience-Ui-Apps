@@ -48,10 +48,19 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
           echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
 
+      - name: Robolectric runtime (Android 11)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/robolectric"
+          j=android-all-11-robolectric-6757853.jar
+          curl -fL --retry 6 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/robolectric/$j" \
+            "https://repo1.maven.org/maven2/org/robolectric/android-all/11-robolectric-6757853/$j"
+          ls -la "$RUNNER_TEMP/robolectric"
+
       - name: Test, lint and build Settings
         working-directory: apps/experience-suite
         run: |
-          ./gradlew --no-daemon --console=plain \
+          ./gradlew --no-daemon --console=plain "-Probolectric.dependency.dir=$RUNNER_TEMP/robolectric" \
             :settings:testDebugUnitTest --tests '*OpenRecoveryTest' --tests '*UpdateLogicTest' --tests '*ManifestSelectionTest' --tests '*UpdatesLayoutTest' \
             :settings:lintDebug :settings:assembleRelease
 
