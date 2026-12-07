@@ -108,7 +108,7 @@ object Updater {
     }
 
     private fun fetch(url: String): String {
-        val conn = (URL(art.url).openConnection() as HttpURLConnection).apply {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000; readTimeout = 20_000
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Cache-Control", "no-cache")
