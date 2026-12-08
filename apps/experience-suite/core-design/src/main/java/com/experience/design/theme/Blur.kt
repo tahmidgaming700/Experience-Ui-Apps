@@ -17,6 +17,8 @@ import android.view.Window
 import android.view.WindowManager
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -79,6 +81,8 @@ class ExperienceBlur(val content: Boolean, val crossWindow: Boolean) {
         val BACKDROP_RADIUS: Dp = 56.dp
         /** Blur behind dialogs and modal sheets. */
         val DIALOG_RADIUS: Dp = 28.dp
+        /** How long a dialog's blur takes to reach [DIALOG_RADIUS] when no fraction drives it. */
+        const val DIALOG_FADE_MS = 220
         /** Blur of the wallpaper behind the launcher's app drawer. */
         val DRAWER_RADIUS: Dp = 36.dp
 
@@ -158,18 +162,30 @@ private fun View.activityWindow(): Window? = if (dialogWindow() != null) null el
  * inside the dialog/sheet content. Returns true while the blur is on, so the caller can
  * make its surface more translucent; false means the drawn-glass fallback (Android 11,
  * battery saver, reduce transparency, blur unsupported or disabled).
+ *
+ * The radius follows [fraction] (0..1, read every frame while it changes), so a sheet can
+ * ramp the blur in and out with its own show/hide animation. Without [fraction] the blur
+ * fades in over [ExperienceBlur.DIALOG_FADE_MS] as the dialog appears.
  */
 @Composable
-fun rememberDialogBlurBehind(radius: Dp = ExperienceBlur.DIALOG_RADIUS): Boolean {
+fun rememberDialogBlurBehind(radius: Dp = ExperienceBlur.DIALOG_RADIUS, fraction: (() -> Float)? = null): Boolean {
     if (!ExperienceBlur.platformSupported) return false
     val view = LocalView.current
     val window = remember(view) { view.dialogWindow() }
     val active = LocalExperienceBlur.current.crossWindow && window != null
-    val px = with(LocalDensity.current) { radius.roundToPx() }
+    val px = with(LocalDensity.current) { radius.toPx() }
     // The window's own dim, restored when the blur goes away (blur off, battery saver).
     val dim = remember(window) { window?.attributes?.dimAmount }
-    DisposableEffect(window, active, px) {
-        if (window != null && active) Api31.setBlurBehind(window, px, dimAmount = minOf(dim ?: 0.3f, 0.3f))
+    val fadeIn = remember { Animatable(0f) }
+    LaunchedEffect(active) { if (active) fadeIn.animateTo(1f, tween(ExperienceBlur.DIALOG_FADE_MS)) }
+    val currentFraction by rememberUpdatedState(fraction ?: { fadeIn.value })
+    LaunchedEffect(window, active, px) {
+        if (window == null || !active) return@LaunchedEffect
+        val blurDim = minOf(dim ?: 0.3f, 0.3f)
+        snapshotFlow { (currentFraction().coerceIn(0f, 1f) * px).toInt() }
+            .collect { Api31.setBlurBehind(window, it, dimAmount = blurDim) }
+    }
+    DisposableEffect(window, active) {
         onDispose { if (window != null && active) Api31.setBlurBehind(window, 0, dimAmount = dim ?: 0f) }
     }
     return active

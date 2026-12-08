@@ -2,6 +2,8 @@ package com.experience.launcher.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -19,12 +21,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,9 +58,47 @@ const val EXPERIENCE_SETTINGS_PACKAGE = "com.experience.settings"
 internal fun sheetContainerColor(): Color =
     MaterialTheme.colorScheme.surface.copy(alpha = if (LocalExperienceBlur.current.crossWindow) 0.78f else 0.92f)
 
-/** Call inside a sheet or dialog: blurs the screen behind its window on Android 12+ (no-op otherwise). */
+/**
+ * Call inside a modal sheet: blurs the screen behind its window on Android 12+ (no-op
+ * otherwise). The blur ramps in as the sheet opens and out as it is dismissed (swipe, scrim
+ * tap, back), instead of switching on at full strength while the sheet is still sliding.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SheetBlurBehind() {
+internal fun SheetBlurBehind(state: SheetState) {
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(state.targetValue) {
+        shown.animateTo(if (state.targetValue == SheetValue.Hidden) 0f else 1f, tween(SHEET_BLUR_MS))
+    }
+    rememberDialogBlurBehind(fraction = { shown.value })
+}
+
+private const val SHEET_BLUR_MS = 250
+
+/**
+ * The launcher's confirmation dialog: an AlertDialog whose window blurs the screen behind it
+ * on Android 12+ (the blur fades in with the dialog; no-op on Android 11).
+ */
+@Composable
+internal fun GlassAlertDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    text: String,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: @Composable () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text(title) },
+        text = { DialogBlurBehind(); Text(text) },
+        confirmButton = confirmButton,
+        dismissButton = dismissButton,
+    )
+}
+
+/** Composed inside the dialog's own window (any AlertDialog slot is), where the blur is set. */
+@Composable
+private fun DialogBlurBehind() {
     rememberDialogBlurBehind()
 }
 
@@ -76,12 +119,13 @@ fun HomeMenuSheet(onDismiss: () -> Unit, onLauncherSettings: () -> Unit) {
         if (settingsIntent != null) add(Triple("Experience Settings", Icons.Outlined.Settings) { start(Intent(settingsIntent)) })
         add(Triple("Home screen settings", Icons.Outlined.Tune) { onDismiss(); onLauncherSettings() })
     }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         containerColor = sheetContainerColor(),
     ) {
-        SheetBlurBehind()
+        SheetBlurBehind(sheetState)
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp)) {
             Text("Home screen", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp))
             rows.forEachIndexed { i, (title, icon, run) -> GroupedRow(title = title, icon = icon, index = i, count = rows.size, onClick = run) }
@@ -97,12 +141,13 @@ fun LauncherSettingsSheet(prefs: LauncherPrefs, onChange: ((LauncherPrefs) -> La
     val width = LocalConfiguration.current.screenWidthDp
     val choices = GridSpec.homeColumnChoices(width)
     val current = GridSpec.effectiveHomeColumns(prefs.homeColumns, width)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         containerColor = sheetContainerColor(),
     ) {
-        SheetBlurBehind()
+        SheetBlurBehind(sheetState)
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())
@@ -132,10 +177,10 @@ fun LauncherSettingsSheet(prefs: LauncherPrefs, onChange: ((LauncherPrefs) -> La
         }
     }
     if (confirmReset) {
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { confirmReset = false },
-            title = { SheetBlurBehind(); Text("Reset home screen?") },
-            text = { Text("Your pinned apps on the home screen and dock will be replaced by the default layout.") },
+            title = "Reset home screen?",
+            text = "Your pinned apps on the home screen and dock will be replaced by the default layout.",
             confirmButton = { TextButton(onClick = { confirmReset = false; onReset() }) { Text("Reset") } },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
         )
