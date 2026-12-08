@@ -23,8 +23,13 @@ import com.experience.settings.ui.pages.UpdatesContent
 import com.experience.settings.update.ChannelBuild
 import com.experience.settings.update.CheckState
 import com.experience.settings.update.DownloadState
+import com.experience.settings.update.InstallMethod
+import com.experience.settings.update.InstallState
+import com.experience.settings.update.Root
+import com.experience.settings.update.UpdateLogic
 import com.experience.settings.update.UpdateStatus
 import org.junit.Assert.assertTrue
+import java.io.File
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -123,5 +128,67 @@ class UpdatesLayoutTest {
         assertTrue("channel above the result on phones", channel.bottom <= status.top)
         assertTrue("result above the download on phones", status.bottom <= download.top)
         assertTrue("the TV-only version line is not added on phones", versionLines().isEmpty())
+    }
+
+    private val major = build.copy(
+        version = "2.0", buildNumber = "EXP2.0.202612080000.userdebug", display = "Experience UI 2.0", variant = "arm64_bgS",
+        url = "https://example.org/ExperienceUI-2.0-arm64_bgS.img.xz", androidVersion = "12L", sdk = 32,
+    )
+
+    /** A newer Android: the notice comes before the download, and replaces the generic boot-tested one. */
+    @Test
+    @Config(sdk = [30], qualifiers = "w411dp-h891dp-port-xxhdpi")
+    fun majorUpgradeNoticeComesBeforeTheDownload() {
+        compose.setContent {
+            ExperienceTheme(darkTheme = false) {
+                UpdatesContent(
+                    onBack = {}, channel = "stable", onChannel = {},
+                    check = CheckState.Done(UpdateStatus.Available(major), System.currentTimeMillis()),
+                    download = DownloadState.Idle, onCheck = {}, method = InstallMethod.Twrp, deviceSdk = 30,
+                )
+            }
+        }
+        settle()
+        val text = UpdateLogic.majorUpgradeNotice(major)
+        val notice = bounds(text)
+        val download = bounds("Download")
+        assertTrue("major upgrade notice above the download ($notice vs $download)", notice.bottom <= download.top)
+        compose.onNodeWithText("Not boot-tested").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(sdk = [30], qualifiers = "w411dp-h891dp-port-xxhdpi")
+    fun sameSdkBuildHasNoMajorNotice() {
+        compose.setContent {
+            ExperienceTheme(darkTheme = false) {
+                UpdatesContent(
+                    onBack = {}, channel = "stable", onChannel = {},
+                    check = CheckState.Done(UpdateStatus.Available(major), System.currentTimeMillis()),
+                    download = DownloadState.Idle, onCheck = {}, deviceSdk = 32,
+                )
+            }
+        }
+        settle()
+        compose.onNodeWithText("Major upgrade").assertDoesNotExist()
+        compose.onNodeWithText("Not boot-tested").assertExists()
+    }
+
+    /** 2.0 root help: Superuser is built in, no Magisk. */
+    @Test
+    @Config(sdk = [30], qualifiers = "w411dp-h891dp-port-xxhdpi")
+    fun rootHelpOn2() {
+        val ready = DownloadState.Ready(File("/sdcard/ExperienceUI-2.0-arm64_bgS.zip"), major, major.sha256)
+        compose.setContent {
+            ExperienceTheme(darkTheme = false) {
+                UpdatesContent(
+                    onBack = {}, channel = "stable", onChannel = {}, check = available, download = ready, onCheck = {},
+                    method = InstallMethod.Twrp, install = InstallState.NeedsRoot("Root access was denied."),
+                    deviceSdk = 30, rootHelp = Root.helpText("phh"),
+                )
+            }
+        }
+        settle()
+        compose.onNodeWithText(Root.HELP_BUILT_IN).assertExists()
+        compose.onNodeWithText("F-Droid", substring = true).assertDoesNotExist()
     }
 }

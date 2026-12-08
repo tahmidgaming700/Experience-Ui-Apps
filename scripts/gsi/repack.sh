@@ -14,6 +14,9 @@
 #                             or pe12 (Experience UI 2.0 on Pixel Experience 12.1, Android 12L);
 #                             pe12 builds the apps with -Pexperience.versionName=2.0.0
 #                             -Pexperience.versionCode=20000 (prebuilt APKs must carry 2.0.0)
+#                             and adds phh-su (scripts/gsi/add-phh-su.py) after the repack
+#   EXPERIENCE_PHH_SU_PAYLOAD pe12 only: phh-su payload directory from "add-phh-su.py fetch"
+#                             (default: the committed, SHA-256-pinned scripts/gsi/phh-su)
 #
 # The base must be signed with the public AOSP test keys (as LineageOS unofficial GSIs
 # such as AndyYan's are): the Experience apps are signed with the same platform key so
@@ -33,9 +36,10 @@ case "$EXPERIENCE_PROFILE" in
         VERSION=1.0.3 VERSION_CODE=10006 MANIFEST="$OTA/experience-ui-11-gsi.json"
         name="ExperienceUI-1.0.3-arm64_b$( [[ $EXPERIENCE_EDITION == GApps ]] && echo g || echo v )S" ;;
     pe12)
-        # Pixel Experience always ships Google apps and has no su: phh's "bgN".
+        # Pixel Experience always ships Google apps; the base has no su, Experience UI 2.0 adds
+        # phh's own phh-su (add-phh-su.py below): phh's "bgS".
         VERSION=2.0.0 VERSION_CODE=20000 MANIFEST="$OTA/experience-ui-12-gsi.json"
-        name="ExperienceUI-2.0-arm64_bgN" ;;
+        name="ExperienceUI-2.0-arm64_bgS" ;;
     *) echo "unknown EXPERIENCE_PROFILE $EXPERIENCE_PROFILE" >&2; exit 1 ;;
 esac
 # Prefer the build-tools version CI and development use; fall back to the newest installed.
@@ -91,6 +95,16 @@ python3 -I "$REPO/scripts/gsi/repack-gsi.py" --base "$BASE" --apks "$OUT/apks" -
     --platform-cert "$KEYS/platform.x509.pem" --apksigner "$BT/apksigner" --out "$OUT/image" \
     --build-id "$EXPERIENCE_BUILD_ID" --edition "$EXPERIENCE_EDITION" --base-label "${EXPERIENCE_BASE_LABEL:-}" \
     --profile "$EXPERIENCE_PROFILE" --aapt2 "$BT/aapt2"
+
+if [[ "$EXPERIENCE_PROFILE" == pe12 ]]; then
+    # phh-su exactly as phh's own v416 build ships it (pinned files, modes, owners, SELinux
+    # labels); checked again by verify-system-image.py --base-profile pe12 below.
+    log "phh-su"
+    phh_payload=()
+    [[ -n "${EXPERIENCE_PHH_SU_PAYLOAD:-}" ]] && phh_payload=(--payload "$EXPERIENCE_PHH_SU_PAYLOAD")
+    python3 -I "$REPO/scripts/gsi/add-phh-su.py" apply --image "$OUT/image/system.img" \
+        --repack-manifest "$OUT/image/repack-manifest.json" "${phh_payload[@]}"
+fi
 
 log "verify"
 base_ids=()

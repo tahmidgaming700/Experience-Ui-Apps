@@ -96,6 +96,12 @@ reserve), before `verify-system-image.py` and before `fit-device-image.py` dedup
     python3 -I scripts/gsi/add-phh-su.py apply --image "$OUT/image/system.img" \
         --repack-manifest "$OUT/image/repack-manifest.json"
 
+`scripts/gsi/repack.sh` runs exactly this for `EXPERIENCE_PROFILE=pe12` (with
+`--payload "$EXPERIENCE_PHH_SU_PAYLOAD"` when that is set, e.g. by the gsi12 workflow's
+`phh_su_from_source` input), so every 2.0 image (`ExperienceUI-2.0-arm64_bgS`) and the JKM-LX2
+fit made from it carry phh-su; `verify-system-image.py --base-profile pe12` checks the files,
+modes, owners and labels against `manifest.json` again.
+
 It refuses an image that already has any su (`/system/bin/phh-su`, `/system/xbin/su`,
 `/system/bin/su`, `su.rc`, the Superuser app), that is not SDK 32, that still has `shared_blocks`,
 whose policy lacks the AOSP su domain, or when any payload or policy file differs from its pin.

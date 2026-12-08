@@ -1,6 +1,7 @@
 package com.experience.settings.ui.pages
 
 import android.content.Context
+import android.os.Build
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.animation.animateContentSize
@@ -62,6 +63,7 @@ import com.experience.settings.update.CheckState
 import com.experience.settings.update.DownloadState
 import com.experience.settings.update.InstallMethod
 import com.experience.settings.update.InstallState
+import com.experience.settings.update.Root
 import com.experience.settings.update.UpdateLogic
 import com.experience.settings.update.UpdateStatus
 import com.experience.settings.update.Updater
@@ -89,6 +91,12 @@ fun UpdatesPage(onBack: (() -> Unit)?) {
     val download by Updater.download.collectAsState()
     val install by Updater.install.collectAsState()
     LaunchedEffect(channel) { Updater.check(context, channel) }
+    // A major upgrade (newer Android) installs with TWRP when the device can: the recovery zip
+    // keeps apps and data. Not saved, and the user can still pick Fastboot (PC) for it.
+    val offered = ((check as? CheckState.Done)?.status as? UpdateStatus.Available)?.build
+    LaunchedEffect(offered?.buildNumber) {
+        if (offered != null) method = UpdateLogic.preferredMethod(offered, Build.VERSION.SDK_INT, method, Updater.hasDynamicPartitions)
+    }
     UpdatesContent(
         onBack = onBack,
         channel = channel,
@@ -129,9 +137,11 @@ internal fun UpdatesContent(
     onInstallTwrp: (DownloadState.Ready) -> Unit = {},
     lastInstall: LastInstall? = null,
     onDismissLastInstall: () -> Unit = {},
+    deviceSdk: Int = Build.VERSION.SDK_INT,
+    rootHelp: String = Root.helpText(SystemInfo.prop("ro.experience.su")),
 ) {
     val tv = LocalIsTv.current
-    val actions = InstallActions(method, install, onInstallTwrp)
+    val actions = InstallActions(method, install, onInstallTwrp, deviceSdk, rootHelp)
     PageScaffold("System updates", onBack) {
         lastInstall?.let { LastInstallNotice(it, onDismissLastInstall) }
         if (tv) {
@@ -150,7 +160,13 @@ internal fun UpdatesContent(
 }
 
 /** Install method, TWRP state and the TWRP action, passed down to the download section. */
-private class InstallActions(val method: InstallMethod, val install: InstallState, val onInstallTwrp: (DownloadState.Ready) -> Unit)
+private class InstallActions(
+    val method: InstallMethod,
+    val install: InstallState,
+    val onInstallTwrp: (DownloadState.Ready) -> Unit,
+    val deviceSdk: Int,
+    val rootHelp: String,
+)
 
 @Composable
 private fun LastInstallNotice(last: LastInstall, onDismiss: () -> Unit) {
@@ -186,7 +202,7 @@ private fun MethodPicker(method: InstallMethod, onMethod: (InstallMethod) -> Uni
     }
     val text = when (method) {
         InstallMethod.Twrp -> "Downloads the recovery zip and installs it with TWRP automatically (OpenRecoveryScript). " +
-            "Needs TWRP as your recovery and root (phh-su or Magisk)." +
+            "Needs TWRP as your recovery and root: Experience UI includes phh-su for this, Magisk isn't needed." +
             (if (Updater.hasDynamicPartitions) " This device uses dynamic partitions, so the zip can't write the system partition: use Fastboot (PC)." else "")
         InstallMethod.Fastboot -> "Downloads the system image; you flash it from a computer in fastbootd."
     }
@@ -253,9 +269,15 @@ private fun CheckResult(channel: String, check: CheckState, download: DownloadSt
         }
         else -> null
     }
-    val untested = build != null && !build.bootTested && build.url != null
+    // A newer Android than the device runs: say so before anything is downloaded or installed.
+    // Its notice carries the boot-tested warning, so the generic one is not repeated.
+    val major = (available?.build ?: downloadBuild)?.takeIf { UpdateLogic.isMajorUpgrade(it, actions.deviceSdk) }
+    val untested = major == null && build != null && !build.bootTested && build.url != null
     @Composable fun untestedNotice() =
         Notice(Icons.Outlined.Warning, "Not boot-tested", "The maintainers have not confirmed this build boots on real hardware yet. Keep a backup and a way to reflash.")
+    if (major != null) {
+        Notice(Icons.Outlined.Warning, "Major upgrade", UpdateLogic.majorUpgradeNotice(major, viaTwrp = actions.method == InstallMethod.Twrp))
+    }
 
     // TV: the warning belongs next to the Download button in the card.
     if (tv && untested) untestedNotice()
@@ -427,7 +449,7 @@ private fun TwrpInstall(state: DownloadState.Ready, actions: InstallActions) {
         }
         is InstallState.NeedsRoot -> {
             Text(i.reason, color = MaterialTheme.colorScheme.error)
-            RootHelp()
+            RootHelp(actions.rootHelp)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = { actions.onInstallTwrp(state) }) { Text("Try again") }
                 TextButton(onClick = Updater::dismissInstallError) { Text("Dismiss") }
@@ -443,16 +465,8 @@ private fun TwrpInstall(state: DownloadState.Ready, actions: InstallActions) {
     }
 }
 
-/** How to turn on root on the bgS ("S" = phh Superuser) build. */
+/** How to turn on root with the phh-su in the image ([Root.helpText]: 1.x arm64_bgS or 2.0). */
 @Composable
-private fun RootHelp() {
-    Notice(
-        Icons.Outlined.Info, "Turning on root (phh-su)",
-        "Experience UI arm64_bgS includes phh's su. Apps only get root once phh's Superuser app is installed:\n" +
-            "1. Install \"Phh's SuperUser\" (package me.phh.superuser) from F-Droid or IzzyOnDroid.\n" +
-            "2. Open it once.\n" +
-            "3. Come back here and tap Try again, then Allow on the root prompt.\n" +
-            "If there is no su at all, root was removed (Phh Treble Settings › Misc › Securize); reflash the image to get it back. " +
-            "Don't install Magisk on top of phh-su: they don't work together.",
-    )
+private fun RootHelp(text: String) {
+    Notice(Icons.Outlined.Info, "Turning on root (phh-su)", text)
 }

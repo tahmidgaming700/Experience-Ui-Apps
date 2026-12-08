@@ -6,9 +6,13 @@ Experience launcher, Settings, Setup Wizard and the other Experience apps on top
 a **generic system image (GSI)** for Project Treble devices.
 
 > **Read this first**
-> - **Clean install only.** 2.0 is Android 12. Coming from Experience UI 1.x (or any Android 11
->   ROM) you must **format data / factory reset**. Back up first. Over-the-air updates from 1.x
->   are not offered for this reason.
+> - **Your data is kept.** The installers write only the system partition and never wipe or
+>   format anything. Upgrading from Experience UI 1.x keeps your apps and data, but it is a
+>   *dirty upgrade* from Android 11 (LineageOS 18.1 base) to Android 12 (Pixel Experience 12.1
+>   base) that **has not been tested** and is done at your own risk: **back up first** and
+>   **do not wipe** (see [Upgrading from 1.x](#upgrading-from-experience-ui-1x-keeps-data)).
+> - **Root: phh-su is built in** (as in the 1.x `bgS` builds). Magisk is not included and not
+>   needed.
 > - **Security patch level: 2022-11-05.** That is the last Pixel Experience 12.1 GSI build
 >   (v416, 2022-11-17). Android 12L and this base are **end of life upstream**: 2.0 does not
 >   contain any Android security patch newer than November 2022 — older than the patch level
@@ -29,33 +33,80 @@ a **generic system image (GSI)** for Project Treble devices.
 - **Pixel system UI** under the Experience apps: the Experience launcher is the home app, the
   Pixel Launcher provides recents (Overview) as LineageOS's did in 1.x.
 - Same 15 Experience apps as 1.0.3, built as version 2.0.0.
+- **phh-su built in** (phh's Superuser, exactly as phh's own Android 12L build ships it), so
+  Settings › System updates can install updates through TWRP as on 1.x. No Magisk.
+- **Upgrades from 1.x keep your data**: the installers never wipe (untested; back up first).
 
 ## Which file do I want?
 
 | File | What it is | How you use it |
 |---|---|---|
-| `ExperienceUI-2.0-arm64_bgN.img.xz` | The system image (xz-compressed) | **The normal way in.** `xz -d`, then `fastboot flash system …` from fastbootd on an unlocked device. |
-| `ExperienceUI-2.0-arm64_bgN.zip` | The same image in a recovery installer, signed with the public AOSP test key | For recoveries that install system zips (A-only / non-dynamic devices whose system partition can hold the image, about 3.5 GB). Before writing it checks the partition size and the image's SHA-256, and it verifies the partition afterwards; a smaller partition is refused with nothing written. It wipes nothing; format data yourself. |
+| `ExperienceUI-2.0-arm64_bgS.img.xz` | The system image (xz-compressed) | **The normal way in on dynamic-partition devices.** `xz -d`, then `fastboot flash system …` from fastbootd on an unlocked device. |
+| `ExperienceUI-2.0-arm64_bgS.zip` | The same image in a TWRP / recovery installer, signed with the public AOSP test key | For TWRP and other recoveries that install system zips (A-only / non-dynamic devices whose system partition can hold the image, about 3.5 GB), by hand or from Settings › System updates. Before writing it checks the partition size and the image's SHA-256, and it verifies the partition afterwards; a smaller partition is refused with nothing written. It never wipes data. |
 | `SHA256SUMS`, `*.sha256` | Checksums | Verify your download before flashing. |
 | `repack-manifest.json`, `verification.json` | Build provenance and the image checks this build passed | Audit what went into the image. |
 
-`arm64_bgN` follows phh's naming: **b** = A/B (system-as-root), **g** = Google apps
-(Pixel Experience always includes them), **N** = no superuser in the image. The file names never
-change between builds, so download links stay valid. **Huawei Y9 2019 (JKM-LX2)**: use the
-separate `experience-ui-2.0-jkm-lx2` release, fitted to that phone.
+`arm64_bgS` follows phh's naming: **b** = A/B (system-as-root), **g** = Google apps
+(Pixel Experience always includes them), **S** = superuser (phh-su) in the image, as in the 1.x
+`bgS` builds. The file names never change between builds, so download links stay valid.
+**Huawei Y9 2019 (JKM-LX2)**: use the separate `experience-ui-2.0-jkm-lx2` release, fitted to
+that phone.
 
 ## Installing (unlocked bootloader required)
 
+**Back up first** (your files and app data from Android; in TWRP, System, plus Data if your
+TWRP can decrypt it). None of the installers wipes anything.
+
+**With TWRP** (devices whose `system` partition is a real block device that can hold the image):
+Install › `ExperienceUI-2.0-arm64_bgS.zip` (from a microSD card or USB-OTG if your TWRP cannot
+read the encrypted internal storage), then Reboot System. Do not wipe anything.
+
+**With fastboot** (dynamic-partition devices):
+
 ```bash
 sha256sum -c SHA256SUMS                      # verify the download
-xz -d ExperienceUI-2.0-arm64_bgN.img.xz
+xz -d ExperienceUI-2.0-arm64_bgS.img.xz
 adb reboot fastboot                          # fastbootd
-fastboot flash system ExperienceUI-2.0-arm64_bgN.img
-fastboot -w && fastboot reboot               # -w formats data: REQUIRED when coming from Android 11
+fastboot flash system ExperienceUI-2.0-arm64_bgS.img
+fastboot reboot                              # data is kept
+
+# Only when switching from a different ROM (not from Experience UI 1.x): fastboot -w before the
+# reboot. It ERASES all user data.
 
 # If it doesn't boot, disable verified boot with your device's stock vbmeta:
 fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img
 ```
+
+### Upgrading from Experience UI 1.x (keeps data)
+
+Experience UI 1.x is Android 11 on LineageOS 18.1; 2.0 is Android 12 on Pixel Experience 12.1.
+Flashing 2.0 over 1.x without wiping is a **dirty upgrade** to a newer Android version on a
+different base. Android is designed to migrate app data from an older version on first boot,
+and the installers do not touch data, but **this upgrade has not been tested on any device**:
+it may not boot, or some apps may misbehave, and you do it at your own risk.
+
+1. **Back up**: your files and app data from Android (to a microSD card or a computer; Google
+   backup or each app's own export for app data). In TWRP, back up System, and Data too if your
+   TWRP offers it: many TWRP builds cannot decrypt Android's encrypted data and do not offer it
+   (the JKM-LX2 TWRP is one of them).
+2. **If you added Magisk to 1.x** (the 1.0.2 root beta), **remove it first**: flash
+   `Magisk-uninstall.zip` in TWRP, or your stock boot image. 2.0 has phh-su built in, and
+   Android 11 Magisk modules can stop Android 12 from booting.
+3. Install 2.0: from **Settings › System updates** (when 2.0 is offered on the beta channel,
+   choose *Install method: TWRP*; Settings uses phh-su to hand the zip to TWRP), or by hand in
+   TWRP (Install › the zip), or with fastboot as above **without** `-w`. The Settings path
+   needs Experience UI **1.0.3** (the Settings app that shipped with 1.0.2 has no TWRP install
+   method), a microSD card with room for the zip (about 1.6 GB) when your TWRP cannot read the
+   encrypted internal storage, and phh's **Superuser** app: 1.x has phh's su but not its
+   Superuser app, so install *Phh's SuperUser* (`me.phh.superuser`) from F-Droid or
+   IzzyOnDroid and open it once.
+4. Reboot. **Do not wipe** and do not run `fastboot -w`, even though the 1.x Settings app's
+   steps say to wipe when "coming from another ROM or a different base build": that does not
+   apply to 1.x → 2.0. The first boot of Android 12 takes longer than usual.
+5. **If the phone does not boot** after the upgrade: restore your TWRP backup of System **and
+   Data** if your TWRP could make one. Restoring System alone is unlikely to bring 1.x back,
+   because Android 12 may already have upgraded the data. Otherwise, **as a last resort**,
+   Format Data (this erases everything; restore your files from your backup afterwards).
 
 **Android-version rule:** a GSI must be **at least** the Android version of the device's vendor.
 2.0 is Android 12L: it is meant for devices whose vendor is Android 12 or older and that
@@ -64,15 +115,24 @@ vendors.
 
 ## Root
 
-Pixel Experience has **no phh-su**, so unlike the 1.x `bgS` builds, 2.0 has **no su for apps**.
-(It is still a `userdebug` build, so `adb root` works: see
-[Security](#security-userdebug-and-usb-debugging).) Magisk should work as described in the
-[Experience UI root beta](https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/tag/experience-ui-1.0.2-beta-root)
-(patch your phone's boot image, or flash the Magisk zip in TWRP), but it has **not been tested
-on 2.0**; Android 12 needs Magisk v24 or newer. **Settings › System updates › Install with
-TWRP needs root**: without Magisk, download the update there and install it from TWRP by hand.
-The root help in Settings › System updates still describes the 1.x phh-su (`bgS`) builds; on
-2.0 only Magisk applies.
+ponces' Pixel Experience GSI has no su, so Experience UI 2.0 adds **phh-su**, exactly as phh's
+own Android 12L build of the same base (TrebleDroid v416, `treble_arm64_bvS`) ships it:
+`/system/bin/phh-su` (the su daemon and client), `/system/xbin/su`, `/system/etc/init/su.rc`
+(starts the daemon) and the **Superuser** app (`me.phh.superuser`), which asks you to allow
+each app that requests root. Every file is pinned by SHA-256 and copied with phh's own modes,
+owners and SELinux labels (`scripts/gsi/add-phh-su.py`, `scripts/gsi/phh-su/README.md`); the
+SELinux policy for it is already part of the base. The image reports
+`ro.experience.su=phh`. This is the same root as the 1.x `bgS` builds, with the Superuser app
+built in, so **Settings › System updates › Install method: TWRP** is meant to work on 2.0 too
+(not yet tried on a device).
+
+**Magisk is not included and not needed.** Nothing in 2.0 touches the boot, recovery or ramdisk
+partitions, so a Magisk you added to 1.x would stay: remove it before upgrading (see
+[Upgrading from 1.x](#upgrading-from-experience-ui-1x-keeps-data)). phh-su has not been
+exercised on a device with this image yet (the build only checks the files statically).
+
+It is also a `userdebug` build, so `adb root` works: see
+[Security](#security-userdebug-and-usb-debugging).
 
 ## Device identity
 
@@ -99,8 +159,20 @@ Experience UI 2.0 does not change these. If other people can reach your phone, t
 
 **Settings › System updates** on 2.0 checks
 `https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-12-gsi.json`.
-1.x devices keep reading `experience-ui-11-gsi.json`; the updater only accepts a manifest for
-the device's own API level, so they are never offered 2.0 (which needs the data wipe).
+1.x devices read `experience-ui-11-gsi.json`, whose stable channel stays on 1.x. A 2.0 publish
+can additionally offer 2.0 on that file's **beta** channel (off by default): the manifest stays
+an Android 11 / API 30 manifest so 1.x devices accept it, and the beta entry describes the
+Android 12 build (`"android_version": "12"`, `"sdk": 32`) with its image and TWRP zip
+(`recovery_zip`). The generic image is about 3.5 GB and many phones' system partitions are
+smaller: the installer refuses those and writes nothing. 1.x devices see the offer in their 1.x
+Settings app, which shows no major-upgrade notice and still lists its general "different base
+build, wipe data: fastboot -w" step, so the offer's changelog starts with **"Do not wipe data
+or run fastboot -w"** and repeats the backup and Magisk points and the base's identity and
+USB-debugging disclosures. A later 1.x GSI publish rewrites the file and withdraws the offer;
+the 2.0 workflow refuses to write it while a 1.x GSI run is queued or running.
+
+Experience Settings can tell the builds apart by `ro.experience.base` (`pe12` on 2.0; the
+human-readable base description is in `ro.experience.base.label`).
 
 ## What's inside
 
@@ -152,19 +224,23 @@ apps tied to your account or the phone stack stay.
 
 What runs in CI and was also run locally on the base image (2026-12-08):
 
-- **Image verification** (`verification.json`, 80 checks locally): ext4 and system-as-root
+- **Image verification** (`verification.json`, 90 checks locally): ext4 and system-as-root
   layout, Android 12 / API 32, the base's security patch level and fingerprint unchanged, the
-  Experience 2.0 identity, all 15 apps, replaced apps removed and the kept Google apps present,
-  the Pixel Launcher for recents, overlays (and no accent overlays), permissions files, media,
-  and the **privileged-permission allowlist** of every privileged app against the image's own
+  Experience 2.0 identity (`ro.experience.base=pe12`, `ro.experience.su=phh`), all 15 apps,
+  replaced apps removed and the kept Google apps present, the Pixel Launcher for recents,
+  overlays (and no accent overlays), permissions files, media, **phh-su** (every file's
+  content, mode, owner and SELinux label as pinned, and `su.rc` starting the daemon) and the
+  **privileged-permission allowlist** of every privileged app against the image's own
   framework. `e2fsck -fn` is clean.
 - **Recovery zip:** the installer inside is checked to carry this image's size and SHA-256, to
-  check the partition size and the image before its single write, and to stream that write to
-  the system partition; the `system.img` inside the zip is compared with the image.
+  check the partition size and the image before its single write, to stream that write to
+  the system partition, and to contain no wipe or format command and no "format data
+  required" text; the `system.img` inside the zip is compared with the image.
 - **OTA:** the published manifest is fetched from the public URL and checked against the
   release asset's size and SHA-256.
 
-**Not covered:** booting the image (device or emulator), the Experience apps' behaviour on
+**Not covered:** booting the image (device or emulator), the dirty upgrade from 1.x that keeps
+data, phh-su granting root on a device, the Experience apps' behaviour on
 Android 12 (they still target API 30), Google sign-in in the Setup Wizard on this base, and
 Material You with the Experience apps. Settings › System updates shows "Not boot-tested" until
 a hardware boot has been recorded.
@@ -172,7 +248,11 @@ a hardware boot has been recorded.
 ## Known limitations
 
 - **Security patch level 2022-11-05**, end of life upstream (see above).
-- **No su for apps** (no phh-su); TWRP auto-install from Settings needs Magisk (untested on 2.0).
+- **Upgrading from 1.x keeps data, untested**: back up your files and app data first; if it
+  does not boot, restore a TWRP backup of System and Data if you have one, or, as a last resort,
+  format data (erases everything).
+- **phh-su's Superuser app is old** (targets an old Android version), so Android 12 may show a
+  "built for an older version of Android" notice the first time it asks for permission.
 - **USB debugging on without authorization, `adb root` works** (`userdebug`; see above).
 - **The base reports a Pixel identity to some Google apps** (PixelPropsUtils; see above).
 - **Window blur** (dialogs, sheets, the drawer over the wallpaper) needs the device to declare

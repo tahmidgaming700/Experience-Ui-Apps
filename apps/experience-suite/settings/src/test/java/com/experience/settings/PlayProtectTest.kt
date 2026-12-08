@@ -212,6 +212,31 @@ class PlayProtectTest {
         compose.onNodeWithText("4. Restart the device").performScrollTo().assertExists()
     }
 
+    /** 1.x (LineageOS base, ro.experience.base is a label) keeps its note; 2.0 (pe12) discloses PixelPropsUtils. */
+    @Test fun identityNoteFollowsTheBase() {
+        assertEquals(PlayProtect.IDENTITY_NOTE, PlayProtect.identityNote(""))
+        assertEquals(PlayProtect.IDENTITY_NOTE, PlayProtect.identityNote("LineageOS 18.1 (AndyYan arm64_bgS)"))
+        assertEquals(PlayProtect.IDENTITY_NOTE, PlayProtect.identityNote("pe12-something"))
+        assertEquals(PlayProtect.IDENTITY_NOTE_PE12, PlayProtect.identityNote("pe12"))
+        assertTrue(PlayProtect.IDENTITY_NOTE.startsWith("Experience UI doesn't disguise this device as another model"))
+        assertTrue(PlayProtect.IDENTITY_NOTE_PE12.contains("reports a Pixel device identity to Google Play services"))
+        assertTrue(PlayProtect.IDENTITY_NOTE_PE12.contains("limits key attestation for SafetyNet/Play Integrity"))
+        assertTrue(PlayProtect.IDENTITY_NOTE_PE12.contains("Experience UI doesn't add or change this, and doesn't change the security patch level"))
+        assertFalse(PlayProtect.IDENTITY_NOTE_PE12.contains("disguise"))
+    }
+
+    @Test fun pe12PageShowsTheDisclosure() {
+        show(PlayProtectUi(gms, GsfId.Available("1", "1"), ClearMethod.DIRECT, base = "pe12"))
+        compose.onNodeWithText(PlayProtect.IDENTITY_NOTE_PE12).performScrollTo().assertExists()
+        compose.onNodeWithText("doesn't disguise", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun lineagePageKeepsItsNote() {
+        show(PlayProtectUi(gms, GsfId.Available("1", "1"), ClearMethod.DIRECT, base = "LineageOS 18.1"))
+        compose.onNodeWithText(PlayProtect.IDENTITY_NOTE).performScrollTo().assertExists()
+        compose.onNodeWithText("Pixel device identity", substring = true).assertDoesNotExist()
+    }
+
     @Test fun idCanBeCopiedAndRegistered() {
         show(PlayProtectUi(gms, GsfId.Available("3958210374859362710", "36ee635d4bc21196"), ClearMethod.DIRECT))
         compose.onNodeWithText("3958210374859362710").assertExists()

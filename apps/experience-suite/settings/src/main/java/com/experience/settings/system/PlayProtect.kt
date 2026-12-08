@@ -19,6 +19,8 @@ import android.provider.Settings
  * security-patch spoofing, no Play Integrity / SafetyNet workaround, no property writes.
  * It only reads the GSF ID, opens Google's own registration form and (on the ROM, where
  * the platform-signed app holds CLEAR_APP_USER_DATA) clears Play Store's data.
+ * On 2.0 the Pixel Experience base itself reports a Pixel identity to Google apps
+ * (PixelPropsUtils, upstream); the page discloses that ([identityNote]).
  */
 object PlayProtect {
     const val PLAY_SERVICES = "com.google.android.gms"
@@ -40,6 +42,31 @@ object PlayProtect {
     const val NOT_AVAILABLE_YET = "Not available yet: connect to the internet, open Play Store once and wait a minute."
     const val NO_PROVIDER_TEXT = "Couldn't reach Google Services Framework. Make sure it's installed and enabled, then retry."
     const val READ_FAILED_TEXT = "Couldn't read the ID from Google Services Framework. Restart the device, then retry."
+
+    // --- Device identity disclosure ---------------------------------------------------
+
+    /** ro.experience.base of Experience UI 2.0 (Pixel Experience 12.1). 1.x images set a human-readable label instead. */
+    const val BASE_PE12 = "pe12"
+
+    /** The closing note on 1.x (LineageOS base): nothing in the image changes the device's identity. */
+    const val IDENTITY_NOTE =
+        "Experience UI doesn't disguise this device as another model or change its security patch level; it only helps you " +
+            "register it with Google. Registering doesn't change Play Integrity results, so apps that check them may still refuse to run."
+
+    /**
+     * The closing note on 2.0. The Pixel Experience base (upstream, not Experience UI) contains
+     * PixelPropsUtils, which reports a Pixel identity to Google Play services, Play Store and some
+     * Google apps and blocks hardware key attestation for SafetyNet / Play Integrity, so the 1.x
+     * sentence would be false there.
+     */
+    const val IDENTITY_NOTE_PE12 =
+        "The Pixel Experience base of this build reports a Pixel device identity to Google Play services, Play Store and " +
+            "some Google apps, and limits key attestation for SafetyNet/Play Integrity. Experience UI doesn't add or change " +
+            "this, and doesn't change the security patch level; it only helps you register this device with Google. " +
+            "Registering doesn't change Play Integrity results, so apps that check them may still refuse to run."
+
+    /** The note for the image's ro.experience.base ([base]); exact match, so 1.x labels keep [IDENTITY_NOTE]. */
+    fun identityNote(base: String): String = if (base.trim() == BASE_PE12) IDENTITY_NOTE_PE12 else IDENTITY_NOTE
 
     // --- Google apps --------------------------------------------------------------------
 

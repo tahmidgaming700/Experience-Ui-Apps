@@ -22,6 +22,13 @@ data class ChannelBuild(
      * manifest). When absent, [UpdateLogic.siblingZipUrl] derives it from [url].
      */
     val recoveryZip: Artifact? = null,
+    /**
+     * Optional per-channel "android_version" (e.g. "12L") and "sdk" (API level) of this build.
+     * Null in manifests that don't set them: the build is then for the manifest's own SDK.
+     * A channel whose [sdk] is above the device's is a major upgrade ([UpdateLogic.isMajorUpgrade]).
+     */
+    val androidVersion: String? = null,
+    val sdk: Int? = null,
 ) {
     /** File name used for the download (last URL path segment). */
     val fileName: String? get() = url?.substringBefore('?')?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
@@ -154,6 +161,9 @@ object UpdateLogic {
                 if (!SHA256.matches(zs)) throw ManifestException("Channel \"$name\" recovery zip has no valid SHA-256 checksum")
                 Artifact(zu, zs.lowercase(), z.optLong("size", 0L))
             },
+            androidVersion = if (c.isNull("android_version")) null else c.optString("android_version", "").trim().ifBlank { null },
+            sdk = if (c.isNull("sdk")) null else c.optInt("sdk", -1).takeIf { it > 0 }
+                ?: throw ManifestException("Channel \"$name\" has an invalid \"sdk\""),
         )
     }
 
@@ -180,17 +190,56 @@ object UpdateLogic {
     /** Build numbers are designed to sort lexically (e.g. 20250301.1 < 20250402.0). */
     fun isNewer(candidate: String, installed: String): Boolean = candidate > installed
 
+    /**
+     * The manifest's own "sdk" must match the device (the Android 11 manifest keeps 30 even
+     * when a channel offers a newer Android). A channel's optional "sdk" may be higher (a
+     * major upgrade, [isMajorUpgrade]) but never lower: downgrades are not offered.
+     */
     fun evaluate(manifest: UpdateManifest, channel: String, installedBuild: String, deviceSdk: Int): UpdateStatus {
         if (manifest.sdk != -1 && manifest.sdk != deviceSdk) {
             return UpdateStatus.Error("This manifest is for Android API ${manifest.sdk}; this device runs API $deviceSdk")
         }
         val build = manifest.channels[channel] ?: return UpdateStatus.Error("The \"$channel\" channel isn't published")
+        if (build.sdk != null && build.sdk < deviceSdk) {
+            return UpdateStatus.Error(
+                "The \"$channel\" build is for Android API ${build.sdk}, older than this device's API $deviceSdk. Downgrades aren't offered.",
+            )
+        }
         return when {
             build.url == null -> UpdateStatus.NotPublished(build)
             isNewer(build.buildNumber, installedBuild) -> UpdateStatus.Available(build)
             else -> UpdateStatus.UpToDate(build)
         }
     }
+
+    /** A build for a newer Android than the device runs (its channel "sdk" is above [deviceSdk]). */
+    fun isMajorUpgrade(build: ChannelBuild, deviceSdk: Int): Boolean = build.sdk != null && build.sdk > deviceSdk
+
+    /**
+     * The install method to use for [build]: a major upgrade installs with TWRP (the recovery
+     * zip keeps apps and data), unless the device has dynamic partitions, where only fastbootd
+     * can write the system. Anything else keeps [current].
+     */
+    fun preferredMethod(build: ChannelBuild, deviceSdk: Int, current: InstallMethod, dynamicPartitions: Boolean): InstallMethod =
+        if (isMajorUpgrade(build, deviceSdk) && !dynamicPartitions) InstallMethod.Twrp else current
+
+    /** Shown before downloading or installing a major upgrade ([isMajorUpgrade]). */
+    fun majorUpgradeNotice(build: ChannelBuild, viaTwrp: Boolean = true): String {
+        val android = build.androidVersion?.let { "Android $it" } ?: "Android API ${build.sdk}"
+        val how = if (viaTwrp) "It installs with TWRP and keeps your apps and data: don't wipe. $BACKUP_FIRST"
+        else "It installs from fastbootd (fastboot flash system) and keeps your apps and data: don't run fastboot -w. $BACKUP_FIRST"
+        return "Major upgrade to $android (Experience UI ${build.version}). $how" +
+            (if (!build.bootTested) " This upgrade hasn't been boot-tested." else "")
+    }
+
+    /**
+     * Device-neutral backup advice for a major upgrade: many TWRP builds (the JKM-LX2's among
+     * them) can't decrypt Data, so a TWRP backup can't be relied on to hold apps and files.
+     */
+    const val BACKUP_FIRST = "Back up your files and app data first; TWRP can't back up encrypted data on many phones."
+
+    /** Said wherever wiping is mentioned: an Experience UI update, 1.x to 2.0 included, never needs one. */
+    const val NO_WIPE_NEEDED = "Updating Experience UI, including from 1.x to 2.0, keeps your data: don't wipe."
 
     /** One-line summary of a check result for the log ("available build X", "error: ..."). */
     fun describe(status: UpdateStatus): String = when (status) {
@@ -213,7 +262,7 @@ object UpdateLogic {
         if (compressedName.endsWith(".xz")) steps += "Decompress it: xz -d $compressedName (produces $img)."
         steps += "Reboot this device into fastbootd: adb reboot fastboot"
         steps += "Flash the system image: fastboot flash system $img"
-        steps += "If you are coming from another ROM or a different base build, wipe data: fastboot -w (this erases all user data)."
+        steps += "Coming from a ROM other than Experience UI? Wipe data: fastboot -w (this erases all user data). $NO_WIPE_NEEDED"
         steps += "Reboot: fastboot reboot"
         return steps
     }
@@ -224,7 +273,7 @@ object UpdateLogic {
         if (savedTo != null) "In TWRP choose Install and select $zipName in $savedTo."
         else "In TWRP choose Install and select $zipName.",
         "Or from a computer: choose Apply update › Apply from ADB in recovery, then run adb sideload $zipName.",
-        "Coming from a different ROM? Wipe data and cache in recovery first (this erases all user data).",
+        "Coming from a ROM other than Experience UI? Wipe data and cache in recovery first (this erases all user data). $NO_WIPE_NEEDED",
         "Reboot to system. The first boot after an update takes a few minutes.",
     )
 

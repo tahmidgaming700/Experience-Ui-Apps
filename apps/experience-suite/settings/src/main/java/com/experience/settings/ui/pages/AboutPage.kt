@@ -47,7 +47,7 @@ fun AboutPage(onBack: (() -> Unit)?) {
             row { i, n -> InfoRow("Build number", SystemInfo.experienceBuildNumber, i, n) }
             row { i, n -> InfoRow("Release channel", SystemInfo.experienceReleaseChannel, i, n) }
             row { i, n -> InfoRow("Build date", buildDate, i, n) }
-            row { i, n -> InfoRow("Base platform", orUnset(SystemInfo.baseRom), i, n) }
+            row { i, n -> InfoRow("Base platform", orUnset(basePlatform(SystemInfo.prop("ro.experience.base.label"), SystemInfo.baseRom)), i, n) }
             row { i, n -> InfoRow("Generic system image (GSI)", if (SystemInfo.isGsi) "Yes" else "No", i, n) }
         }
         Group("Android") {
@@ -71,3 +71,9 @@ fun AboutPage(onBack: (() -> Unit)?) {
         }
     }
 }
+
+/**
+ * The "Base platform" shown in About: ro.experience.base.label (2.0, where ro.experience.base is
+ * the machine id "pe12") or, when that is unset (1.x), ro.experience.base itself.
+ */
+internal fun basePlatform(label: String, base: String): String = label.trim().ifBlank { base }

@@ -126,6 +126,13 @@ PROFILES = {
         "replaced": REPLACED_PE12,
         "ota_manifest_url": OTA_BASE + "experience-ui-12-gsi.json",
         "generate_privapp": True,
+        # Machine-readable identity for Experience Settings: ro.experience.base names the base
+        # ("pe12"; the human-readable --base-label moves to ro.experience.base.label) and
+        # ro.experience.su the root provider. phh-su itself is added by scripts/gsi/add-phh-su.py,
+        # which repack.sh runs right after this for pe12; verify-system-image.py --base-profile pe12
+        # fails an image that carries these properties without the pinned phh-su files.
+        "base_id": "pe12",
+        "extra_props": ["ro.experience.su=phh"],
     },
 }
 
@@ -457,7 +464,10 @@ def main():
             f"ro.experience.build.id={a.build_id}",
             f"ro.experience.release.channel={a.channel}",
             f"ro.experience.edition={a.edition}",
-            f"ro.experience.base={base_label}",
+            # lineage18 (1.0.3): ro.experience.base is the label, as before.
+            *([f"ro.experience.base={prof['base_id']}", f"ro.experience.base.label={base_label}"]
+              if prof.get("base_id") else [f"ro.experience.base={base_label}"]),
+            *prof.get("extra_props", []),
             "ro.experience.gsi=1",
             "ro.experience.repack=1",
             f"ro.experience.updater.uri={ota_manifest_url}",

@@ -180,6 +180,20 @@ the base (1,254 MiB). The TV base is signed with a private platform key, so the 
 signed with a separate Experience TV key and are not platform-signed. Details, devices
 and what is not tested (it has not been booted): `docs/releases/experience-ui-1.0.1-tv.md`.
 
+### Experience UI 2.0 (Android 12L, Pixel Experience 12.1 base)
+
+`EXPERIENCE_PROFILE=pe12 scripts/gsi/repack.sh` (workflow `experience-ui-gsi12-repack.yml`)
+does the same on ponces' Pixel Experience 12.1 v416 slim GSI (Android 12L, API 32, security
+patch 2022-11-05, end of life upstream) and then adds **phh-su** with
+`scripts/gsi/add-phh-su.py` (phh's own v416 su files, pinned by SHA-256, with phh's modes and
+SELinux labels; no Magisk), giving `ExperienceUI-2.0-arm64_bgS`. The image sets
+`ro.experience.base=pe12` and `ro.experience.su=phh`. `experience-ui-jkm-lx2-v2.yml` fits it to
+the Huawei Y9 2019 (JKM-LX2). The installers never wipe data: upgrading from 1.x keeps apps and
+data (an untested dirty upgrade from Android 11 to 12; back up first). The Pixel Experience base
+reports a Pixel identity to some Google apps (PixelPropsUtils, upstream, unchanged). Details:
+`docs/releases/experience-ui-2.0.md` and `docs/releases/experience-ui-2.0-jkm-lx2.md`. Not
+boot-tested.
+
 ## Building
 
 ### 1. Experience apps (any machine, ~10 minutes)

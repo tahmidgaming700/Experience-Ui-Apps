@@ -1,5 +1,6 @@
 package com.experience.settings
 
+import com.experience.settings.update.InstallMethod
 import com.experience.settings.update.ManifestException
 import com.experience.settings.update.UpdateLogic
 import com.experience.settings.update.UpdateStatus
@@ -121,6 +122,92 @@ class UpdateLogicTest {
         // The phone default is unchanged; a TV without ro.experience.updater.uri uses the TV manifest.
         assertEquals(UpdateLogic.DEFAULT_MANIFEST_URL, UpdateLogic.defaultManifestUrl(isTv = false))
         assertEquals(UpdateLogic.OTA_BASE_URL + "experience-ui-11-tv.json", UpdateLogic.defaultManifestUrl(isTv = true))
+    }
+
+    /** The Android 11 manifest offering 2.0: root "sdk" stays 30, the channel says 32. */
+    private fun majorManifest(channelSdk: String = "32", rootSdk: Int = 30, bootTested: Boolean = false) = """
+        {"schema_version":1,"product":"Experience UI","android_version":"11","sdk":$rootSdk,
+         "channels":{
+           "stable":{"version":"2.0","build_number":"EXP2.0.202612080000.userdebug","display":"Experience UI 2.0",
+                     "date":"2026-12-08","variant":"arm64_bgS","android_version":"12L","sdk":$channelSdk,
+                     "url":"https://example.org/ExperienceUI-2.0-arm64_bgS.img.xz","size":1,"sha256":"$sha",
+                     "changelog":"Android 12L","boot_tested":$bootTested}}}
+    """.trimIndent()
+
+    @Test fun channelSdkIsOptional() {
+        // Old manifests (no per-channel keys) parse exactly as before.
+        val old = UpdateLogic.parse(manifest()).channels.getValue("stable")
+        assertNull(old.sdk)
+        assertNull(old.androidVersion)
+        assertFalse(UpdateLogic.isMajorUpgrade(old, 30))
+        val m = UpdateLogic.parse(majorManifest()).channels.getValue("stable")
+        assertEquals(32, m.sdk)
+        assertEquals("12L", m.androidVersion)
+        // An explicit null is the same as absent; a present but unusable sdk is refused.
+        assertNull(UpdateLogic.parse(majorManifest(channelSdk = "null")).channels.getValue("stable").sdk)
+        for (bad in listOf("0", "-3", "\"twelve\"")) {
+            try { UpdateLogic.parse(majorManifest(channelSdk = bad)); fail("accepted sdk $bad") } catch (e: ManifestException) {
+                assertTrue(e.message!!.contains("sdk"))
+            }
+        }
+    }
+
+    @Test fun majorUpgradeIsOfferedButNeverADowngrade() {
+        val m = UpdateLogic.parse(majorManifest())
+        // Android 11 device, 1.x build installed: 2.0 (API 32) is offered from the API 30 manifest.
+        val s = UpdateLogic.evaluate(m, "stable", "EXP1.0.3.202612070000.userdebug", 30)
+        assertTrue(s is UpdateStatus.Available)
+        assertTrue(UpdateLogic.isMajorUpgrade((s as UpdateStatus.Available).build, 30))
+        // The root manifest sdk must still equal the device's: a 2.0 device (API 32) doesn't read the 11 manifest.
+        assertTrue(UpdateLogic.evaluate(m, "stable", "0", 32) is UpdateStatus.Error)
+        // Same SDK channel: a normal update, not a major one.
+        val same = UpdateLogic.parse(majorManifest(channelSdk = "32", rootSdk = 32))
+        val sameStatus = UpdateLogic.evaluate(same, "stable", "0", 32)
+        assertTrue(sameStatus is UpdateStatus.Available)
+        assertFalse(UpdateLogic.isMajorUpgrade((sameStatus as UpdateStatus.Available).build, 32))
+        // A channel for an older Android than the device is never offered, whatever its build number.
+        val down = UpdateLogic.parse(majorManifest(channelSdk = "30", rootSdk = 32))
+        val downStatus = UpdateLogic.evaluate(down, "stable", "0", 32)
+        assertTrue(downStatus is UpdateStatus.Error)
+        assertTrue((downStatus as UpdateStatus.Error).message.contains("Downgrades"))
+    }
+
+    @Test fun majorUpgradePrefersTwrpAndSaysSo() {
+        val major = UpdateLogic.parse(majorManifest()).channels.getValue("stable")
+        val normal = UpdateLogic.parse(manifest()).channels.getValue("stable")
+        assertEquals(InstallMethod.Twrp, UpdateLogic.preferredMethod(major, 30, InstallMethod.Fastboot, dynamicPartitions = false))
+        // Dynamic partitions: only fastbootd can write system, so the choice is kept.
+        assertEquals(InstallMethod.Fastboot, UpdateLogic.preferredMethod(major, 30, InstallMethod.Fastboot, dynamicPartitions = true))
+        assertEquals(InstallMethod.Fastboot, UpdateLogic.preferredMethod(normal, 30, InstallMethod.Fastboot, dynamicPartitions = false))
+        assertEquals(
+            "Major upgrade to Android 12L (Experience UI 2.0). It installs with TWRP and keeps your apps and data: don't wipe. " +
+                "Back up your files and app data first; TWRP can't back up encrypted data on many phones. " +
+                "This upgrade hasn't been boot-tested.",
+            UpdateLogic.majorUpgradeNotice(major),
+        )
+        val tested = UpdateLogic.parse(majorManifest(bootTested = true)).channels.getValue("stable")
+        assertFalse(UpdateLogic.majorUpgradeNotice(tested).contains("boot-tested"))
+        val fastboot = UpdateLogic.majorUpgradeNotice(major, viaTwrp = false)
+        assertTrue(fastboot.contains("keeps your apps and data"))
+        assertTrue(fastboot.contains("don't run fastboot -w"))
+        // No device-specific promise of a TWRP Data backup (the JKM-LX2's TWRP can't make one).
+        for (text in listOf(UpdateLogic.majorUpgradeNotice(major), fastboot)) {
+            assertTrue(text.contains(UpdateLogic.BACKUP_FIRST))
+            assertFalse(text.contains("TWRP Backup"))
+        }
+        // Without android_version the API level names the target.
+        assertTrue(UpdateLogic.majorUpgradeNotice(major.copy(androidVersion = null)).startsWith("Major upgrade to Android API 32 "))
+    }
+
+    /** Wiping is only for other ROMs: nothing says an Experience UI update (1.x to 2.0 included) needs one. */
+    @Test fun wipeIsOnlyForOtherRoms() {
+        for (steps in listOf(UpdateLogic.installSteps("eui.img.xz"), UpdateLogic.installSteps("ExperienceUI-2.0-arm64_bgS.zip", "/sd"))) {
+            val wipe = steps.filter { it.contains("wipe", ignoreCase = true) }
+            assertEquals(1, wipe.size)
+            assertTrue(wipe.single().startsWith("Coming from a ROM other than Experience UI?"))
+            assertTrue(wipe.single().contains("including from 1.x to 2.0, keeps your data: don't wipe"))
+            assertFalse(steps.any { it.contains("different base") })
+        }
     }
 
     @Test fun hexEncoding() {

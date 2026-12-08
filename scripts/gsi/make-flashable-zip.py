@@ -121,7 +121,9 @@ This build has not been booted on any device.
 # extract-to-/tmp-and-dd: it checks the partition is large enough and the image read out of the
 # zip matches its SHA-256 BEFORE writing (TWRP's /tmp is RAM, too small for the image), streams
 # the image from the zip, and verifies the written partition. @IMAGE_BYTES@ and @IMAGE_SHA256@
-# are filled in from --image. It prints the data-wipe warning and still wipes nothing itself.
+# are filled in from --image. It never wipes data and never says a wipe is required: an upgrade
+# from Experience UI 1.x keeps apps and data (a dirty Android 11 -> 12 upgrade, untested), and
+# formatting data is only mentioned as a last resort if the phone does not boot.
 UPDATE_BINARY_PE12 = r"""#!/sbin/sh
 #
 # Experience UI 2.0 flashable installer (custom recovery).
@@ -130,6 +132,7 @@ UPDATE_BINARY_PE12 = r"""#!/sbin/sh
 # Writes ONLY the system partition, and only after checking that the image fits it and that
 # the image read out of the zip matches its SHA-256. Streams the image from the zip (TWRP's
 # /tmp is RAM, too small for it) and verifies the written partition afterwards.
+# It never wipes or formats data.
 #
 OUTFD="$2"
 ZIP="$3"
@@ -144,11 +147,13 @@ ui_print "============================================"
 ui_print " Experience UI 2.0 (Android 12 GSI)"
 ui_print "============================================"
 ui_print " "
-ui_print "Experience UI 2.0 is Android 12."
-ui_print "Coming from Android 11 (Experience UI 1.x or any"
-ui_print "other Android 11 ROM) you MUST FORMAT DATA"
-ui_print "(factory reset) after this, or it will not boot."
-ui_print "This installer does not wipe anything."
+ui_print "Your data is kept: this installer writes only"
+ui_print "the system partition and wipes nothing."
+ui_print "Upgrading from Experience UI 1.x (Android 11)"
+ui_print "keeps your apps and data. It is a dirty upgrade"
+ui_print "to Android 12 that has not been tested: back up"
+ui_print "your files and app data first. TWRP can back up"
+ui_print "Data only if it can decrypt it on this phone."
 ui_print " "
 
 # Locate a writable system block device (A-only / non-dynamic devices).
@@ -167,7 +172,9 @@ if [ -z "$SYS" ]; then
     ui_print "Flash the image from fastbootd instead:"
     ui_print "   adb reboot fastboot"
     ui_print "   fastboot flash system system.img"
-    ui_print "   fastboot -w && fastboot reboot"
+    ui_print "   fastboot reboot"
+    ui_print "(fastboot -w erases all data: use it only when"
+    ui_print " switching from a different ROM.)"
     ui_print " "
     ui_print "The system image is inside this zip as system.img."
     abort "Stopped: use fastbootd for this device. Nothing was written."
@@ -214,22 +221,39 @@ if [ "$GOT" != "$IMG_SHA256" ]; then
 fi
 ui_print "Verified (SHA-256 matches)."
 ui_print " "
-ui_print "Done. Coming from Android 11: FORMAT DATA now."
-ui_print "Then reboot and complete Experience setup."
+ui_print "Done. Data was kept (nothing was wiped)."
+ui_print "Reboot System; the first Android 12 boot takes longer."
+ui_print "If the phone does not boot after the upgrade, restore"
+ui_print "your TWRP backup of System AND Data if TWRP could make"
+ui_print "one (System alone is unlikely to bring 1.x back);"
+ui_print "otherwise, as a last resort, Format Data (this erases"
+ui_print "all your data)."
 ui_print "(If it does not boot, disable AVB: fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img)"
 exit 0
 """
-assert UPDATE_BINARY_PE12.count("FORMAT DATA") == 2
+assert "FORMAT DATA" not in UPDATE_BINARY_PE12 and "fastboot -w &&" not in UPDATE_BINARY_PE12
 
 README_PE12 = """Experience UI 2.0 - flashable zip ({name})
 ======================================================================
 
 Contents: system.img (Experience UI 2.0, Android 12L ARM64 A/B GSI built on ponces'
-Pixel Experience 12.1) in a recovery-style installer, signed with the PUBLIC AOSP test key.
+Pixel Experience 12.1, with phh-su) in a recovery-style installer, signed with the PUBLIC AOSP
+test key.
 
-DATA WIPE REQUIRED when coming from Android 11 (Experience UI 1.x or any other Android 11
-ROM): Experience UI 2.0 is Android 12 and cannot use Android 11 user data. Back up, flash,
-then FORMAT DATA (TWRP > Wipe > Format Data, or fastboot -w). The installer wipes nothing.
+YOUR DATA IS KEPT. The installer writes only the system partition and never wipes or formats
+anything. Upgrading from Experience UI 1.x (Android 11, LineageOS 18.1 base) keeps your apps
+and data: this is a dirty upgrade from Android 11 to Android 12 on a different base (Pixel
+Experience 12.1). It has not been tested and you do it at your own risk, so BACK UP FIRST:
+your files and app data from Android (to a microSD card or a computer), and in TWRP > Backup
+System, plus Data if your TWRP can decrypt it (many TWRP builds cannot read encrypted data and
+do not offer it). If the phone does not boot after the upgrade, restore a TWRP backup of System
+AND Data if you have one; restoring System alone is unlikely to bring 1.x back, because Android
+12 may already have upgraded the data. Otherwise, as a last resort, Format Data (this erases
+everything on the phone).
+
+If you added Magisk to 1.x, remove it before upgrading (Magisk-uninstall.zip in TWRP, or flash
+your stock boot image): 2.0 has phh-su built in, and Android 11 Magisk modules can stop Android
+12 from booting.
 
 Before writing anything the installer checks that the system partition is at least as large as
 the image (about 3.5 GB) and that the image read out of the zip matches its SHA-256; it then
@@ -237,14 +261,19 @@ writes only the system partition, streamed from the zip, and verifies it. A phon
 partition is smaller than the image is refused and nothing is written.
 
 Stock recoveries and "local update" apps reject this zip: they only accept packages signed
-with the vendor's private OTA key. Use a custom recovery, or fastbootd on devices with
+with the vendor's private OTA key. Use a custom recovery (TWRP), or fastbootd on devices with
 dynamic partitions (the installer detects those and prints the fastboot steps):
   1. unzip {name}.zip system.img
   2. adb reboot fastboot
   3. fastboot flash system system.img
-  4. fastboot -w && fastboot reboot
+  4. fastboot reboot
+  Only when switching from a different ROM (not Experience UI 1.x): fastboot -w before the
+  reboot, which erases all user data.
   If it does not boot, flash your stock vbmeta with verity/verification disabled:
      fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img
+
+Root: phh-su (phh's Superuser) is built in, as in the 1.x bgS builds; apps ask for root through
+the Superuser app. Magisk is not included and not needed.
 
 A GSI must be at least the Android version of the device's vendor: this image is Android 12
 and needs a vendor of Android 12 or older that phh's TrebleDroid supports.

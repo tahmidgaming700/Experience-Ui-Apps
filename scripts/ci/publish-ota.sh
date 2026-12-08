@@ -3,12 +3,17 @@
 # Publish an OTA manifest to the permanent `ota` release and verify it end to end
 # through the same public URL devices use (needs GH_TOKEN with contents:write).
 #
-#   publish-ota.sh <manifest.json> <expected-build-number> <tag-of-the-download-release>
+#   publish-ota.sh <manifest.json> <expected-build-number> <tag-of-the-download-release> [channel]
+#
+# With [channel] (e.g. beta), only that channel must carry the build number and point at the
+# release's asset (the other channels of the manifest were kept from the live one).
 #
 # The `ota` release is a pre-release on purpose, so it never becomes the repository's
 # "Latest release"; its assets are overwritten on every publish.
 set -euo pipefail
-manifest=$1 build_number=$2 dl_tag=$3
+manifest=$1 build_number=$2 dl_tag=$3 only_channel=${4:-}
+channel_args=()
+[[ -n "$only_channel" ]] && channel_args=(--channel "$only_channel")
 name="$(basename "$manifest")"
 repo="${GITHUB_REPOSITORY:?}"
 
@@ -27,7 +32,7 @@ for t in 1 2 3 4 5; do gh release upload ota "$manifest" --clobber && break; ech
 url="https://github.com/$repo/releases/download/ota/$name"
 for t in 1 2 3 4 5 6; do
   if python3 -I scripts/rom/check-ota-manifest.py "$url" --expect-build-number "$build_number" \
-       --release-api "https://api.github.com/repos/$repo/releases/tags/$dl_tag"; then
+       --release-api "https://api.github.com/repos/$repo/releases/tags/$dl_tag" "${channel_args[@]}"; then
     echo "OTA manifest live: $url"
     exit 0
   fi

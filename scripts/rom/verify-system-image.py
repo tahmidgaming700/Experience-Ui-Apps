@@ -18,7 +18,9 @@ device; see docs/compatibility.md for boot-test evidence.
 --base-profile pe12 checks an Experience UI 2.0 image built on the Pixel Experience 12.1 GSI
 (Android 12L / SDK 32, version 2.0.0, product props in /system/product/etc/build.prop, the
 PE replacement list, Pixel Launcher kept for recents, static overlays without the accent
-RROs that would fight Material You). The default (lineage18) is the 1.0.3 check set.
+RROs that would fight Material You, ro.experience.base=pe12 / ro.experience.su=phh and phh-su
+with the pinned content, modes, owners and SELinux labels of scripts/gsi/phh-su/manifest.json).
+The default (lineage18) is the 1.0.3 check set.
 
 Requires debugfs (e2fsprogs). Exit status is non-zero if any check fails.
 """
@@ -57,6 +59,9 @@ PE12 = {
     "recents": "NexusLauncherRelease",
     "static_overlays": ["ExperienceOverlayFramework", "ExperienceOverlaySystemUI", "ExperienceOverlaySettings"],
 }
+# phh-su as Experience UI 2.0 ships it (scripts/gsi/add-phh-su.py): the pins (paths, SHA-256,
+# mode, owner, SELinux label) are read from the same manifest the installer script uses.
+PHH_SU_MANIFEST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "gsi", "phh-su", "manifest.json")
 APP_DIRS = ("/system/app", "/system/priv-app", "/system/product/app", "/system/product/priv-app",
             "/system/system_ext/app", "/system/system_ext/priv-app")
 
@@ -150,6 +155,57 @@ def framework_identity_hooks(image, tmp):
             "keystore_attestation_hook": any(b"isCallerSafetyNet" in d for d in hit),
             "spoofed_fingerprints": sorted({m.decode() for d in hit for m in
                                             re.findall(rb"google/[a-z0-9_]+/[a-z0-9_]+:\d+/[A-Z0-9.]+/\d+:user/release-keys", d)})}
+
+
+def inode_attrs(image, path):
+    """(type, mode as 4 octal digits, uid, gid, SELinux label) of path, or None if missing."""
+    rc, out = debugfs(image, f'stat "{path}"')
+    if rc != 0 or "Inode:" not in out:
+        return None
+    kind = re.search(r"Type:\s+(\w+)", out)
+    mode = re.search(r"Mode:\s+(\d+)", out)
+    owner = re.search(r"User:\s+(\d+)\s+Group:\s+(\d+)", out)
+    _, ea = debugfs(image, f'ea_get "{path}" security.selinux')
+    label = re.search(r'= "(.*?)(?:\\000)?"', ea)
+    return (kind.group(1) if kind else "?", "%04o" % int(mode.group(1), 8) if mode else "?",
+            int(owner.group(1)) if owner else -1, int(owner.group(2)) if owner else -1,
+            label.group(1) if label else None)
+
+
+def check_phh_su(rep, raw, tmp, manifest_path=PHH_SU_MANIFEST):
+    """Experience UI 2.0 ships phh-su: every pinned file and directory must be present with
+    phh's content, mode, owner and SELinux label, and su.rc must start the daemon."""
+    import hashlib
+    try:
+        with open(manifest_path) as f:
+            man = json.load(f)
+    except (OSError, ValueError) as e:
+        rep.check("phh-su pins readable", False, f"{manifest_path}: {e}")
+        return
+    for e in man["dirs"]:
+        got = inode_attrs(raw, e["path"])
+        want = ("directory", e["mode"], e["uid"], e["gid"], e["selinux"])
+        rep.check(f"phh-su dir {e['path']} {e['mode']} {e['uid']}:{e['gid']} {e['selinux']}", got == want,
+                  "missing" if got is None else ("" if got == want else f"found {got}"))
+    for e in man["files"]:
+        got = inode_attrs(raw, e["path"])
+        want = ("regular", e["mode"], e["uid"], e["gid"], e["selinux"])
+        detail = "missing" if got is None else ("" if got == want else f"found {got}")
+        ok = got == want
+        if got is not None:
+            local = os.path.join(tmp, "phh-su-check")
+            if dump(raw, e["path"], local):
+                with open(local, "rb") as f:
+                    digest = hashlib.sha256(f.read()).hexdigest()
+                os.remove(local)
+            else:
+                digest = None
+            if digest != e["sha256"]:
+                ok = False
+                detail = (detail + "; " if detail else "") + "content differs from the pinned SHA-256"
+        rep.check(f"phh-su {e['path']} {e['mode']} {e['uid']}:{e['gid']} {e['selinux']}", ok, detail)
+    rc = cat(raw, "/system/etc/init/su.rc") or ""
+    rep.check("su.rc starts the phh-su daemon", "service sudaemon /system/bin/phh-su --daemon" in rc)
 
 
 def privileged_permissions(aapt2, framework_res):
@@ -281,6 +337,10 @@ def main():
             "ro.experience.edition", "ro.experience.base", "ro.lineage.version",
             "ro.experience.release.channel", "ro.experience.updater.uri", "ro.control_privapp_permissions",
             "ro.config.ringtone", "ro.config.notification_sound", "ro.config.alarm_alert")}
+        if pe12:
+            # 2.0 only (the 1.0.3 report keeps its exact property list).
+            for k in ("ro.experience.base.label", "ro.experience.su"):
+                info[k] = props.get(k, "")
         rep.info["properties"] = info
 
         if pe12:
@@ -327,6 +387,10 @@ def main():
             rep.check(f"release channel {a.expect_channel}", info["ro.experience.release.channel"] == a.expect_channel,
                       info["ro.experience.release.channel"])
         rep.check(f"edition {a.edition}", info["ro.experience.edition"] == a.edition, info["ro.experience.edition"])
+        if pe12:
+            rep.check("base id pe12", info["ro.experience.base"] == "pe12", info["ro.experience.base"])
+            rep.check("base label recorded", bool(info["ro.experience.base.label"]), info["ro.experience.base.label"])
+            rep.check("root provider phh-su", info["ro.experience.su"] == "phh", info["ro.experience.su"])
         rep.check("default ringtone", info["ro.config.ringtone"] == "Experience_Horizon.ogg", info["ro.config.ringtone"])
         rep.check("default notification sound", info["ro.config.notification_sound"] == "Experience_Bloom.ogg",
                   info["ro.config.notification_sound"])
@@ -375,6 +439,9 @@ def main():
                           or exists(raw, f"/system/product/overlay/ExperienceAccent{acc}.apk"))
         rep.check("file /system/product/media/experience/wallpapers/experience_glass.png",
                   exists(raw, "/system/product/media/experience/wallpapers/experience_glass.png"))
+
+        if pe12:
+            check_phh_su(rep, raw, tmp)
 
         for p in a.expect_present:
             rep.check(f"present {p}", exists(raw, p))

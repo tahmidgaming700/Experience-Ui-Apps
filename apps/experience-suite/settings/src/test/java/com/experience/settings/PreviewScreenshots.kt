@@ -85,6 +85,12 @@ class PreviewScreenshots {
         ExperienceTheme(darkTheme = false) { PlayProtectContent(PlayProtectUi(gms, id, PlayProtect.ClearMethod.DIRECT), noActions, onBack = {}) }
     }
 
+    /** 2.0 (ro.experience.base=pe12): the closing note discloses the Pixel Experience base's PixelPropsUtils. */
+    @Test
+    fun playProtectPe12FullDark() = render("settings_play_protect_pe12_full_dark", heightScale = 3) {
+        ExperienceTheme(darkTheme = true) { PlayProtectContent(PlayProtectUi(gms, id, PlayProtect.ClearMethod.DIRECT, base = "pe12"), noActions, onBack = {}) }
+    }
+
     @Test
     fun playProtectNotYet() = render("settings_play_protect_not_yet_light") {
         ExperienceTheme(darkTheme = false) {

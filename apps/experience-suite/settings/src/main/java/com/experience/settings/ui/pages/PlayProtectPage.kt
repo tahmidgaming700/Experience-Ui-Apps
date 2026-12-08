@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.experience.design.components.EmptyState
 import com.experience.design.components.GroupedRow
+import com.experience.design.system.SystemInfo
 import com.experience.settings.system.PlayProtect
 import com.experience.settings.system.PlayProtect.AppState
 import com.experience.settings.system.PlayProtect.ClearMethod
@@ -51,6 +52,8 @@ data class PlayProtectUi(
     val apps: PlayProtect.GoogleApps,
     val gsfId: GsfId?,
     val clear: ClearMethod,
+    /** ro.experience.base: "pe12" on 2.0 selects the Pixel Experience identity disclosure ([PlayProtect.identityNote]). */
+    val base: String = "",
 )
 
 /** The page's side effects, so the content can be rendered and tested without a device. */
@@ -98,7 +101,8 @@ fun PlayProtectPage(onBack: (() -> Unit)?) {
             retry = { attempt++ },
         )
     }
-    PlayProtectContent(PlayProtectUi(apps.value, gsfId, PlayProtect.clearMethod(apps.value.playStore, holdsClear)), actions, onBack)
+    val base = remember { SystemInfo.prop("ro.experience.base") }
+    PlayProtectContent(PlayProtectUi(apps.value, gsfId, PlayProtect.clearMethod(apps.value.playStore, holdsClear), base), actions, onBack)
 }
 
 /** Shown under the steps: what to do if it still warns, and what makes the registration stop matching. */
@@ -148,10 +152,7 @@ fun PlayProtectContent(ui: PlayProtectUi, actions: PlayProtectActions, onBack: (
         }
         Note(REGISTER_AGAIN)
         Apps(ui.apps)
-        Note(
-            "Experience UI doesn't disguise this device as another model or change its security patch level; it only helps you " +
-                "register it with Google. Registering doesn't change Play Integrity results, so apps that check them may still refuse to run.",
-        )
+        Note(PlayProtect.identityNote(ui.base))
     }
 }
 
