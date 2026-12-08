@@ -25,7 +25,7 @@ on:
         default: false
       tag:
         description: "Release tag"
-        default: "experience-ui-1.0.2-apps-android9"
+        default: "experience-ui-1.0.3-apps-android9"
 
 permissions:
   contents: write
@@ -96,7 +96,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          title="Experience apps for Android 9+ (1.0.2)"
+          title="Experience apps for Android 9+ (1.0.3)"
           [[ "${{ inputs.prerelease }}" == true ]] && title="$title - pre-release"
           rm -f out/*.t
           bash scripts/ci/publish-release.sh '${{ inputs.tag }}' "$title" docs/releases/experience-ui-apps-android9.md out \

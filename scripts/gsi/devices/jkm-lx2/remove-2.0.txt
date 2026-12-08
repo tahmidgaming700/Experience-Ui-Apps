@@ -5,7 +5,8 @@
 #
 # Measured 2026-12-08 on the PE 12.1 v416 slim base: after removing only the VNDK APEXes
 # the deduplicated filesystem needed 643,115 blocks (2,512 MiB) for a 612,352-block (2,392 MiB)
-# partition. With everything below it needs 594,318 blocks: 70 MiB free.
+# partition. With everything below and the 2.0.0 apps it needs 593,612 blocks: 73 MiB free
+# (2026-12-08; the build fails below 64 MiB, so re-measure when the apps grow).
 
 # VNDK snapshots for Android 10, 11 and 12 vendors. The JKM-LX2 vendor is EMUI 9.1 =
 # Android 9 = VNDK 28, so only com.android.vndk.v28 (kept, both forms) and vndk.current

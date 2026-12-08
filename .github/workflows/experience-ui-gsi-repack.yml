@@ -226,6 +226,6 @@ jobs:
             --version 1.0.3 --display "Experience UI 1.0.3" \
             --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$img")" \
             --repack-manifest assets/repack-manifest.json \
-            --changelog "Experience UI 1.0.3: the Liquid Glass 2 design update. Clearer, more refractive glass with a vivid ambient backdrop in every Experience app, One UI-style colour icons, continuous grouped cards and a taller header in Settings, glass quick settings, and a new boot animation." \
+            --changelog "Experience UI 1.0.3: Play Protect certification fix (Settings > Play Protect certification helps you register this device with Google; nothing is spoofed), readable list titles in dark theme, and the Liquid Glass 2 design update. Clearer, more refractive glass with a vivid ambient backdrop in every Experience app, One UI-style colour icons, continuous grouped cards and a taller header in Settings, glass quick settings, and a new boot animation." \
             ${{ inputs.boot_tested && '--boot-tested' || '' }} --out experience-ui-11-gsi.json
           bash scripts/ci/publish-ota.sh experience-ui-11-gsi.json "$bn" "$tag"

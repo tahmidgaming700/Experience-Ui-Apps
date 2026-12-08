@@ -4,7 +4,35 @@ Experience UI 1.0.3 turns LineageOS 18.1 into a One UI-inspired system with a **
 design, a **One UI Home-style launcher**, **Desktop Mode** and **15 native Experience apps**,
 delivered as a **generic system image (GSI)** for Project Treble devices.
 
-## What's new in 1.0.3: Liquid Glass 2
+## What's new in 1.0.3
+
+### Play Protect certification fix
+
+Google apps on custom ROMs often warn that "this device isn't Play Protect certified".
+1.0.3 adds **Settings › Play Protect certification**, which walks you through Google's own
+registration for custom ROM devices:
+
+1. **Copy GSF Android ID** shows this device's Google Services Framework ID (the decimal
+   number Google's form asks for) and copies it.
+2. **Register this device with Google** opens google.com/android/uncertified, where you sign
+   in, paste the ID and submit.
+3. **Clear Google Play Store data**: only Play Store's. Google Services Framework is never
+   touched, because clearing it gives the device a new ID and undoes the registration.
+4. Restart the device.
+
+Google decides whether to accept the registration, usually within minutes to a few hours.
+The Setup Wizard's Google account step now points to this page.
+
+Experience UI does **not** disguise the device as another model, change the build
+fingerprint or the security patch level, or alter Play Integrity results. Apps that check
+Play Integrity may still refuse to run.
+
+### Other fixes
+
+- In dark theme, list titles in Settings and the other Experience apps were drawn almost black
+  on the dark glass; they now use the theme's text colour.
+
+### Liquid Glass 2
 
 A design update for the whole system, in the spirit of One UI with a liquid glass material.
 

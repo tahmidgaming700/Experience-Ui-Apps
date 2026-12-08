@@ -48,8 +48,10 @@ The generic 2.0 image is about 3.5 GB (3.2 GiB). To fit 2,508,193,792 bytes with
   Contacts/Phone/Messages, Play Store, Play services, Chrome/WebView, Gboard.
 
 The list lives in `scripts/gsi/devices/jkm-lx2/remove-2.0.txt`; every path is logged with its
-size in `repack-manifest.json` (`removed_for_device`). Measured locally on 2026-12-08: after the
-removals and re-deduplication the filesystem needs 594,318 of 612,352 blocks — **70 MiB free**.
+size in `repack-manifest.json` (`removed_for_device`). The build checks that at least 64 MiB
+stay free; the free space of this build is listed under "This build" below. Measured locally on
+2026-12-08 with the 2.0.0 apps: after the removals and re-deduplication the filesystem needs
+593,612 of 612,352 blocks, **73 MiB free**.
 
 ## What the installer does
 
