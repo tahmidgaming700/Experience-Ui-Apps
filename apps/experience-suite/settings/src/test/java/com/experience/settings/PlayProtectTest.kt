@@ -13,10 +13,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.core.app.ApplicationProvider
 import com.experience.design.theme.ExperienceTheme
 import com.experience.settings.system.PlayProtect
@@ -39,10 +35,13 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** Play Protect certification: GSF ID reading, the Vanilla (no GMS) state and the clear-data fallback. */
 @RunWith(RobolectricTestRunner::class)
-// A phone-sized window: in the default 320x470 px one, scrolling to a row first collapses the large title.
+// Native graphics: the first and last row of a group are clipped to rounded corners, and pointer
+// hit-testing against that outline needs real Path support (legacy graphics drops those taps).
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [30], qualifiers = "w411dp-h891dp-port-xxhdpi")
 class PlayProtectTest {
     @get:Rule val compose = createComposeRule()
@@ -183,8 +182,8 @@ class PlayProtectTest {
     private var clears = 0
     private var retries = 0
     private val actions = PlayProtectActions(
-        copy = { println("PPDBG copy called"); copied = it },
-        register = { println("PPDBG register called " + Thread.currentThread().name); registered++; true },
+        copy = { copied = it },
+        register = { registered++; true },
         clear = { clears++; ClearResult.CLEARED },
         retry = { retries++ },
     )
@@ -204,32 +203,10 @@ class PlayProtectTest {
         show(PlayProtectUi(gms, GsfId.Available("3958210374859362710", "36ee635d4bc21196"), ClearMethod.DIRECT))
         compose.onNodeWithText("3958210374859362710").assertExists()
         compose.onNodeWithText("36ee635d4bc21196").assertExists()
-        val node = compose.onNodeWithText("Copy GSF Android ID")
-        node.performTouchInput { down(center); }
-        compose.mainClock.advanceTimeBy(50)
-        node.performTouchInput { up() }
-        compose.mainClock.advanceTimeBy(500)
-        println("PPDBG after manual " + copied)
-        node.performTouchInput { click(androidx.compose.ui.geometry.Offset(20f, 20f)) }
-        compose.waitForIdle()
-        println("PPDBG after corner " + copied)
+        compose.onNodeWithText("Copy GSF Android ID").performScrollTo().performClick()
         compose.runOnIdle { assertEquals("3958210374859362710", copied) }
         compose.onNodeWithText("Register this device with Google").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, registered) }
-    }
-
-    @Test fun probe() {
-        show(PlayProtectUi(gms, GsfId.Available("3958210374859362710", "36ee635d4bc21196"), ClearMethod.DIRECT))
-        println("PPDBG copy " + compose.onNodeWithText("Copy GSF Android ID").fetchSemanticsNode().boundsInRoot + " reg " + compose.onNodeWithText("Register this device with Google").fetchSemanticsNode().boundsInRoot + " clear " + compose.onNodeWithText("Clear Google Play Store data").fetchSemanticsNode().boundsInRoot)
-        for (y in 1300..2000 step 100) {
-            val before = "$copied/$registered"
-            compose.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(600f, y.toFloat())) }
-            compose.waitForIdle()
-            val dlg = compose.onAllNodesWithText("Clear Google Play Store data?").fetchSemanticsNodes().isNotEmpty()
-            println("PPDBG y=$y before=$before after=$copied/$registered dialog=$dlg")
-            if (dlg) compose.onNodeWithText("Cancel").performClick()
-            copied = null; registered = 0
-        }
     }
 
     @Test fun clearingAsksFirst() {
@@ -255,7 +232,7 @@ class PlayProtectTest {
         show(PlayProtectUi(gms, GsfId.Unavailable(Reason.DENIED), ClearMethod.APP_INFO))
         compose.onNodeWithText(PlayProtect.NOT_AVAILABLE_YET).assertExists()
         compose.onNodeWithText("Copy GSF Android ID").assertDoesNotExist()
-        compose.onNodeWithText("Retry").performClick()
+        compose.onNodeWithText("Retry").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, retries) }
     }
 }
