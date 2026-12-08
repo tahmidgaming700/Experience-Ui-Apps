@@ -18,6 +18,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -33,6 +36,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -46,6 +51,13 @@ import androidx.compose.ui.unit.dp
  * pooling along the bottom edge, and a rim that is bright top-left and catches the light
  * again bottom-right. Over [AmbientBackdrop] or a wallpaper this reads as clear,
  * refractive glass; on a flat surface it degrades to a clean tonal card.
+ *
+ * Experience UI 2.0 (Android 12+) adds real blur where the platform allows it (see
+ * [ExperienceBlur]): the ambient blooms are diffused with RenderEffect, and dialogs,
+ * sheets and the launcher drawer blur what is behind their window
+ * ([rememberDialogBlurBehind], [rememberWindowBackgroundBlur]). The drawn glass above is
+ * unchanged and stays the fallback: Android 11, battery saver, reduce transparency, or
+ * cross-window blur unsupported/disabled.
  */
 object Glass {
     /** Fill opacity of a glass panel over its backdrop. */
@@ -204,28 +216,57 @@ fun AmbientBackdrop(modifier: Modifier = Modifier) {
     val dark = cs.surface.luminance() < 0.5f
     val drift = remember { Animatable(0f) }
     LaunchedEffect(Unit) { drift.animateTo(1f, tween(2400, easing = LinearOutSlowInEasing)) }
+    // Android 12+: diffuse the blooms through a real blur (RenderEffect). The blurred layer
+    // is cached by the renderer while the backdrop rests, so an idle screen costs nothing
+    // extra. Diffusion spreads the colour, so the blooms start a little denser. Android 11 /
+    // battery saver / reduce transparency: the drawn gradients exactly as in 1.x.
+    val diffuse = LocalExperienceBlur.current.content
+    val gain = if (diffuse) (if (dark) 1.12f else 1.35f) else 1f
     val base = if (dark) lerp(cs.surface, Color.Black, 0.60f) else lerp(cs.surface, cs.primaryContainer, 0.22f)
-    val a = if (dark) cs.primaryContainer.copy(alpha = 0.85f) else cs.primary.copy(alpha = 0.30f)
-    val b = if (dark) cs.tertiaryContainer.copy(alpha = 0.72f) else cs.tertiary.copy(alpha = 0.26f)
-    val c = if (dark) cs.secondaryContainer.copy(alpha = 0.60f) else cs.secondary.copy(alpha = 0.20f)
-    Box(
-        modifier
-            .fillMaxSize()
-            .background(base)
-            .drawBehind {
-                val t = drift.value
-                val w = size.width
-                val h = size.height
-                val m = maxOf(w, h)
-                fun bloom(col: Color, x: Float, y: Float, r: Float) = drawRect(
-                    Brush.radialGradient(
-                        0f to col, 0.45f to col.copy(alpha = col.alpha * 0.48f), 1f to Color.Transparent,
-                        center = Offset(x, y), radius = r,
-                    ),
-                )
-                bloom(a, w * (-0.06f + 0.12f * t), h * (-0.04f + 0.08f * t), m * 0.62f)
-                bloom(b, w * (1.12f - 0.12f * t), h * (0.28f + 0.08f * t), m * 0.52f)
-                bloom(c, w * (0.10f + 0.14f * t), h * (1.08f - 0.10f * t), m * 0.58f)
-            },
-    )
+    val a = if (dark) cs.primaryContainer.copy(alpha = 0.85f * gain) else cs.primary.copy(alpha = 0.30f * gain)
+    val b = if (dark) cs.tertiaryContainer.copy(alpha = 0.72f * gain) else cs.tertiary.copy(alpha = 0.26f * gain)
+    val c = if (dark) cs.secondaryContainer.copy(alpha = 0.60f * gain) else cs.secondary.copy(alpha = 0.20f * gain)
+    // The blooms over a w x h area whose top-left is at (ox, oy) of the draw scope.
+    fun DrawScope.blooms(ox: Float, oy: Float, w: Float, h: Float) {
+        val t = drift.value
+        val m = maxOf(w, h)
+        fun bloom(col: Color, x: Float, y: Float, r: Float) = drawRect(
+            Brush.radialGradient(
+                0f to col, 0.45f to col.copy(alpha = col.alpha * 0.48f), 1f to Color.Transparent,
+                center = Offset(ox + x, oy + y), radius = r,
+            ),
+        )
+        bloom(a, w * (-0.06f + 0.12f * t), h * (-0.04f + 0.08f * t), m * 0.62f)
+        bloom(b, w * (1.12f - 0.12f * t), h * (0.28f + 0.08f * t), m * 0.52f)
+        bloom(c, w * (0.10f + 0.14f * t), h * (1.08f - 0.10f * t), m * 0.58f)
+    }
+    if (!diffuse) {
+        Box(
+            modifier
+                .fillMaxSize()
+                .background(base)
+                .drawBehind { blooms(0f, 0f, size.width, size.height) },
+        )
+        return
+    }
+    // The blurred layer overhangs the screen by [margin] on every side, so the blur never
+    // samples past its edge (no light rim at the screen edges); the overhang is clipped.
+    val margin = ExperienceBlur.BACKDROP_RADIUS * 1.5f
+    Box(modifier.fillMaxSize().background(base).clipToBounds()) {
+        Box(
+            Modifier
+                .layout { measurable, constraints ->
+                    val px = margin.roundToPx()
+                    val w = constraints.maxWidth
+                    val h = constraints.maxHeight
+                    val p = measurable.measure(Constraints.fixed(w + 2 * px, h + 2 * px))
+                    layout(w, h) { p.place(-px, -px) }
+                }
+                .blur(ExperienceBlur.BACKDROP_RADIUS, BlurredEdgeTreatment.Rectangle)
+                .drawBehind {
+                    val px = margin.toPx()
+                    blooms(px, px, size.width - 2 * px, size.height - 2 * px)
+                },
+        )
+    }
 }

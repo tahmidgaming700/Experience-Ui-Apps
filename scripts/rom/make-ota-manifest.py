@@ -10,6 +10,10 @@ always find the newest build at a stable URL:
 
 (target "tv" is the Android TV GSI: experience-ui-11-tv.json.)
 
+Experience UI 2.0 (Android 12L) builds pass --android-version 12 --sdk 32 and are published as
+experience-ui-12-<target>.json. The updater only accepts a manifest whose sdk equals the
+device's API level, so 1.x devices never see 2.0 builds (2.0 needs a data wipe).
+
   make-ota-manifest.py --file <image or zip> --url <https download URL> \
       --repack-manifest repack-manifest.json --variant arm64_bgS --target gsi \
       [--changelog TEXT] [--boot-tested] --out experience-ui-11-gsi.json
@@ -47,6 +51,9 @@ def main():
     ap.add_argument("--display", default="Experience UI 1.0.1")
     ap.add_argument("--changelog", default="")
     ap.add_argument("--boot-tested", action="store_true", help="set only after a recorded boot on real hardware")
+    ap.add_argument("--android-version", default="11", choices=["11", "12"],
+                    help="Android version of the build (11 = 1.x, 12 = 2.0 on Pixel Experience 12.1)")
+    ap.add_argument("--sdk", type=int, default=30, help="API level of the build (30, or 32 for Android 12L)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
@@ -54,6 +61,11 @@ def main():
         sys.exit("--url must be HTTPS (the updater rejects anything else)")
     if os.path.basename(a.url.split("?")[0]) != os.path.basename(a.file):
         sys.exit(f"URL file name {os.path.basename(a.url)} != {os.path.basename(a.file)}")
+    if {"11": 30, "12": 32}[a.android_version] != a.sdk:
+        sys.exit(f"--android-version {a.android_version} does not go with --sdk {a.sdk}")
+    named = re.match(r"^experience-ui-(\d+)-", os.path.basename(a.out))
+    if named and named.group(1) != a.android_version:
+        sys.exit(f"{os.path.basename(a.out)} is named for Android {named.group(1)}, not {a.android_version}")
     rm = json.load(open(a.repack_manifest))
     bn = rm.get("build_number", "")
     if not BUILD_NUMBER.match(bn):
@@ -80,8 +92,8 @@ def main():
     manifest = {
         "schema_version": 1,
         "product": "Experience UI",
-        "android_version": "11",
-        "sdk": 30,
+        "android_version": a.android_version,
+        "sdk": a.sdk,
         "target": a.target,
         "channels": {"stable": entry, "beta": dict(entry)},
     }

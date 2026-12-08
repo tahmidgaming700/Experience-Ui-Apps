@@ -25,6 +25,16 @@ product name/model are added.
 
   repack-gsi.py --base lineage.img.xz --apks DIR --overlays DIR --platform-cert platform.x509.pem
                 --out OUT_DIR --build-id 202611160400 [--edition GApps] [--keep-sms-default]
+
+Profiles (--profile; the default never changes):
+  lineage18  Experience UI 1.0.3 on a LineageOS 18.1 / TrebleDroid Android 11 GSI (SDK 30).
+  pe12       Experience UI 2.0 on ponces' Pixel Experience 12.1 GSI (Android 12L, SDK 32, phh
+             TrebleDroid). Product properties live in /system/product/etc/build.prop and the boot
+             animation in /system/product/media; the Google setup wizards and the Google
+             Calendar/Clock/Calculator, Camera2 and Files by Google are replaced (Google
+             Contacts/Dialer/Messages, Photos and the Pixel Launcher's recents are kept). Android 12
+             adds privileged permissions, so the privapp allowlist is generated at repack time from
+             the image's own framework-res.apk and the APKs being installed (needs --aapt2).
 """
 import argparse
 import hashlib
@@ -62,6 +72,62 @@ REPLACED = [
     "/system/product/priv-app/Updater",                 # LineageOS updater (official builds only)
     "/system/system_ext/priv-app/Updater",
 ]
+
+# Pixel Experience 12.1 (ponces' treble_build_pe, "slim"): what Experience replaces. The policy
+# mirrors 1.x: Experience replaces the setup wizard and the local tools (Clock, Calculator,
+# Camera, Files, Calendar); Google apps tied to the account, carrier or phone stack (Contacts,
+# Dialer, Messages for MMS/RCS, Photos for cloud backup) stay. Paths that do not exist are skipped.
+REPLACED_PE12 = [
+    "/system/system_ext/priv-app/PixelSetupWizard",     # -> Experience Setup Wizard
+    "/system/product/priv-app/SetupWizardPrebuilt",
+    "/system/priv-app/Provision",
+    "/system/system_ext/priv-app/Provision",
+    "/system/product/priv-app/Provision",
+    "/system/product/app/CalendarGooglePrebuilt",       # -> Experience Calendar
+    "/system/product/app/PrebuiltDeskClockGoogle",      # -> Experience Clock
+    "/system/product/app/CalculatorGooglePrebuilt",     # -> Experience Calculator
+    "/system/product/app/Camera2",                      # -> Experience Camera
+    "/system/product/priv-app/FilesPrebuilt",           # -> Experience Files (DocumentsUI stays)
+]
+
+OTA_BASE = "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/"
+
+# Everything that differs between base images. "lineage18" is exactly the 1.0.3 pipeline.
+PROFILES = {
+    "lineage18": {
+        "sdk": "30",
+        "version": "1.0.3",
+        "display": "Experience UI 1.0.3",
+        "build_prefix": "EXP1.0.3",
+        "product_prop": "/system/product/build.prop",
+        "bootanimation": "/system/media/bootanimation.zip",
+        "bootanimation_dir": "/system/media",
+        "priv_ref": ("/system/priv-app/Shell", "/system/priv-app/Shell/Shell.apk"),
+        "app_ref": ("/system/app/BasicDreams", "/system/app/BasicDreams/BasicDreams.apk"),
+        "default_permissions": "/system/etc/default-permissions",
+        "replaced": REPLACED,
+        "ota_manifest_url": OTA_BASE + "experience-ui-11-gsi.json",
+        "generate_privapp": False,
+    },
+    "pe12": {
+        "sdk": "32",
+        "version": "2.0.0",
+        "display": "Experience UI 2.0",
+        "build_prefix": "EXP2.0.0",
+        "product_prop": "/system/product/etc/build.prop",
+        "bootanimation": "/system/product/media/bootanimation.zip",
+        "bootanimation_dir": "/system/product/media",
+        # PE has no BasicDreams; HTMLViewer is a plain AOSP /system/app (system_file, 0755/0644).
+        "priv_ref": ("/system/priv-app/Shell", "/system/priv-app/Shell/Shell.apk"),
+        "app_ref": ("/system/app/HTMLViewer", "/system/app/HTMLViewer/HTMLViewer.apk"),
+        # Same partition as the apps it grants to (created like in 1.x: PE has only
+        # product/etc/default-permissions, and Android 12 reads both).
+        "default_permissions": "/system/etc/default-permissions",
+        "replaced": REPLACED_PE12,
+        "ota_manifest_url": OTA_BASE + "experience-ui-12-gsi.json",
+        "generate_privapp": True,
+    },
+}
 
 
 def log(msg):
@@ -174,9 +240,12 @@ class Fs:
         with open(script, "w") as f:
             f.write("\n".join(self.cmds) + "\n")
         r = subprocess.run(["debugfs", "-w", "-f", script, self.image], capture_output=True, text=True)
+        # debugfs echoes each command as "debugfs: <command>"; those echoes are not problems
+        # even when a path happens to contain a keyword (e.g. "libadf.so" contains "bad").
+        echoed = {f"debugfs: {c}" for c in self.cmds}
         bad = [l for l in (r.stdout + r.stderr).splitlines()
                if re.search(r"error|not found|could not|cannot|No such|already exists|Bad|Usage", l, re.I)
-               and not l.startswith("debugfs ")]
+               and not l.startswith("debugfs ") and l not in echoed]
         if r.returncode != 0 or bad:
             raise SystemExit("debugfs reported problems:\n" + "\n".join(bad[:40]))
         log(f"applied {len(self.cmds)} filesystem operations")
@@ -213,8 +282,29 @@ def edit_props(fs, path, block):
     fs.cmds += [f'rm "{path}"', f'ln "{tmp_name}" "{path}"', f'unlink "{tmp_name}"']
 
 
+def parse_props(text):
+    props = {}
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            props[k] = v  # later definitions win, like init
+    return props
+
+
+def load_script(name, rel):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(name, os.path.join(REPO, rel))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--profile", choices=sorted(PROFILES), default="lineage18",
+                    help="base image family (default lineage18: Experience UI 1.0.3 on LineageOS 18.1)")
+    ap.add_argument("--aapt2", help="aapt2 path (required by profiles that generate the privapp allowlist)")
     ap.add_argument("--base", required=True)
     ap.add_argument("--apks", required=True, help="dir with platform-signed <Module>.apk")
     ap.add_argument("--overlays", required=True, help="dir with overlay APKs from build-overlays.py")
@@ -224,11 +314,15 @@ def main():
     ap.add_argument("--build-id", required=True)
     ap.add_argument("--edition", default="GApps")
     ap.add_argument("--channel", default="stable", help="ro.experience.release.channel (stable, beta, development)")
-    ap.add_argument("--ota-manifest-url", default="https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-gsi.json")
+    ap.add_argument("--ota-manifest-url", help="ro.experience.updater.uri (default: the profile's GSI manifest)")
     ap.add_argument("--base-label", default="", help="human description of the base image")
     ap.add_argument("--grow-mb", type=int, default=1024)
     ap.add_argument("--reserve-mb", type=int, default=64)
     a = ap.parse_args()
+    prof = PROFILES[a.profile]
+    ota_manifest_url = a.ota_manifest_url or prof["ota_manifest_url"]
+    if prof["generate_privapp"] and not a.aapt2:
+        sys.exit(f"--profile {a.profile} needs --aapt2 (the privapp allowlist is generated from the image)")
     for tool in ("debugfs", "e2fsck", "resize2fs", "dumpe2fs", "openssl"):
         if shutil.which(tool) is None:
             sys.exit(f"{tool} is required (e2fsprogs/openssl)")
@@ -246,11 +340,14 @@ def main():
                 h.update(chunk)
         base_sha = h.hexdigest()
 
-        # --- sanity: Android 11 GSI signed with the same platform key as our apps ---
+        # --- sanity: Android 11 (12L for pe12) GSI signed with the same platform key as our apps ---
         fs = Fs(image, work)
         props = fs.query('cat "/system/build.prop"')
-        if "ro.build.version.sdk=30" not in props:
-            sys.exit("base image is not Android 11 (ro.build.version.sdk != 30)")
+        if f"ro.build.version.sdk={prof['sdk']}" not in props:
+            if a.profile == "lineage18":
+                sys.exit("base image is not Android 11 (ro.build.version.sdk != 30)")
+            sys.exit(f"base image does not match --profile {a.profile} (ro.build.version.sdk != {prof['sdk']})")
+        base_props = parse_props(props)
         fr = os.path.join(work, "framework-res.apk")
         sh(["debugfs", "-R", f'dump /system/framework/framework-res.apk "{fr}"', image], capture_output=True)
         image_cert = cert_sha256(fr, a.apksigner)
@@ -271,7 +368,7 @@ def main():
 
         # --- remove replaced apps ---
         removed = []
-        for path in REPLACED:
+        for path in prof["replaced"]:
             if fs.exists(path):
                 fs.remove_tree(path)
                 removed.append(path)
@@ -280,9 +377,9 @@ def main():
 
         # --- apps ---
         installed = {}
-        for group, root, ref_dir, ref_apk in (
-                (PRIV_APPS, "/system/priv-app", "/system/priv-app/Shell", "/system/priv-app/Shell/Shell.apk"),
-                (APPS, "/system/app", "/system/app/BasicDreams", "/system/app/BasicDreams/BasicDreams.apk")):
+        for group, root, (ref_dir, ref_apk) in (
+                (PRIV_APPS, "/system/priv-app", prof["priv_ref"]),
+                (APPS, "/system/app", prof["app_ref"])):
             for m in group:
                 apk = os.path.join(a.apks, m + ".apk")
                 if not os.path.isfile(apk):
@@ -299,20 +396,40 @@ def main():
             fs.write(os.path.join(a.overlays, f), f"/system/product/overlay/{f}", overlay_ref)
         # --- permissions and config ---
         perm = os.path.join(VENDOR, "permissions")
-        fs.write(os.path.join(perm, "privapp-permissions-experience.xml"),
+        privapp_xml = os.path.join(perm, "privapp-permissions-experience.xml")
+        privapp_generated = None
+        if prof["generate_privapp"]:
+            # Android 12 adds privileged permissions (and the base enforces the allowlist:
+            # a missing entry stops system_server). Derive it from this image's framework.
+            gp = load_script("gen_privapp", "scripts/rom/gen-privapp-permissions.py")
+            privileged = gp.framework_res_privileged_permissions(a.aapt2, fr)
+            if len(privileged) < 100:
+                sys.exit(f"only {len(privileged)} privileged permissions in the image's framework-res.apk")
+            entries = []
+            for m in PRIV_APPS:
+                pkg, requested = gp.requested_permissions(a.aapt2, os.path.join(a.apks, m + ".apk"))
+                entries.append((m, pkg, [p for p in requested if p in privileged]))
+            privapp_xml = os.path.join(work, "privapp-permissions-experience.xml")
+            with open(privapp_xml, "w") as f:
+                f.write(gp.render(entries, android=f"Android {base_props.get('ro.build.version.release', '?')}, "
+                                                    f"SDK {prof['sdk']}; generated from the base image's framework-res.apk"))
+            privapp_generated = {pkg: perms for _m, pkg, perms in entries}
+            log("privapp allowlist generated: " + ", ".join(f"{pkg} {len(p)}" for _m, pkg, p in entries))
+        fs.write(privapp_xml,
                  "/system/etc/permissions/privapp-permissions-experience.xml", "/system/etc/permissions", "644")
         fs.write(os.path.join(perm, "sysconfig-experience.xml"),
                  "/system/etc/sysconfig/sysconfig-experience.xml", "/system/etc/sysconfig", "644")
-        if not fs.exists("/system/etc/default-permissions"):
-            fs.mkdir("/system/etc/default-permissions", "/system/etc/permissions")
+        dp = prof["default_permissions"]
+        if not fs.exists(dp):
+            fs.mkdir(dp, "/system/etc/permissions")
         fs.commit()
         fs.write(os.path.join(perm, "default-permissions-experience.xml"),
-                 "/system/etc/default-permissions/default-permissions-experience.xml", "/system/etc/permissions", "644")
+                 f"{dp}/default-permissions-experience.xml", "/system/etc/permissions", "644")
         # --- boot animation, wallpapers, sounds ---
-        boot = "/system/media/bootanimation.zip"
+        boot = prof["bootanimation"]
         if fs.exists(boot):
             fs.cmds.append(f'rm "{boot}"')
-        fs.write(os.path.join(VENDOR, "bootanimation", "bootanimation.zip"), boot, "/system/media", "644")
+        fs.write(os.path.join(VENDOR, "bootanimation", "bootanimation.zip"), boot, prof["bootanimation_dir"], "644")
         fs.commit()
         if not fs.exists("/system/product/media/experience"):
             fs.mkdir("/system/product/media/experience", "/system/product/media")
@@ -326,12 +443,12 @@ def main():
                      f"/system/product/media/audio/{kind}", "644")
         fs.commit()
         # --- properties ---
-        build_number = f"EXP1.0.3.{a.build_id}.userdebug"
-        display = "Experience UI 1.0.3"
+        build_number = f"{prof['build_prefix']}.{a.build_id}.userdebug"
+        display = prof["display"]
         base_label = a.base_label or os.path.basename(a.base)
         edit_props(fs, "/system/build.prop", "\n".join([
             "# Experience UI (added by scripts/gsi/repack-gsi.py; later definitions win at boot)",
-            "ro.experience.version=1.0.3",
+            f"ro.experience.version={prof['version']}",
             f"ro.experience.display.version={display}",
             f"ro.experience.build.number={build_number}",
             f"ro.experience.build.id={a.build_id}",
@@ -340,14 +457,14 @@ def main():
             f"ro.experience.base={base_label}",
             "ro.experience.gsi=1",
             "ro.experience.repack=1",
-            f"ro.experience.updater.uri={a.ota_manifest_url}",
+            f"ro.experience.updater.uri={ota_manifest_url}",
             f"ro.build.display.id={display} ({build_number})",
             "ro.product.system.brand=Experience",
             "ro.product.system.manufacturer=Experience",
             "ro.product.system.model=Experience Device",
             "",
         ]))
-        edit_props(fs, "/system/product/build.prop", "\n".join([
+        edit_props(fs, prof["product_prop"], "\n".join([
             "# Experience UI default sounds (added by scripts/gsi/repack-gsi.py)",
             "ro.config.ringtone=Experience_Horizon.ogg",
             "ro.config.notification_sound=Experience_Bloom.ogg",
@@ -355,6 +472,12 @@ def main():
             "",
         ]))
         fs.commit()
+        # The base's identity and security patch level must survive (only display props change).
+        after = parse_props(fs.query('cat "/system/build.prop"'))
+        for k in ("ro.build.version.security_patch", "ro.build.fingerprint", "ro.system.build.fingerprint",
+                  "ro.build.version.sdk"):
+            if after.get(k) != base_props.get(k):
+                sys.exit(f"{k} changed: {base_props.get(k)!r} -> {after.get(k)!r}")
 
         # --- check, shrink, finish ---
         r = subprocess.run(["e2fsck", "-fy", image], capture_output=True, text=True)
@@ -386,6 +509,18 @@ def main():
             "overlays": overlays,
             "image_bytes": os.path.getsize(image),
         }
+        if a.profile != "lineage18":
+            # New fields only for new profiles: the 1.0.3 manifest stays byte-for-byte the same.
+            manifest.update({
+                "profile": a.profile,
+                "version": prof["version"],
+                "android_version": base_props.get("ro.build.version.release", ""),
+                "sdk": int(prof["sdk"]),
+                "base_fingerprint": base_props.get("ro.build.fingerprint", ""),
+                "security_patch": base_props.get("ro.build.version.security_patch", ""),
+                "ota_manifest_url": ota_manifest_url,
+                "privapp_permissions": privapp_generated,
+            })
         with open(os.path.join(a.out, "repack-manifest.json"), "w") as f:
             json.dump(manifest, f, indent=2)
     finally:

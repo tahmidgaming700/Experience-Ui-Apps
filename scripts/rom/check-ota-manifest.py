@@ -2,7 +2,7 @@
 """Check a published Experience UI OTA manifest end to end.
 
 Applies the same rules as the on-device updater (UpdateLogic.parse: schema 1, HTTPS URL,
-64-hex SHA-256, required fields, SDK 30) and, with --release-api, confirms the download
+64-hex SHA-256, required fields, SDK 30 for 1.x or SDK 32 for 2.0) and, with --release-api, confirms the download
 really exists: the URL's file is an asset of that GitHub release with the same size and
 (when GitHub reports it) the same SHA-256 digest. Optionally checks the build number.
 
@@ -17,6 +17,7 @@ import sys
 import urllib.request
 
 SHA = re.compile(r"^[0-9a-fA-F]{64}$")
+SUPPORTED = {("11", 30), ("12", 32)}
 
 
 def load(src):
@@ -47,13 +48,18 @@ def main():
     m = load(a.manifest)
     if m.get("schema_version") != 1:
         errors.append(f"schema_version {m.get('schema_version')} != 1")
-    if m.get("sdk") != 30 or m.get("android_version") != "11":
-        errors.append("manifest must describe Android 11 / SDK 30")
-    # experience-ui-11-<target>.json must describe that target (e.g. the TV manifest must
-    # never point phones at a TV image, or the reverse).
-    named = re.match(r"^experience-ui-11-(.+)\.json$", os.path.basename(a.manifest.split("?")[0]))
-    if named and m.get("target") != named.group(1):
+    # Android 11 / SDK 30 (1.x) or Android 12L / SDK 32 (2.0 on Pixel Experience 12.1).
+    if (m.get("android_version"), m.get("sdk")) not in SUPPORTED:
+        errors.append("manifest must describe Android 11 / SDK 30 or Android 12 / SDK 32")
+    # experience-ui-<android>-<target>.json must describe that Android version and target
+    # (e.g. the TV manifest must never point phones at a TV image, and a 1.x device must
+    # never be offered a 2.0 build, or the reverse).
+    named = re.match(r"^experience-ui-(\d+)-(.+)\.json$", os.path.basename(a.manifest.split("?")[0]))
+    if named and m.get("target") != named.group(2):
         errors.append(f"target {m.get('target')!r} does not match the file name {os.path.basename(a.manifest)}")
+    if named and m.get("android_version") != named.group(1):
+        errors.append(f"android_version {m.get('android_version')!r} does not match the file name "
+                      f"{os.path.basename(a.manifest)}")
     channels = m.get("channels") or {}
     if "stable" not in channels:
         errors.append("no stable channel")

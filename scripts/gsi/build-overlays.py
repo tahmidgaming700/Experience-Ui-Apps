@@ -18,6 +18,22 @@ switchable overlays in category android.theme.customization.accent_color.
 
 --drop removes resources from the overlays (e.g. config_defaultSms when the base image
 ships a fuller SMS app).
+
+--profile pe12 (Experience UI 2.0 on the Android 12L Pixel Experience GSI, SDK 32):
+  * the overlays are built with minSdk = targetSdk = 32;
+  * Material You owns the accent on Android 12: framework-res defines
+    accent_device_default_light/dark as @color/system_accent1_600/100, which SystemUI's
+    ThemeOverlayController fills from the wallpaper (monet). The static framework overlay
+    therefore drops those two colours, and the switchable accent RROs (category
+    android.theme.customization.accent_color) are not built: ThemeOverlayController disables
+    every enabled overlay of that category that is not in its own settings at each boot and
+    wallpaper change, so they would fight monet and lose;
+  * the Launcher3 overlay is not built: its target com.android.launcher3 does not exist on PE
+    (the recents provider is the Google-signed Pixel Launcher, com.google.android.apps.nexuslauncher).
+  framework-res, SystemUI and Settings on PE are platform-signed and declare no
+  <overlayable>, so the static overlays (preinstalled on /product) may change their resources;
+  names that Android 12 no longer has are skipped by idmap2.
+The default profile (lineage18) is the 1.0.3 build: SDK 30, every overlay.
 """
 import argparse
 import glob
@@ -76,6 +92,14 @@ def filtered_res(src, dst, drop):
     return kept
 
 
+# What a profile changes. lineage18 is the 1.0.3 behaviour.
+PROFILES = {
+    "lineage18": {"sdk": "30", "drop": set(), "skip_static": set(), "accents": True},
+    "pe12": {"sdk": "32", "drop": {"accent_device_default_light", "accent_device_default_dark"},
+             "skip_static": {"ExperienceOverlayLauncher3"}, "accents": False},
+}
+
+
 def build(a, name, package, manifest_xml, res_dir, work):
     mdir = os.path.join(work, name)
     os.makedirs(mdir, exist_ok=True)
@@ -86,7 +110,7 @@ def build(a, name, package, manifest_xml, res_dir, work):
     run([a.aapt2, "compile", "--dir", res_dir, "-o", flat])
     unsigned = os.path.join(mdir, "unsigned.apk")
     run([a.aapt2, "link", "-o", unsigned, "--manifest", manifest, "-I", a.android_jar,
-         "--min-sdk-version", "30", "--target-sdk-version", "30",
+         "--min-sdk-version", a.sdk, "--target-sdk-version", a.sdk,
          "--version-code", a.version_code, "--version-name", a.version_name, flat])
     aligned = os.path.join(mdir, "aligned.apk")
     run([a.zipalign, "-p", "-f", "4", unsigned, aligned])
@@ -104,11 +128,18 @@ def main():
     # version the Android TV pipeline was released with.
     ap.add_argument("--version-name", default="1.0.1")
     ap.add_argument("--version-code", default="10001")
+    ap.add_argument("--profile", choices=sorted(PROFILES), default="lineage18",
+                    help="lineage18 (Android 11, default) or pe12 (Android 12L Pixel Experience)")
     a = ap.parse_args()
+    prof = PROFILES[a.profile]
+    a.sdk = prof["sdk"]
     os.makedirs(a.out, exist_ok=True)
-    drop = set(a.drop)
+    drop = set(a.drop) | prof["drop"]
     with tempfile.TemporaryDirectory() as work:
         for rel, (target, name, package) in STATIC_TARGETS.items():
+            if name in prof["skip_static"]:
+                print(f"{name}: skipped ({a.profile}: target {target} is not in the base image)")
+                continue
             res = os.path.join(work, name + "-res")
             if filtered_res(os.path.join(OVERLAY, "static", rel), res, drop) == 0:
                 continue
@@ -120,7 +151,7 @@ def main():
 </manifest>
 '''
             build(a, name, package, manifest, res, work)
-        for d in sorted(glob.glob(os.path.join(OVERLAY, "accents", "ExperienceAccent*"))):
+        for d in sorted(glob.glob(os.path.join(OVERLAY, "accents", "ExperienceAccent*")) if prof["accents"] else []):
             name = os.path.basename(d)
             src_manifest = open(os.path.join(d, "AndroidManifest.xml")).read()
             package = re.search(r'package="([^"]+)"', src_manifest).group(1)

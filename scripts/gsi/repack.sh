@@ -10,6 +10,10 @@
 #   EXPERIENCE_BASE_LABEL     description of the base image for ro.experience.base
 #   EXPERIENCE_EDITION        GApps (default) or Vanilla, matching the base image
 #   EXPERIENCE_SKIP_GRADLE=1  use already built release APKs
+#   EXPERIENCE_PROFILE        lineage18 (default: Experience UI 1.0.3 on LineageOS 18.1, Android 11)
+#                             or pe12 (Experience UI 2.0 on Pixel Experience 12.1, Android 12L);
+#                             pe12 builds the apps with -Pexperience.versionName=2.0.0
+#                             -Pexperience.versionCode=20000 (prebuilt APKs must carry 2.0.0)
 #
 # The base must be signed with the public AOSP test keys (as LineageOS unofficial GSIs
 # such as AndyYan's are): the Experience apps are signed with the same platform key so
@@ -22,6 +26,18 @@ OUT="${2:-$REPO/out/gsi}"
 : "${ANDROID_HOME:?set ANDROID_HOME}"
 : "${EXPERIENCE_BUILD_ID:=$(date -u +%Y%m%d%H%M)}"
 : "${EXPERIENCE_EDITION:=GApps}"
+: "${EXPERIENCE_PROFILE:=lineage18}"
+OTA="https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota"
+case "$EXPERIENCE_PROFILE" in
+    lineage18)
+        VERSION=1.0.3 VERSION_CODE=10006 MANIFEST="$OTA/experience-ui-11-gsi.json"
+        name="ExperienceUI-1.0.3-arm64_b$( [[ $EXPERIENCE_EDITION == GApps ]] && echo g || echo v )S" ;;
+    pe12)
+        # Pixel Experience always ships Google apps and has no su: phh's "bgN".
+        VERSION=2.0.0 VERSION_CODE=20000 MANIFEST="$OTA/experience-ui-12-gsi.json"
+        name="ExperienceUI-2.0-arm64_bgN" ;;
+    *) echo "unknown EXPERIENCE_PROFILE $EXPERIENCE_PROFILE" >&2; exit 1 ;;
+esac
 # Prefer the build-tools version CI and development use; fall back to the newest installed.
 BT="$ANDROID_HOME/build-tools/35.0.0"
 [[ -x "$BT/apksigner" ]] || BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
@@ -43,7 +59,9 @@ fp="$(openssl x509 -in "$KEYS/platform.x509.pem" -noout -fingerprint -sha256 | c
     || { echo "unexpected platform test certificate $fp" >&2; exit 1; }
 
 log "release APKs"
-EXPERIENCE_TOP="$OUT" EXPERIENCE_SKIP_GRADLE="${EXPERIENCE_SKIP_GRADLE:-0}" \
+gradle_args=""
+[[ "$EXPERIENCE_PROFILE" == lineage18 ]] || gradle_args="-Pexperience.versionName=$VERSION -Pexperience.versionCode=$VERSION_CODE"
+EXPERIENCE_TOP="$OUT" EXPERIENCE_SKIP_GRADLE="${EXPERIENCE_SKIP_GRADLE:-0}" EXPERIENCE_GRADLE_ARGS="$gradle_args" \
     bash "$REPO/scripts/rom/collect-app-prebuilts.sh" "$OUT/unsigned" >/dev/null
 mkdir -p "$OUT/apks"
 for d in "$OUT"/unsigned/*/; do
@@ -52,6 +70,10 @@ for d in "$OUT"/unsigned/*/; do
     "$BT/apksigner" sign --v4-signing-enabled false --key "$KEYS/platform.pk8" --cert "$KEYS/platform.x509.pem" \
         --out "$OUT/apks/$m.apk" "$OUT/apks/$m.aligned.apk"
     rm "$OUT/apks/$m.aligned.apk"
+    if [[ "$EXPERIENCE_PROFILE" != lineage18 ]]; then
+        got="$("$BT/aapt2" dump badging "$OUT/apks/$m.apk" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)"
+        [[ "$got" == "$VERSION" ]] || { echo "$m.apk has versionName '$got', expected $VERSION" >&2; exit 1; }
+    fi
 done
 log "signed $(ls "$OUT"/apks/*.apk | wc -l) apps with the platform key"
 
@@ -62,23 +84,31 @@ drop=()
 python3 -I "$REPO/scripts/gsi/build-overlays.py" --out "$OUT/overlays" --android-jar "$JAR" \
     --aapt2 "$BT/aapt2" --apksigner "$BT/apksigner" --zipalign "$BT/zipalign" \
     --key "$KEYS/platform.pk8" --cert "$KEYS/platform.x509.pem" "${drop[@]}" \
-  --version-name 1.0.3 --version-code 10006 >/dev/null
+  --version-name "$VERSION" --version-code "$VERSION_CODE" --profile "$EXPERIENCE_PROFILE" >/dev/null
 
 log "repack"
 python3 -I "$REPO/scripts/gsi/repack-gsi.py" --base "$BASE" --apks "$OUT/apks" --overlays "$OUT/overlays" \
     --platform-cert "$KEYS/platform.x509.pem" --apksigner "$BT/apksigner" --out "$OUT/image" \
-    --build-id "$EXPERIENCE_BUILD_ID" --edition "$EXPERIENCE_EDITION" --base-label "${EXPERIENCE_BASE_LABEL:-}"
+    --build-id "$EXPERIENCE_BUILD_ID" --edition "$EXPERIENCE_EDITION" --base-label "${EXPERIENCE_BASE_LABEL:-}" \
+    --profile "$EXPERIENCE_PROFILE" --aapt2 "$BT/aapt2"
 
 log "verify"
+base_ids=()
+if [[ "$EXPERIENCE_PROFILE" != lineage18 ]]; then
+    # The base's security patch level and fingerprint must be unchanged.
+    rm_json="$OUT/image/repack-manifest.json"
+    base_ids=(--base-profile "$EXPERIENCE_PROFILE"
+        --expect-security-patch "$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["security_patch"])' "$rm_json")"
+        --expect-fingerprint "$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["base_fingerprint"])' "$rm_json")")
+fi
 python3 -I "$REPO/scripts/rom/verify-system-image.py" "$OUT/image/system.img" --edition "$EXPERIENCE_EDITION" \
-    --expect-build-number "EXP1.0.3.$EXPERIENCE_BUILD_ID.userdebug" --report "$OUT/image/verification.json" \
-    --expect-channel stable --expect-ota-manifest "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-gsi.json" \
-    --aapt2 "$BT/aapt2"
+    --expect-build-number "EXP$VERSION.$EXPERIENCE_BUILD_ID.userdebug" --report "$OUT/image/verification.json" \
+    --expect-channel stable --expect-ota-manifest "$MANIFEST" \
+    --aapt2 "$BT/aapt2" "${base_ids[@]}"
 
 log "package"
 # Stable file name (no build id) so the release download URL is permanent; the build
 # number lives in the image, repack-manifest.json and the OTA manifest.
-name="ExperienceUI-1.0.3-arm64_b$( [[ $EXPERIENCE_EDITION == GApps ]] && echo g || echo v )S"
 rel="$OUT/release"; rm -rf "$rel"; mkdir -p "$rel"
 img_sha="$(sha256sum "$OUT/image/system.img" | cut -d' ' -f1)"
 echo "$img_sha  $name.img" > "$rel/$name.img.sha256"

@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.IntOffset
 import com.experience.design.theme.ExperienceMotion
+import com.experience.design.theme.rememberWindowBackgroundBlur
 import com.experience.launcher.LauncherViewModel
 import com.experience.launcher.data.LauncherApp
 import com.experience.launcher.model.AppKey
@@ -66,6 +67,9 @@ fun LauncherRoot(viewModel: LauncherViewModel) {
         animationSpec = ExperienceMotion.defaultEffects(),
         label = "homeAlpha",
     )
+    // Android 12+: blur the wallpaper behind the window as the drawer opens, like One UI
+    // and Launcher3's depth effect (cross-window blur; false = the 1.x veil only).
+    val wallpaperBlurred = rememberWindowBackgroundBlur(fraction = { 1f - homeAlpha })
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = homeAlpha }) {
         HomeScreen(
@@ -98,6 +102,7 @@ fun LauncherRoot(viewModel: LauncherViewModel) {
                 onLongPress = { menuApp = it },
                 onClose = viewModel::closeDrawer,
                 onQuietMode = viewModel::setQuietMode,
+                wallpaperBlurred = wallpaperBlurred,
             )
         }
     }

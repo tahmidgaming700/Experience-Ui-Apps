@@ -19,6 +19,13 @@ This takes the already-built and verified GSI system.img (no apps are rebuilt) a
      (e2fsck -fn) and truncates the file to exactly the partition size;
   4. writes repack-manifest.json (the GSI's, plus the device fields and new size).
 
+With --remove PATH (repeatable; opt-in, used by Experience UI 2.0 on the JKM-LX2) the given
+files or directories are deleted before deduplication and fitting, e.g. the VNDK APEXes a
+device's vendor does not use and optional Google apps. Every path must exist (a typo fails
+the build) and each is logged with the bytes it held in repack-manifest.json
+("removed_for_device"). The OTA manifest URL must name the image's Android version:
+experience-ui-11-<device>.json for Android 11 (1.x), experience-ui-12-<device>.json for 12 (2.0).
+
   fit-device-image.py --image system.img --gsi-manifest repack-manifest.json \
       --device jkm-lx2 --partition-bytes 2508193792 \
       --ota-manifest-url https://.../experience-ui-11-jkm-lx2.json --out OUT_DIR
@@ -81,6 +88,76 @@ def tree_digest(image, tree):
         shutil.rmtree(tree, ignore_errors=True)
 
 
+def tree_digest_streaming(image, tree):
+    """Same result as tree_digest, but dumps one entry of each /system/<dir> (and each other
+    top-level entry) at a time, so the scratch space needed is the largest of them instead
+    of the whole image."""
+    out = {}
+
+    def entries(path):
+        r = subprocess.run(["debugfs", "-R", f'ls -p "{path}"', image], capture_output=True, text=True)
+        names = []
+        for line in r.stdout.splitlines():
+            e = line.split("/")
+            if line.startswith("/") and len(e) >= 6 and e[5] not in (".", ".."):
+                names.append((e[5], e[2]))
+        return names
+
+    def digest_one(path, rel):
+        shutil.rmtree(tree, ignore_errors=True)
+        os.makedirs(tree)
+        try:
+            r = subprocess.run(["debugfs", "-R", f'rdump "{path}" "{tree}"', image], capture_output=True, text=True)
+            if r.returncode != 0:
+                sys.exit("debugfs rdump failed:\n" + r.stderr[-2000:])
+            base = os.path.join(tree, os.path.basename(path))
+            for root, dirs, files in os.walk(tree):
+                for name in dirs + files:
+                    p = os.path.join(root, name)
+                    sub = os.path.relpath(p, base)
+                    key = rel if sub == "." else os.path.join(rel, sub)
+                    st = os.lstat(p)
+                    if os.path.islink(p):
+                        out[key] = ("l", st.st_mode, os.readlink(p))
+                    elif os.path.isdir(p):
+                        out[key] = ("d", st.st_mode, "")
+                    else:
+                        out[key] = ("f", st.st_mode, sha256_file(p))
+        finally:
+            shutil.rmtree(tree, ignore_errors=True)
+
+    def walk(path, rel, depth):
+        for name, mode in entries(path):
+            child, crel = f"{path.rstrip('/')}/{name}", (f"{rel}/{name}" if rel else name)
+            if mode.startswith("04") and depth > 0:
+                # the directory itself, then its children one by one
+                st_r = subprocess.run(["debugfs", "-R", f'stat "{child}"', image], capture_output=True, text=True)
+                m = re.search(r"Mode:\s+(\d+)", st_r.stdout)
+                out[crel] = ("d", 0o40000 | int(m.group(1), 8), "")
+                walk(child, crel, depth - 1)
+            else:
+                digest_one(child, crel)
+
+    walk("/", "", 2)
+    return out
+
+
+def file_bytes(image, path):
+    """Logical bytes held by a file or directory tree in the image (debugfs)."""
+    r = subprocess.run(["debugfs", "-R", f'ls -p "{path}"', image], capture_output=True, text=True)
+    st = subprocess.run(["debugfs", "-R", f'stat "{path}"', image], capture_output=True, text=True).stdout
+    if not re.search(r"Type:\s+directory", st):
+        m = re.search(r"Size:\s+(\d+)", st)
+        return int(m.group(1)) if m else 0
+    total = 0
+    for line in r.stdout.splitlines():
+        e = line.split("/")
+        if line.startswith("/") and len(e) >= 7 and e[5] not in (".", ".."):
+            child = f"{path}/{e[5]}"
+            total += file_bytes(image, child) if e[2].startswith("04") else int(e[6] or 0)
+    return total
+
+
 def superblock(image):
     info = subprocess.run(["dumpe2fs", "-h", image], capture_output=True, text=True, check=True).stdout
     get = lambda k: re.search(rf"^{k}:\s+(.+)$", info, re.M).group(1).strip()
@@ -100,14 +177,26 @@ def main():
     ap.add_argument("--dedup", action="store_true",
                     help="re-deduplicate with ext4-dedup.c (needs libext2fs-dev); the result mounts read-only only")
     ap.add_argument("--cc", default=os.environ.get("CC", "cc"))
+    ap.add_argument("--digest-per-dir", action="store_true",
+                    help="compare the dedup before/after trees one /system/<dir>/<entry> at a time "
+                         "(same comparison, needs scratch space for the largest entry instead of the whole image)")
+    ap.add_argument("--remove", action="append", default=[], metavar="PATH",
+                    help="delete this path from the image before fitting (repeatable; each must exist)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
-    if not a.ota_manifest_url.startswith("https://") or not a.ota_manifest_url.endswith(f"experience-ui-11-{a.device}.json"):
-        sys.exit(f"OTA manifest URL must be https://.../experience-ui-11-{a.device}.json")
     for tool in ("debugfs", "e2fsck", "resize2fs", "dumpe2fs"):
         if not shutil.which(tool):
             sys.exit(f"missing tool: {tool} (e2fsprogs)")
+    # The manifest name carries the Android version (11 = 1.x, 12 = 2.0): read it from the image.
+    bp = subprocess.run(["debugfs", "-R", 'cat "/system/build.prop"', a.image], capture_output=True, text=True).stdout
+    rel = re.findall(r"^ro\.build\.version\.release=(\d+)", bp, re.M)
+    android = rel[-1] if rel else "11"
+    if not a.ota_manifest_url.startswith("https://") or not a.ota_manifest_url.endswith(f"experience-ui-{android}-{a.device}.json"):
+        sys.exit(f"OTA manifest URL must be https://.../experience-ui-{android}-{a.device}.json")
+    for p in a.remove:
+        if not p.startswith("/system/") or ".." in p.split("/") or p.rstrip("/") in ("/system", ""):
+            sys.exit(f"--remove {p}: must be a path inside /system")
     gsi = json.load(open(a.gsi_manifest))
     os.makedirs(a.out, exist_ok=True)
     image = os.path.join(a.out, "system.img")
@@ -154,6 +243,25 @@ def main():
         fs.commit()
         log(f"ro.experience.updater.uri -> {a.ota_manifest_url}")
 
+        # --- device-specific removals (opt-in) ---
+        removed_for_device = []
+        if a.remove:
+            for p in a.remove:
+                if not fs.exists(p):
+                    sys.exit(f"--remove {p}: no such path in the image")
+            for p in a.remove:
+                nbytes = file_bytes(image, p)
+                if re.search(r"Type:\s+directory", fs.query(f'stat "{p}"')):
+                    fs.remove_tree(p)
+                else:
+                    fs.cmds.append(f'rm "{p}"')
+                removed_for_device.append({"path": p, "bytes": nbytes})
+                log(f"remove {p} ({nbytes / 2**20:.1f} MiB)")
+            fs.commit()
+            for p in a.remove:
+                if fs.exists(p):
+                    sys.exit(f"--remove {p}: still present after removal")
+
         # --- check and resize to the partition ---
         r = subprocess.run(["e2fsck", "-fy", image], capture_output=True, text=True)
         if r.returncode not in (0, 1):
@@ -161,7 +269,8 @@ def main():
         dedup = {"enabled": False}
         if dedup_tool:
             subprocess.run(["resize2fs", "-M", image], check=True, capture_output=True)
-            before = tree_digest(image, os.path.join(work, "tree-before"))
+            digest = tree_digest_streaming if a.digest_per_dir else tree_digest
+            before = digest(image, os.path.join(work, "tree-before"))
             r = subprocess.run([dedup_tool, image], capture_output=True, text=True)
             if r.returncode != 0:
                 sys.exit("ext4-dedup failed:\n" + r.stderr[-2000:])
@@ -169,6 +278,9 @@ def main():
             dedup = {"enabled": True, "tool": "scripts/gsi/ext4-dedup.c", "summary": r.stdout.strip()}
             # shared blocks but not yet the feature: resize2fs only remaps block numbers
             subprocess.run(["resize2fs", "-f", "-M", image], check=True, capture_output=True)
+            dd = superblock(image)
+            log(f"deduplicated filesystem: {dd['blocks'] - dd['free']} blocks used "
+                f"({(dd['blocks'] - dd['free']) * bs / 2**20:.0f} MiB); partition {target_blocks} blocks")
         cur = superblock(image)["blocks"]
         if cur > target_blocks:
             r = subprocess.run(["resize2fs", "-f" if dedup_tool else "-p", image, str(target_blocks)],
@@ -187,7 +299,7 @@ def main():
             r = subprocess.run([dedup_tool, "--mark", image], capture_output=True, text=True)
             if r.returncode != 0:
                 sys.exit("ext4-dedup --mark failed:\n" + r.stderr[-2000:])
-            after = tree_digest(image, os.path.join(work, "tree-after"))
+            after = digest(image, os.path.join(work, "tree-after"))
             if after != before:
                 diff = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
                 sys.exit("deduplication changed file contents or metadata:\n  " + "\n  ".join(diff[:20]))
@@ -217,6 +329,8 @@ def main():
             "free_bytes": sb["free"] * bs,
             "ota_manifest_url": a.ota_manifest_url,
         })
+        if a.remove:
+            manifest["removed_for_device"] = removed_for_device
         with open(os.path.join(a.out, "repack-manifest.json"), "w") as f:
             json.dump(manifest, f, indent=2)
     finally:

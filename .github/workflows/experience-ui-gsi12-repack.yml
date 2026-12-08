@@ -1,0 +1,254 @@
+name: Experience UI 2.0 GSI (Pixel Experience 12.1 base + Experience apps)
+
+# Experience UI 2.0: the Experience apps on ponces' Pixel Experience 12.1 GSI (Android 12L,
+# SDK 32, phh TrebleDroid, security patch 2022-11-05), instead of compiling Android.
+# Builds the 15 apps as version 2.0.0 (20000) through Gradle -P overrides (gradle.properties
+# keeps the 1.x version), signs them with the AOSP test platform key (the key the base is
+# signed with; checked before anything is changed), builds the Android 12 overlays and repacks
+# with scripts/gsi/repack.sh (EXPERIENCE_PROFILE=pe12), which also generates the privileged
+# permission allowlist from the base's own framework and runs the static image checks.
+#
+# Push (workflow and pipeline files) only registers the workflow so it can be dispatched;
+# the jobs run on workflow_dispatch. With "publish" the image and a TWRP/recovery zip become
+# the experience-ui-2.0 release and ota/experience-ui-12-gsi.json is rewritten and verified.
+# 1.x devices read experience-ui-11-gsi.json and are never offered 2.0 (it needs a data wipe).
+
+on:
+  push:
+    paths:
+      - ".github/workflows/experience-ui-gsi12-repack.yml"
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Base GSI (.img.xz): ponces' Pixel Experience 12.1 arm64 A/B slim"
+        default: "https://github.com/ponces/treble_build_pe/releases/download/v416/PixelExperience_arm64-ab-slim-12.1-20221117-UNOFFICIAL.img.xz"
+      base_sha256:
+        description: "SHA-256 of the base .img.xz"
+        default: "4029b9bec3d8b93fb3271ea124f586811b341c79d46f6406f725a8d39426d126"
+      publish:
+        description: "Publish the GitHub release (image + flashable zip) and the OTA manifest"
+        type: boolean
+        default: false
+      prerelease:
+        description: "Publish as a pre-release instead of a full release"
+        type: boolean
+        default: true
+      boot_tested:
+        description: "Record in the OTA manifest that this build was boot-tested on real hardware"
+        type: boolean
+        default: false
+      tag:
+        description: "Release tag (when publishing)"
+        default: "experience-ui-2.0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experience-gsi12-repack-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BASE_URL: ${{ inputs.base_url || 'https://github.com/ponces/treble_build_pe/releases/download/v416/PixelExperience_arm64-ab-slim-12.1-20221117-UNOFFICIAL.img.xz' }}
+  BASE_SHA256: ${{ inputs.base_sha256 || '4029b9bec3d8b93fb3271ea124f586811b341c79d46f6406f725a8d39426d126' }}
+  EXPERIENCE_PROFILE: pe12
+  EXPERIENCE_EDITION: GApps
+  EXPERIENCE_BASE_LABEL: "Pixel Experience 12.1 arm64 A/B slim 20221117 v416 (ponces) + TrebleDroid (Android 12L)"
+  NAME: ExperienceUI-2.0-arm64_bgN
+  OTA_URL: https://github.com/${{ github.repository }}/releases/download/ota/experience-ui-12-gsi.json
+  WORK: /mnt/experience-gsi12
+
+jobs:
+  repack:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      build_id: ${{ steps.id.outputs.build_id }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build ID and workspace
+        id: id
+        run: |
+          echo "build_id=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
+          sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
+          df -h / /mnt
+
+      - name: Tools
+        run: sudo apt-get install -y -qq e2fsprogs xz-utils > /dev/null
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "platforms;android-30" "build-tools;35.0.0" > /dev/null
+          echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
+
+      - name: Build Experience apps 2.0.0 (release)
+        working-directory: apps/experience-suite
+        run: |
+          set -euo pipefail
+          # Command-line -P overrides gradle.properties (build.gradle.kts reads them with
+          # providers.gradleProperty), so the 1.x version in gradle.properties is untouched.
+          ./gradlew --no-daemon --console=plain -Pexperience.versionName=2.0.0 -Pexperience.versionCode=20000 assembleRelease
+          aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          for apk in */build/outputs/apk/release/*-release*.apk; do
+            case "$apk" in tvlauncher/*) continue ;; esac
+            "$aapt2" dump badging "$apk" | head -1 | grep -q "versionCode='20000' versionName='2.0.0'" \
+              || { echo "::error::$apk is not 2.0.0 (20000)"; exit 1; }
+          done
+
+      - name: Download and verify base GSI
+        run: |
+          set -euo pipefail
+          curl -fL --retry 5 --retry-delay 10 -o "$WORK/base.img.xz" "$BASE_URL"
+          echo "$BASE_SHA256  $WORK/base.img.xz" | sha256sum -c -
+
+      - name: Repack with Experience UI 2.0 and verify
+        env:
+          EXPERIENCE_BUILD_ID: ${{ steps.id.outputs.build_id }}
+          EXPERIENCE_SKIP_GRADLE: "1"
+        run: |
+          set -euo pipefail
+          bash scripts/gsi/repack.sh "$WORK/base.img.xz" "$WORK/out"
+          rm -f "$WORK/base.img.xz"
+          test -f "$WORK/out/release/$NAME.img.xz"
+          grep -q "\"ok\": true" "$WORK/out/image/verification.json"
+
+      - name: Upload image
+        uses: actions/upload-artifact@v4
+        with:
+          name: experience-ui-gsi12-${{ steps.id.outputs.build_id }}
+          path: /mnt/experience-gsi12/out/release/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build AOSP test-key-signed flashable zip
+        run: |
+          set -euo pipefail
+          sec="https://raw.githubusercontent.com/LineageOS/android_build/lineage-18.1/target/product/security"
+          mkdir -p "$WORK/keys"
+          curl -fsSL "$sec/testkey.pk8" -o "$WORK/keys/testkey.pk8"
+          curl -fsSL "$sec/testkey.x509.pem" -o "$WORK/keys/testkey.x509.pem"
+          openssl pkcs8 -inform DER -in "$WORK/keys/testkey.pk8" -out "$WORK/keys/testkey.key" -nocrypt
+          openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
+            -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
+          python3 -I scripts/gsi/make-flashable-zip.py --profile pe12 --image "$WORK/out/image/system.img" \
+            --out "$WORK/out/flashable" --name "$NAME" --title "Experience UI 2.0 (Android 12 GSI)" \
+            --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
+            --manifest "$WORK/out/image/repack-manifest.json"
+          unzip -p "$WORK/out/flashable/$NAME.zip" META-INF/com/google/android/update-binary > "$WORK/ub.sh"
+          sh -n "$WORK/ub.sh"
+          grep -q 'Experience UI 2.0 (Android 12 GSI)' "$WORK/ub.sh"
+          grep -q 'FORMAT DATA' "$WORK/ub.sh"
+
+      - name: Upload flashable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: experience-ui-gsi12-flashable-zip-${{ steps.id.outputs.build_id }}
+          path: |
+            /mnt/experience-gsi12/out/flashable/*.zip
+            /mnt/experience-gsi12/out/flashable/*.sha256
+            /mnt/experience-gsi12/out/flashable/*.info.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: experience-ui-gsi12-report-${{ steps.id.outputs.build_id }}
+          path: |
+            /mnt/experience-gsi12/out/image/verification.json
+            /mnt/experience-gsi12/out/image/repack-manifest.json
+          if-no-files-found: ignore
+
+  release:
+    needs: repack
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: experience-ui-gsi12-${{ needs.repack.outputs.build_id }}
+          path: dl/image
+
+      - name: Download flashable zip artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: experience-ui-gsi12-flashable-zip-${{ needs.repack.outputs.build_id }}
+          path: dl/zip
+
+      - name: Assemble assets and release notes
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          find dl -type f \( -name '*.img.xz' -o -name '*.zip' -o -name 'repack-manifest.json' \
+                 -o -name 'verification.json' -o -name '*.sha256' \) -exec cp -n {} assets/ \;
+          test -f "assets/$NAME.img.xz" || { echo '::error::no image'; exit 1; }
+          test -f "assets/$NAME.zip"    || { echo '::error::no flashable zip'; exit 1; }
+          ( cd assets && rm -f SHA256SUMS && sha256sum ./*.img.xz ./*.zip | sed 's# \./# #' > SHA256SUMS )
+          python3 - <<'PY'
+          import json
+          notes = open("docs/releases/experience-ui-2.0.md").read().rstrip() + "\n\n## This build\n\n"
+          man = json.load(open("assets/repack-manifest.json"))
+          notes += f"- Build number: `{man['build_number']}`\n"
+          notes += f"- Base image: `{man['base_image']}` (SHA-256 `{man['base_image_sha256']}`)\n"
+          notes += f"- Base fingerprint (unchanged): `{man['base_fingerprint']}`\n"
+          notes += f"- Security patch level (the base's, unchanged): `{man['security_patch']}`\n"
+          notes += f"- Platform certificate: `{man['platform_certificate_sha256'][:24]}...` (AOSP test key)\n"
+          notes += f"- Apps installed: {len(man['installed_apps'])}; overlays: {len(man['overlays'])}\n"
+          notes += "- Removed (replaced by Experience apps): " + ", ".join(
+              "`" + p.rsplit("/", 1)[-1] + "`" for p in man["removed"]) + "\n"
+          priv = man.get("privapp_permissions") or {}
+          notes += "- Privileged permission allowlist generated from the base's framework: " + ", ".join(
+              f"`{k}` {len(v)}" for k, v in priv.items()) + "\n"
+          ver = json.load(open("assets/verification.json"))
+          ok = sum(1 for c in ver.get("checks", []) if c["ok"])
+          notes += f"- Static image checks: {ok}/{len(ver.get('checks', []))} passed (verification.json)\n"
+          notes += "\n### Checksums\n\n```\n" + open("assets/SHA256SUMS").read().strip() + "\n```\n"
+          notes += "\n---\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n"
+          open("release-notes.md", "w").write(notes)
+          PY
+          ls -la assets
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="Experience UI 2.0 (Android 12 GSI, Pixel Experience base)"
+          [[ "${{ inputs.prerelease }}" == true ]] && title="$title - pre-release"
+          # Not "Latest" while 1.0.3 is the recommended build for Android 11 devices.
+          bash scripts/ci/publish-release.sh '${{ inputs.tag }}' "$title" release-notes.md assets \
+            "${{ inputs.prerelease }}" false
+
+      - name: Publish and verify the OTA manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag='${{ inputs.tag }}'
+          img="assets/$NAME.img.xz"
+          bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
+          python3 -I scripts/rom/make-ota-manifest.py --file "$img" --target gsi --variant arm64_bgN \
+            --android-version 12 --sdk 32 --version 2.0.0 --display "Experience UI 2.0" \
+            --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$img")" \
+            --repack-manifest assets/repack-manifest.json \
+            --changelog "Experience UI 2.0: the Experience apps and Liquid Glass design on Android 12L (Pixel Experience 12.1 base, security patch 2022-11-05) with Material You colours. Clean install: format data when coming from Android 11." \
+            ${{ inputs.boot_tested && '--boot-tested' || '' }} --out experience-ui-12-gsi.json
+          bash scripts/ci/publish-ota.sh experience-ui-12-gsi.json "$bn" "$tag"

@@ -116,6 +116,50 @@ This build has not been booted on any device.
 """
 
 
+# Experience UI 2.0 (--profile pe12): the same installer, with the Android 12 banner and the
+# data-wipe warning. It still wipes nothing itself.
+UPDATE_BINARY_PE12 = UPDATE_BINARY.replace(
+    'ui_print " Experience UI 1.0.3 (Android 11 GSI)"\nui_print "============================================"\nui_print " "\n',
+    'ui_print " Experience UI 2.0 (Android 12 GSI)"\nui_print "============================================"\nui_print " "\n'
+    'ui_print "Experience UI 2.0 is Android 12."\n'
+    'ui_print "Coming from Android 11 (Experience UI 1.x or any"\n'
+    'ui_print "other Android 11 ROM) you MUST FORMAT DATA"\n'
+    'ui_print "(factory reset) after this, or it will not boot."\n'
+    'ui_print "This installer does not wipe anything."\n'
+    'ui_print " "\n').replace(
+    'ui_print "Done. Reboot and complete Experience setup."',
+    'ui_print "Done. Coming from Android 11: FORMAT DATA now."\nui_print "Then reboot and complete Experience setup."')
+assert UPDATE_BINARY_PE12.count("FORMAT DATA") == 2
+
+README_PE12 = """Experience UI 2.0 - flashable zip ({name})
+======================================================================
+
+Contents: system.img (Experience UI 2.0, Android 12L ARM64 A/B GSI built on ponces'
+Pixel Experience 12.1) in a recovery-style installer, signed with the PUBLIC AOSP test key.
+
+DATA WIPE REQUIRED when coming from Android 11 (Experience UI 1.x or any other Android 11
+ROM): Experience UI 2.0 is Android 12 and cannot use Android 11 user data. Back up, flash,
+then FORMAT DATA (TWRP > Wipe > Format Data, or fastboot -w). The installer wipes nothing.
+
+Stock recoveries and "local update" apps reject this zip: they only accept packages signed
+with the vendor's private OTA key. Use a custom recovery, or fastbootd on devices with
+dynamic partitions (the installer detects those and prints the fastboot steps):
+  1. unzip {name}.zip system.img
+  2. adb reboot fastboot
+  3. fastboot flash system system.img
+  4. fastboot -w && fastboot reboot
+  If it does not boot, flash your stock vbmeta with verity/verification disabled:
+     fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img
+
+A GSI must be at least the Android version of the device's vendor: this image is Android 12
+and needs a vendor of Android 12 or older that phh's TrebleDroid supports.
+
+This build has not been booted on any device.
+"""
+
+PROFILES = {"lineage18": (UPDATE_BINARY, README), "pe12": (UPDATE_BINARY_PE12, README_PE12)}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--image", required=True)
@@ -130,12 +174,14 @@ def main():
                     "@IMAGE_BYTES@, @IMAGE_SHA256@ and @TITLE@ are filled in")
     ap.add_argument("--readme", help="README template replacing the generic one ({name} is filled in)")
     ap.add_argument("--title", default="Experience UI 1.0.3 (Android 11 GSI)")
+    ap.add_argument("--profile", choices=sorted(PROFILES), default="lineage18",
+                    help="generic installer texts: lineage18 (1.0.3, Android 11, default) or pe12 (2.0, Android 12)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     unsigned = os.path.join(a.out, a.name + ".unsigned.zip")
     signed = os.path.join(a.out, a.name + ".zip")
 
-    update_binary, readme = UPDATE_BINARY, README
+    update_binary, readme = PROFILES[a.profile]
     if a.update_binary:
         sha = hashlib.sha256()
         with open(a.image, "rb") as f:

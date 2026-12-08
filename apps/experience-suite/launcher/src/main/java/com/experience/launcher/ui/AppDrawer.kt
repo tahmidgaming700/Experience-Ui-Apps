@@ -70,7 +70,8 @@ import com.experience.launcher.model.GridSpec
 private enum class ProfileFilter(val label: String) { ALL("All"), PERSONAL("Personal"), WORK("Work") }
 
 /**
- * One UI Home-style app drawer: the wallpaper shows through a dimmed glass veil, a glass
+ * One UI Home-style app drawer: the wallpaper shows through a dimmed glass veil (blurred
+ * by the compositor on Android 12+ when [wallpaperBlurred]), a glass
  * search pill sits at the top, and apps are laid out alphabetically across horizontal
  * pages with page dots. Typing switches to a single filtered grid. Dragging down,
  * Back, HOME or the handle closes it.
@@ -86,6 +87,7 @@ fun AppDrawer(
     onLongPress: (LauncherApp) -> Unit,
     onClose: () -> Unit,
     onQuietMode: (Profile, Boolean) -> Unit,
+    wallpaperBlurred: Boolean = false,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(ProfileFilter.ALL) }
@@ -107,7 +109,13 @@ fun AppDrawer(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.70f))))
+            // Android 12+ with cross-window blur the wallpaper behind is blurred by the
+            // compositor (see LauncherRoot), so a lighter veil keeps its colour; otherwise
+            // the 1.x dimmed veil carries the glass on its own.
+            .background(
+                if (wallpaperBlurred) Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.20f), Color.Black.copy(alpha = 0.46f)))
+                else Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.70f))),
+            )
             .then(
                 if (!searching) Modifier.pointerInput(onClose) {
                     var total = 0f

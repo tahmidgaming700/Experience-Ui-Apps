@@ -34,6 +34,14 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- System updates: manifest and image download. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Play Protect certification: read the Google Services Framework Android ID
+         (content://com.google.android.gsf.gservices). Normal-level permission defined by GSF;
+         simply not granted on Vanilla builds, where GSF doesn't exist. -->
+    <uses-permission android:name="com.google.android.providers.gsf.permission.READ_GSERVICES" />
+    <!-- Play Protect certification: clear Google Play Store's data after registering.
+         signature|installer (not privileged, so no privapp-permissions entry): held by the
+         platform-signed ROM copy; elsewhere the page opens Play Store's App info instead. -->
+    <uses-permission android:name="android.permission.CLEAR_APP_USER_DATA" />
 
     <application
         android:banner="@drawable/tv_banner"

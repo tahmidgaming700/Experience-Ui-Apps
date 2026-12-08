@@ -6,8 +6,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.view.PixelCopy
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.Image
@@ -15,12 +18,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.test.core.app.ApplicationProvider
+import com.experience.design.theme.ExperienceBlur
 import com.experience.design.theme.ExperienceTheme
+import com.experience.design.theme.LocalExperienceBlur
 import com.experience.launcher.data.AppRepository
 import com.experience.launcher.data.IconLoader
 import com.experience.launcher.data.LauncherApp
@@ -45,12 +52,13 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Renders the One UI Home screens with Robolectric's native graphics and writes PNGs
- * to $EXPERIENCE_PREVIEW_DIR (design previews; not assertions). Draws the window's
+ * to $EXPERIENCE_PREVIEW_DIR as NAME_sdkNN.png, at Android 11 (30) and 12L (32) (design
+ * previews; not assertions). Draws the window's
  * decor view directly, so no Compose idle-sync is needed.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [30], qualifiers = "w411dp-h891dp-port-xxhdpi")
+@Config(sdk = [30, 32], qualifiers = "w411dp-h891dp-port-xxhdpi")
 class PreviewScreenshots {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val outDir = File(System.getenv("EXPERIENCE_PREVIEW_DIR") ?: System.getProperty("java.io.tmpdir"))
@@ -77,15 +85,27 @@ class PreviewScreenshots {
         app
     }
 
+    /**
+     * [compositorBlur] simulates Android 12 cross-window blur, which Robolectric has no
+     * compositor for: the theme reports it available and the wallpaper is blurred in-app
+     * as SurfaceFlinger would blur it behind the launcher window.
+     */
     @Composable
-    private fun OnWallpaper(content: @Composable () -> Unit) {
+    private fun OnWallpaper(compositorBlur: Boolean = false, content: @Composable () -> Unit) {
         val wp = File(System.getProperty("user.dir")).resolve("../../../rom/vendor/experience/wallpapers/experience_glass.png")
         ExperienceTheme(darkTheme = true) {
-            Box(Modifier.fillMaxSize()) {
-                BitmapFactory.decodeFile(wp.path)?.let {
-                    Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            val blur = if (compositorBlur) ExperienceBlur(content = true, crossWindow = true) else LocalExperienceBlur.current
+            CompositionLocalProvider(LocalExperienceBlur provides blur) {
+                Box(Modifier.fillMaxSize()) {
+                    BitmapFactory.decodeFile(wp.path)?.let {
+                        Image(
+                            it.asImageBitmap(), null,
+                            Modifier.fillMaxSize().then(if (compositorBlur) Modifier.blur(ExperienceBlur.DRAWER_RADIUS) else Modifier),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                    content()
                 }
-                content()
             }
         }
     }
@@ -105,9 +125,16 @@ class PreviewScreenshots {
             decor.layout(0, 0, m.widthPixels, m.heightPixels)
         }
         val bmp = Bitmap.createBitmap(m.widthPixels, m.heightPixels, Bitmap.Config.ARGB_8888)
-        decor.draw(Canvas(bmp))
+        if (Build.VERSION.SDK_INT >= 31) {
+            // Android 12+: PixelCopy goes through Robolectric's hardware renderer, which
+            // applies RenderEffect (Modifier.blur); a software Canvas would ignore it.
+            PixelCopy.request(activity.window, bmp, {}, Handler(Looper.getMainLooper()))
+            shadowOf(Looper.getMainLooper()).idle()
+        } else {
+            decor.draw(Canvas(bmp))
+        }
         outDir.mkdirs()
-        FileOutputStream(File(outDir, "$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        FileOutputStream(File(outDir, "${name}_sdk${Build.VERSION.SDK_INT}.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private val noActions = HomeActions(onLaunch = { _, _, _ -> }, onAppLongPress = {}, onHomeLongPress = {}, onOpenDrawer = {})
@@ -121,6 +148,19 @@ class PreviewScreenshots {
                     homeApps = all.drop(5).take(12), dockApps = all.take(5), prefs = LauncherPrefs(), columns = 4,
                     pagerState = rememberPagerState { 2 }, onPageCount = {}, loader = loader, actions = noActions,
                 )
+            }
+        }
+    }
+
+    /** Android 12+ only: the drawer over the compositor-blurred wallpaper (simulated). */
+    @Test
+    fun drawerBlurred() {
+        if (Build.VERSION.SDK_INT < 31) return
+        val all = apps(30)
+        render("launcher_drawer_blur") {
+            OnWallpaper(compositorBlur = true) {
+                AppDrawer(apps = all, profiles = emptyList(), loader = loader, showLabels = true,
+                    onLaunch = { _, _, _ -> }, onLongPress = {}, onClose = {}, onQuietMode = { _, _ -> }, wallpaperBlurred = true)
             }
         }
     }

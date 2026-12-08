@@ -1,8 +1,13 @@
 package com.experience.design.theme
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import com.google.android.material.color.utilities.DynamicScheme
@@ -19,6 +24,9 @@ import com.google.android.material.color.utilities.SchemeVibrant
  * tonal palette from one seed (the system accent chosen in Experience Settings or
  * extracted from the wallpaper). The HCT colour space and scheme variants come from
  * material-color-utilities, the same algorithm Android 12+ uses for dynamic colour.
+ *
+ * On Android 12+ (Experience UI 2.0) [system] can instead follow the platform's
+ * wallpaper-derived ("Material You") palette when no Experience accent is chosen.
  */
 object ExperienceColors {
 
@@ -77,6 +85,35 @@ object ExperienceColors {
             surfaceContainerLowest = col(c.surfaceContainerLowest()),
         )
     }
+
+    /**
+     * Android 12+: the scheme of the system's wallpaper-derived palette (Material You).
+     * Tonal spot (the default style, the one Android 12 itself uses) takes the platform's
+     * own colours exactly; vibrant/expressive re-derive the Experience style from the
+     * system palette's key accent (system_accent1_500) as the seed.
+     */
+    @RequiresApi(Build.VERSION_CODES.S)
+    fun system(context: Context, dark: Boolean, style: Style = Style.TONAL_SPOT): ColorScheme = when (style) {
+        Style.TONAL_SPOT -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        else -> scheme(systemPaletteSeed(context), dark, style)
+    }
+
+    /** Android 12+: the key colour of the system's wallpaper-derived accent palette. */
+    @RequiresApi(Build.VERSION_CODES.S)
+    fun systemPaletteSeed(context: Context): Int = context.getColor(android.R.color.system_accent1_500)
+
+    /**
+     * Android 12+: the tones of the system accent palette (system_accent1_10..900). A
+     * DeviceDefault accent that is one of these comes from the wallpaper palette; any
+     * other colour means a static accent overlay (an Experience accent) is enabled.
+     */
+    @RequiresApi(Build.VERSION_CODES.S)
+    fun systemPaletteTones(context: Context): Set<Int> = listOf(
+        android.R.color.system_accent1_10, android.R.color.system_accent1_50,
+        android.R.color.system_accent1_100, android.R.color.system_accent1_200, android.R.color.system_accent1_300,
+        android.R.color.system_accent1_400, android.R.color.system_accent1_500, android.R.color.system_accent1_600,
+        android.R.color.system_accent1_700, android.R.color.system_accent1_800, android.R.color.system_accent1_900,
+    ).mapNotNull { runCatching { context.getColor(it) }.getOrNull() }.toSet()
 
     /** WCAG relative-luminance contrast ratio between two opaque colours. */
     fun contrastRatio(a: Int, b: Int): Double {

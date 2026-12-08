@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.SettingsSuggest
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material3.Icon
@@ -34,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -54,6 +56,7 @@ import com.experience.design.tv.LocalIsTv
 import com.experience.design.tv.initialFocus
 import com.experience.settings.Page
 import com.experience.settings.SettingsSearch
+import com.experience.settings.system.PlayProtect
 
 val Page.icon: ImageVector
     get() = when (this) {
@@ -68,6 +71,7 @@ val Page.icon: ImageVector
         Page.BATTERY -> Icons.Outlined.BatteryFull
         Page.STORAGE -> Icons.Outlined.Storage
         Page.SECURITY -> Icons.Outlined.Security
+        Page.PLAY_PROTECT -> Icons.Outlined.VerifiedUser
         Page.ACCESSIBILITY -> Icons.Outlined.Accessibility
         Page.LOCATION -> Icons.Outlined.LocationOn
         Page.SYSTEM -> Icons.Outlined.SettingsSuggest
@@ -89,6 +93,7 @@ val Page.color: Color
         Page.BATTERY -> BadgeColors.green
         Page.STORAGE -> BadgeColors.amber
         Page.SECURITY -> BadgeColors.indigo
+        Page.PLAY_PROTECT -> BadgeColors.green
         Page.ACCESSIBILITY -> BadgeColors.teal
         Page.LOCATION -> BadgeColors.red
         Page.SYSTEM -> BadgeColors.slate
@@ -99,11 +104,18 @@ val Page.color: Color
 /** Pages that don't apply to a TV (no desktop mode, no battery). */
 val TV_HIDDEN_PAGES = setOf(Page.DESKTOP, Page.BATTERY)
 
+/**
+ * Pages left out of the hub on this device: Play Protect certification only on builds
+ * with Google apps (Vanilla builds still reach its explanation through search).
+ */
+fun hubHiddenPages(tv: Boolean, hasGms: Boolean): Set<Page> =
+    (if (tv) TV_HIDDEN_PAGES else emptySet()) + (if (hasGms) emptySet() else setOf(Page.PLAY_PROTECT))
+
 private val sections = listOf(
     "Connectivity" to listOf(Page.NETWORK, Page.CONNECTED, Page.DESKTOP),
     "Personalise" to listOf(Page.STYLE, Page.DISPLAY, Page.SOUND, Page.NOTIFICATIONS),
     "Device" to listOf(Page.APPS, Page.BATTERY, Page.STORAGE),
-    "Privacy & safety" to listOf(Page.SECURITY, Page.LOCATION, Page.ACCESSIBILITY),
+    "Privacy & safety" to listOf(Page.SECURITY, Page.PLAY_PROTECT, Page.LOCATION, Page.ACCESSIBILITY),
     "System" to listOf(Page.SYSTEM, Page.UPDATES, Page.ABOUT),
 )
 
@@ -112,6 +124,7 @@ private val sections = listOf(
 fun Hub(query: String, onQuery: (String) -> Unit, selected: Page?, onOpen: (Page) -> Unit) {
     val context = LocalContext.current
     val tv = LocalIsTv.current
+    val hasGms = remember { PlayProtect.googleApps(context).hasGms }
     ExperienceScaffold(title = "Settings") { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
             // TV: no search field (a focused text field opens the on-screen keyboard and
@@ -147,7 +160,7 @@ fun Hub(query: String, onQuery: (String) -> Unit, selected: Page?, onOpen: (Page
                 modifier = Modifier.padding(top = 8.dp).initialFocus(enabled = selected == null),
             )
             sections.forEach { (header, all) ->
-                val pages = if (tv) all - TV_HIDDEN_PAGES else all
+                val pages = all - hubHiddenPages(tv, hasGms)
                 SectionHeader(header)
                 pages.forEachIndexed { i, p ->
                     GroupedRow(

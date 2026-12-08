@@ -3,6 +3,7 @@ package com.experience.setupwizard
 import android.app.Activity
 import com.experience.setupwizard.model.GoogleServices
 import com.experience.setupwizard.model.GoogleSignIn
+import com.experience.setupwizard.model.GsfId
 import com.experience.setupwizard.model.NetworkStatus
 import com.experience.setupwizard.system.NavMode
 import com.experience.setupwizard.system.SetupException
@@ -16,6 +17,7 @@ class FakeSystemSetup(
     var google: GoogleServices = GoogleServices.NONE,
     var network: NetworkStatus = NetworkStatus.ONLINE,
     var visibleGoogleAccounts: List<String> = emptyList(),
+    var gsfId: GsfId = GsfId.Unavailable,
 ) : SystemSetup {
     /** The pending Google sign-in callback, completed by the test. */
     var pendingSignIn: ((GoogleSignIn) -> Unit)? = null
@@ -55,6 +57,7 @@ class FakeSystemSetup(
     override fun googleAccounts() = visibleGoogleAccounts
     override fun addGoogleAccount(activity: Activity, onResult: (GoogleSignIn) -> Unit) =
         op("google-sign-in") { pendingSignIn = onResult }
+    override fun gsfAndroidId() = gsfId
     override fun markProvisioned() = op("provisioned") { provisioned = true }
     override fun disableSetupComponent() = op("disable")
 }

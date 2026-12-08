@@ -11,6 +11,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
@@ -24,6 +25,8 @@ import com.experience.setupwizard.SetupActivity
 import com.experience.setupwizard.model.GoogleAccountStep
 import com.experience.setupwizard.model.GoogleServices
 import com.experience.setupwizard.model.GoogleSignIn
+import com.experience.setupwizard.model.GsfId
+import com.experience.setupwizard.model.PlayProtectHint
 import com.experience.setupwizard.model.NetworkStatus
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -269,6 +272,16 @@ class AndroidSystemSetup(context: Context) : SystemSetup {
                 ),
             )
         }, null)
+    }
+
+    override fun gsfAndroidId(): GsfId = try {
+        context.contentResolver.query(
+            Uri.parse(PlayProtectHint.GSERVICES_URI), null, null, arrayOf(PlayProtectHint.GSERVICES_KEY), null,
+        )?.use { c -> if (c.moveToFirst() && c.columnCount >= 2) PlayProtectHint.parseAndroidId(c.getString(1)) else GsfId.Unavailable }
+            ?: GsfId.Unavailable
+    } catch (_: RuntimeException) {
+        // SecurityException (READ_GSERVICES not granted), IllegalArgumentException (no GSF), ...
+        GsfId.Unavailable
     }
 
     override fun markProvisioned() = attempt("mark setup as complete") {

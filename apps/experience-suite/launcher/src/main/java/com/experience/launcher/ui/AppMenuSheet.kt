@@ -89,7 +89,8 @@ fun AppMenuSheet(app: LauncherApp, layout: HomeLayout, viewModel: LauncherViewMo
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = sheetContainerColor()) {
+        SheetBlurBehind()
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())

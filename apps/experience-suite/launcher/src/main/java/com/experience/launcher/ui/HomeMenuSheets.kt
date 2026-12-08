@@ -30,16 +30,34 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.experience.design.components.GroupedRow
 import com.experience.design.components.SectionHeader
 import com.experience.design.components.SwitchRow
+import com.experience.design.theme.LocalExperienceBlur
+import com.experience.design.theme.rememberDialogBlurBehind
 import com.experience.launcher.data.LauncherPrefs
 import com.experience.launcher.model.GridSpec
 
 const val EXPERIENCE_SETTINGS_PACKAGE = "com.experience.settings"
+
+/**
+ * Container of the launcher's glass sheets. Android 12+ with cross-window blur: more
+ * translucent, since the home screen behind is blurred (see [SheetBlurBehind]); otherwise
+ * the 1.x near-opaque glass.
+ */
+@Composable
+internal fun sheetContainerColor(): Color =
+    MaterialTheme.colorScheme.surface.copy(alpha = if (LocalExperienceBlur.current.crossWindow) 0.78f else 0.92f)
+
+/** Call inside a sheet or dialog: blurs the screen behind its window on Android 12+ (no-op otherwise). */
+@Composable
+internal fun SheetBlurBehind() {
+    rememberDialogBlurBehind()
+}
 
 /** Long-press on the home background: wallpaper, Experience Settings, launcher settings. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,8 +79,9 @@ fun HomeMenuSheet(onDismiss: () -> Unit, onLauncherSettings: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        containerColor = sheetContainerColor(),
     ) {
+        SheetBlurBehind()
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp)) {
             Text("Home screen", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp))
             rows.forEachIndexed { i, (title, icon, run) -> GroupedRow(title = title, icon = icon, index = i, count = rows.size, onClick = run) }
@@ -81,8 +100,9 @@ fun LauncherSettingsSheet(prefs: LauncherPrefs, onChange: ((LauncherPrefs) -> La
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        containerColor = sheetContainerColor(),
     ) {
+        SheetBlurBehind()
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())
@@ -114,7 +134,7 @@ fun LauncherSettingsSheet(prefs: LauncherPrefs, onChange: ((LauncherPrefs) -> La
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
-            title = { Text("Reset home screen?") },
+            title = { SheetBlurBehind(); Text("Reset home screen?") },
             text = { Text("Your pinned apps on the home screen and dock will be replaced by the default layout.") },
             confirmButton = { TextButton(onClick = { confirmReset = false; onReset() }) { Text("Reset") } },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },

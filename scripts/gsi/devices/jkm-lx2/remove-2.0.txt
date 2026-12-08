@@ -1,0 +1,31 @@
+# Paths removed from the Experience UI 2.0 GSI to fit the Huawei Y9 2019 (JKM-LX2) system
+# partition (2,508,193,792 bytes) with at least 64 MiB free. Read by
+# .github/workflows/experience-ui-jkm-lx2-v2.yml and passed to fit-device-image.py --remove
+# (each path must exist; one path per line, "#" starts a comment).
+#
+# Measured 2026-12-08 on the PE 12.1 v416 slim base: after removing only the VNDK APEXes
+# the deduplicated filesystem needed 643,115 blocks (2,512 MiB) for a 612,352-block (2,392 MiB)
+# partition. With everything below it needs 594,318 blocks: 70 MiB free.
+
+# VNDK snapshots for Android 10, 11 and 12 vendors. The JKM-LX2 vendor is EMUI 9.1 =
+# Android 9 = VNDK 28, so only com.android.vndk.v28 (kept, both forms) and vndk.current
+# (kept) are used. The 2.0 installer refuses vendors that are not VNDK 28.
+/system/system_ext/apex/com.android.vndk.v29
+/system/system_ext/apex/com.android.vndk.v29.apex
+/system/system_ext/apex/com.android.vndk.v30
+/system/system_ext/apex/com.android.vndk.v30.apex
+/system/system_ext/apex/com.android.vndk.v31
+/system/system_ext/apex/com.android.vndk.v31.apex
+
+# Optional Google apps, the fewest that fit (all can be installed from the Play Store).
+# Replaced by an Experience app on this device:
+/system/product/app/Photos                                      # Google Photos -> Experience Gallery
+# Pixel-only extras that do nothing useful on a Huawei phone:
+/system/product/priv-app/DevicePersonalizationPrebuiltPixel2021 # Android System Intelligence (Pixel Launcher suggestions, Now Playing, Live Caption); Experience Launcher is the home app
+/system/product/priv-app/DeviceIntelligenceNetworkPrebuilt      # Private Compute Services: network access for System Intelligence only
+/system/product/app/DiagnosticsToolPrebuilt                     # Pixel hardware diagnostics
+/system/product/priv-app/SafetyHubPrebuilt                      # Pixel Personal Safety (car crash detection needs Pixel hardware)
+/system/product/priv-app/HelpRtcPrebuilt                        # Google Pixel support chat
+/system/product/app/DevicePolicyPrebuilt                        # legacy Google Apps Device Policy (enterprise)
+# Kept on purpose: Google TTS, TalkBack, Sound Amplifier, Live Transcribe (accessibility),
+# Google Contacts/Dialer/Messages, Play Store, Play services, Chrome/WebView, Gboard.

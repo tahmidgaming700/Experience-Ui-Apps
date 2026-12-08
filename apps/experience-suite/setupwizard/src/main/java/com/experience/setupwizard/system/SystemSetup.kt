@@ -3,6 +3,7 @@ package com.experience.setupwizard.system
 import android.app.Activity
 import com.experience.setupwizard.model.GoogleServices
 import com.experience.setupwizard.model.GoogleSignIn
+import com.experience.setupwizard.model.GsfId
 import com.experience.setupwizard.model.NetworkStatus
 import java.util.Locale
 
@@ -80,6 +81,13 @@ interface SystemSetup {
      * failure to even start is returned; the sign-in outcome goes to [onResult].
      */
     fun addGoogleAccount(activity: Activity, onResult: (GoogleSignIn) -> Unit): Result<Unit>
+
+    /**
+     * The Google Services Framework Android ID (read-only; content://com.google.android.gsf.gservices,
+     * key "android_id", READ_GSERVICES). [GsfId.Unavailable] when GSF hasn't checked in yet, is
+     * missing or refuses the read. A binder call into GSF: not on the main thread.
+     */
+    fun gsfAndroidId(): GsfId
 
     /** Settings.Global.DEVICE_PROVISIONED = 1 and Settings.Secure.USER_SETUP_COMPLETE = 1. */
     fun markProvisioned(): Result<Unit>

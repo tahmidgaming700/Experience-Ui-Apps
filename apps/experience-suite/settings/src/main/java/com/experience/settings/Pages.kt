@@ -13,6 +13,7 @@ enum class Page(val title: String, val summary: String, val tvSummary: String? =
     BATTERY("Battery", "Level, health, battery saver"),
     STORAGE("Storage", "Used and free space"),
     SECURITY("Security & privacy", "Screen lock, permissions, patch level"),
+    PLAY_PROTECT("Play Protect certification", "Register this device with Google"),
     ACCESSIBILITY("Accessibility", "Display, interaction, services"),
     LOCATION("Location", "Location access"),
     SYSTEM("System", "Languages, date & time, navigation, reset"),
@@ -66,6 +67,8 @@ object SettingsSearch {
         e("Security patch level", Page.SECURITY, "android security update")
         e("Show passwords", Page.SECURITY)
         e("Install unknown apps", Page.SECURITY, "sideload", "apk")
+        e("Register this device with Google", Page.PLAY_PROTECT, "uncertified", "not certified", "certification", "play store warning", "google")
+        e("GSF Android ID", Page.PLAY_PROTECT, "google services framework", "device id", "android id", "gsf")
         e("Remove animations", Page.ACCESSIBILITY, "motion", "animation scale")
         e("Colour inversion", Page.ACCESSIBILITY, "invert")
         e("High contrast text", Page.ACCESSIBILITY)

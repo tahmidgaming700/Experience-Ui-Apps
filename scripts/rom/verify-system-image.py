@@ -15,6 +15,11 @@ device; see docs/compatibility.md for boot-test evidence.
 
   verify-system-image.py system.img [--report report.json] [--expect-build-number N]
 
+--base-profile pe12 checks an Experience UI 2.0 image built on the Pixel Experience 12.1 GSI
+(Android 12L / SDK 32, version 2.0.0, product props in /system/product/etc/build.prop, the
+PE replacement list, Pixel Launcher kept for recents, static overlays without the accent
+RROs that would fight Material You). The default (lineage18) is the 1.0.3 check set.
+
 Requires debugfs (e2fsprogs). Exit status is non-zero if any check fails.
 """
 import argparse
@@ -35,6 +40,25 @@ APPS = ["ExperienceMessages", "ExperienceFiles", "ExperienceContacts", "Experien
         "ExperienceCalculator", "ExperienceGallery", "ExperienceCamera", "ExperienceConverter", "ExperienceDesktop"]
 REPLACED = ["LineageSetupWizard", "Provision", "Updater", "Contacts", "DeskClock", "Etar", "ExactCalculator"]
 ACCENTS = ["Indigo", "Azure", "Teal", "Verdant", "Amber", "Coral", "Rose", "Violet", "Graphite"]
+
+# Experience UI 2.0 on Pixel Experience 12.1 (scripts/gsi/repack-gsi.py --profile pe12).
+PE12 = {
+    "release": "12",
+    "sdk": "32",
+    "version": "2.0.0",
+    "display": "Experience UI 2.0",
+    "build_number": r"EXP2\.0\.0\.\d{12}\.(userdebug|user|eng)",
+    "prop_files": ("/system/build.prop", "/system/system_ext/etc/build.prop", "/system/product/etc/build.prop"),
+    "bootanimation": "/system/product/media/bootanimation.zip",
+    "replaced": ["PixelSetupWizard", "SetupWizardPrebuilt", "Provision", "CalendarGooglePrebuilt",
+                 "PrebuiltDeskClockGoogle", "CalculatorGooglePrebuilt", "Camera2", "FilesPrebuilt"],
+    # Kept on purpose (GApps edition policy, as in 1.x): account/phone-stack Google apps.
+    "kept": ["GoogleDialer", "PrebuiltBugle", "GoogleContacts"],
+    "recents": "NexusLauncherRelease",
+    "static_overlays": ["ExperienceOverlayFramework", "ExperienceOverlaySystemUI", "ExperienceOverlaySettings"],
+}
+APP_DIRS = ("/system/app", "/system/priv-app", "/system/product/app", "/system/product/priv-app",
+            "/system/system_ext/app", "/system/system_ext/priv-app")
 
 
 class Report:
@@ -149,7 +173,14 @@ def main():
     ap.add_argument("--expect-channel", help="expected ro.experience.release.channel")
     ap.add_argument("--expect-ota-manifest", help="expected ro.experience.updater.uri")
     ap.add_argument("--aapt2", help="aapt2 path: enables the privileged-permission allowlist check")
+    ap.add_argument("--base-profile", choices=["lineage18", "pe12"], default="lineage18",
+                    help="lineage18: Experience UI 1.0.3 (Android 11); pe12: Experience UI 2.0 (Pixel Experience 12.1)")
+    ap.add_argument("--expect-security-patch", help="expected ro.build.version.security_patch (the base's)")
+    ap.add_argument("--expect-fingerprint", help="expected ro.build.fingerprint (the base's)")
+    ap.add_argument("--expect-present", action="append", default=[], help="path that must exist (repeatable)")
+    ap.add_argument("--expect-absent", action="append", default=[], help="path that must not exist (repeatable)")
     a = ap.parse_args()
+    pe12 = a.base_profile == "pe12"
     if a.profile == "tv":
         # The TV image has its own app set, ABI and signing model: hand over to its verifier
         # with the same arguments (minus --profile).
@@ -206,10 +237,18 @@ def main():
         rep.check("SAR layout: /system/build.prop", exists(raw, "/system/build.prop"))
 
         props = {}
-        for p in ("/system/etc/prop.default", "/system/build.prop", "/system/product/build.prop"):
-            text = cat(raw, p)
-            rep.check(f"readable {p}", text is not None)
-            props.update(parse_props(text))
+        if pe12:
+            # Android 12 GSIs have no /system/etc/prop.default; product/system_ext props live in
+            # <partition>/etc/build.prop. Loaded in init's order (system, system_ext, product).
+            for p in PE12["prop_files"]:
+                text = cat(raw, p)
+                rep.check(f"readable {p}", text is not None and "=" in text)
+                props.update(parse_props(text))
+        else:
+            for p in ("/system/etc/prop.default", "/system/build.prop", "/system/product/build.prop"):
+                text = cat(raw, p)
+                rep.check(f"readable {p}", text is not None)
+                props.update(parse_props(text))
         info = {k: props.get(k, "") for k in (
             "ro.build.version.release", "ro.build.version.sdk", "ro.build.version.security_patch",
             "ro.build.display.id", "ro.build.fingerprint", "ro.system.build.fingerprint",
@@ -220,8 +259,12 @@ def main():
             "ro.config.ringtone", "ro.config.notification_sound", "ro.config.alarm_alert")}
         rep.info["properties"] = info
 
-        rep.check("Android 11", info["ro.build.version.release"] == "11", info["ro.build.version.release"])
-        rep.check("SDK 30", info["ro.build.version.sdk"] == "30", info["ro.build.version.sdk"])
+        if pe12:
+            rep.check("Android 12", info["ro.build.version.release"] == PE12["release"], info["ro.build.version.release"])
+            rep.check("SDK 32", info["ro.build.version.sdk"] == PE12["sdk"], info["ro.build.version.sdk"])
+        else:
+            rep.check("Android 11", info["ro.build.version.release"] == "11", info["ro.build.version.release"])
+            rep.check("SDK 30", info["ro.build.version.sdk"] == "30", info["ro.build.version.sdk"])
         # Android 11 system images record the ABI list as ro.product.cpu.abilist in
         # /system/build.prop; some builds also emit the partition-qualified name.
         abilist = info["ro.system.product.cpu.abilist"] or info["ro.product.cpu.abilist"]
@@ -231,13 +274,22 @@ def main():
             rep.check("ARM ABI", abilist.startswith(("arm64-v8a", "armeabi-v7a")), abilist)
         rep.check("security patch level recorded", re.fullmatch(r"\d{4}-\d{2}-\d{2}", info["ro.build.version.security_patch"] or "") is not None,
                   info["ro.build.version.security_patch"])
-        rep.check("Experience version 1.0.3", info["ro.experience.version"] == "1.0.3", info["ro.experience.version"])
-        rep.check("Experience display version", info["ro.experience.display.version"] == "Experience UI 1.0.3",
+        if a.expect_security_patch:
+            rep.check("security patch level is the base's", info["ro.build.version.security_patch"] == a.expect_security_patch,
+                      a.expect_security_patch)
+        if a.expect_fingerprint:
+            rep.check("fingerprint is the base's", info["ro.build.fingerprint"] == a.expect_fingerprint, a.expect_fingerprint)
+        if pe12:
+            ver, disp, bn_re = PE12["version"], PE12["display"], PE12["build_number"]
+        else:
+            ver, disp, bn_re = "1.0.3", "Experience UI 1.0.3", r"EXP1\.0\.3\.\d{12}\.(userdebug|user|eng)"
+        rep.check(f"Experience version {ver}", info["ro.experience.version"] == ver, info["ro.experience.version"])
+        rep.check("Experience display version", info["ro.experience.display.version"] == disp,
                   info["ro.experience.display.version"])
-        rep.check("display ID starts with Experience UI 1.0.3", info["ro.build.display.id"].startswith("Experience UI 1.0.3"),
+        rep.check(f"display ID starts with {disp}", info["ro.build.display.id"].startswith(disp),
                   info["ro.build.display.id"])
         bn = info["ro.experience.build.number"]
-        rep.check("Experience build number", re.fullmatch(r"EXP1\.0\.3\.\d{12}\.(userdebug|user|eng)", bn) is not None, bn)
+        rep.check("Experience build number", re.fullmatch(bn_re, bn) is not None, bn)
         if a.expect_build_number:
             rep.check("build number matches expected", bn == a.expect_build_number, a.expect_build_number)
         if a.profile == "gsi":
@@ -261,29 +313,49 @@ def main():
             rep.check(f"priv-app {m}", exists(raw, f"/system/priv-app/{m}/{m}.apk"))
         for m in APPS:
             rep.check(f"app {m}", exists(raw, f"/system/app/{m}/{m}.apk"))
-        for m in REPLACED:
-            present = any(exists(raw, f"{d}/{m}") for d in ("/system/app", "/system/priv-app",
-                                                             "/system/product/app", "/system/product/priv-app",
-                                                             "/system/system_ext/app", "/system/system_ext/priv-app"))
+        for m in (PE12["replaced"] if pe12 else REPLACED):
+            present = any(exists(raw, f"{d}/{m}") for d in APP_DIRS)
             rep.check(f"replaced app {m} not installed", not present)
-        rep.check("Launcher3/Trebuchet kept for recents",
-                  any(exists(raw, f"{d}/TrebuchetQuickStep") for d in ("/system/system_ext/priv-app", "/system/product/priv-app", "/system/priv-app")))
+        if pe12:
+            rep.check("Pixel Launcher kept for recents",
+                      exists(raw, f"/system/system_ext/priv-app/{PE12['recents']}/{PE12['recents']}.apk"))
+            if a.edition == "GApps":
+                for m in PE12["kept"]:
+                    rep.check(f"Google app {m} kept", any(exists(raw, f"{d}/{m}") for d in APP_DIRS))
+        else:
+            rep.check("Launcher3/Trebuchet kept for recents",
+                      any(exists(raw, f"{d}/TrebuchetQuickStep") for d in ("/system/system_ext/priv-app", "/system/product/priv-app", "/system/priv-app")))
 
         # --- configuration and assets ------------------------------------------------------
         for p in ("/system/etc/permissions/privapp-permissions-experience.xml",
                   "/system/etc/default-permissions/default-permissions-experience.xml",
                   "/system/etc/sysconfig/sysconfig-experience.xml",
-                  "/system/media/bootanimation.zip",
+                  PE12["bootanimation"] if pe12 else "/system/media/bootanimation.zip",
                   "/system/product/media/audio/ringtones/Experience_Horizon.ogg",
                   "/system/product/media/audio/notifications/Experience_Bloom.ogg",
                   "/system/product/media/audio/alarms/Experience_Daybreak.ogg",
                   "/system/product/media/experience/wallpapers/experience_bloom.png"):
             rep.check(f"file {p}", exists(raw, p))
-        for acc in ACCENTS:
-            rep.check(f"accent overlay {acc}", exists(raw, f"/system/product/overlay/ExperienceAccent{acc}/ExperienceAccent{acc}.apk")
-                      or exists(raw, f"/system/product/overlay/ExperienceAccent{acc}.apk"))
+        if pe12:
+            # Android 12 colours come from Material You (monet): the accent RROs (category
+            # accent_color) would be disabled by SystemUI's ThemeOverlayController at every
+            # boot, so 2.0 ships only the static shape/radius overlays (build-overlays.py --profile pe12).
+            for o in PE12["static_overlays"]:
+                rep.check(f"static overlay {o}", exists(raw, f"/system/product/overlay/{o}.apk"))
+            for acc in ACCENTS:
+                rep.check(f"no accent overlay {acc} (Material You owns the accent)",
+                          not exists(raw, f"/system/product/overlay/ExperienceAccent{acc}.apk"))
+        else:
+            for acc in ACCENTS:
+                rep.check(f"accent overlay {acc}", exists(raw, f"/system/product/overlay/ExperienceAccent{acc}/ExperienceAccent{acc}.apk")
+                          or exists(raw, f"/system/product/overlay/ExperienceAccent{acc}.apk"))
         rep.check("file /system/product/media/experience/wallpapers/experience_glass.png",
                   exists(raw, "/system/product/media/experience/wallpapers/experience_glass.png"))
+
+        for p in a.expect_present:
+            rep.check(f"present {p}", exists(raw, p))
+        for p in a.expect_absent:
+            rep.check(f"absent {p}", not exists(raw, p))
 
         # --- privileged permission allowlist (a gap stops Android 11 from booting when
         #     ro.control_privapp_permissions=enforce) ---------------------------------------
@@ -315,6 +387,8 @@ def main():
 
     result = {"image": os.path.basename(a.image), "ok": rep.ok, "info": rep.info, "checks": rep.checks,
               "note": f"Static image validation ({a.profile} profile); not a boot test."}
+    if pe12:
+        result["base_profile"] = a.base_profile
     if a.report:
         with open(a.report, "w") as f:
             json.dump(result, f, indent=2)

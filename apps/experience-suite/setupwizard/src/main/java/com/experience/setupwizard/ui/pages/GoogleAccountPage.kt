@@ -1,6 +1,8 @@
 package com.experience.setupwizard.ui.pages
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.net.ConnectivityManager
@@ -18,11 +20,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +50,8 @@ import com.experience.design.theme.ExperienceShape
 import com.experience.setupwizard.GoogleAccountState
 import com.experience.setupwizard.SetupViewModel
 import com.experience.setupwizard.model.GoogleSignIn
+import com.experience.setupwizard.model.GsfId
+import com.experience.setupwizard.model.PlayProtectHint
 import com.experience.setupwizard.model.NetworkStatus
 import com.experience.setupwizard.model.SetupPage
 import com.experience.setupwizard.ui.PageLayout
@@ -71,11 +81,24 @@ fun GoogleAccountPage(vm: SetupViewModel) {
         state = state,
         onSignIn = { context.findActivity()?.let(vm::signInToGoogle) },
         onWifi = { vm.backTo(SetupPage.WIFI) },
+        onShowGsfId = vm::showGsfId,
+        onHideGsfId = vm::hideGsfId,
+        onCopyGsfId = { id ->
+            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("GSF Android ID", id))
+            vm.showMessage("GSF Android ID copied")
+        },
     )
 }
 
 @Composable
-fun GoogleAccountContent(state: GoogleAccountState, onSignIn: () -> Unit, onWifi: () -> Unit) {
+fun GoogleAccountContent(
+    state: GoogleAccountState,
+    onSignIn: () -> Unit,
+    onWifi: () -> Unit,
+    onShowGsfId: () -> Unit = {},
+    onHideGsfId: () -> Unit = {},
+    onCopyGsfId: (String) -> Unit = {},
+) {
     PageLayout(
         Icons.Outlined.AccountCircle,
         "Sign in to Google",
@@ -143,8 +166,47 @@ fun GoogleAccountContent(state: GoogleAccountState, onSignIn: () -> Unit, onWifi
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
+            if (state.playProtectHint) PlayProtectHintSection(state, onShowGsfId, onHideGsfId, onCopyGsfId)
         }
     }
+}
+
+/**
+ * Optional, collapsed hint for "This device isn't Play Protect certified": the GSF Android
+ * ID to register with Google, and where Settings explains the rest. Never blocks setup.
+ */
+@Composable
+private fun PlayProtectHintSection(state: GoogleAccountState, onShow: () -> Unit, onHide: () -> Unit, onCopy: (String) -> Unit) {
+    SectionHeader("Play Protect")
+    val shown = state.gsfIdShown
+    val id = state.gsfId
+    val rows = if (shown && id != null) 3 else if (shown) 2 else 1
+    GroupedRow(
+        PlayProtectHint.TITLE, 0, rows,
+        summary = if (shown) "Register this device's ID at google.com/android/uncertified" else "Show this device's ID for Google's registration",
+        icon = Icons.Outlined.VerifiedUser,
+        onClick = if (shown) onHide else onShow,
+        trailing = { Icon(if (shown) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = if (shown) "Hide" else "Show") },
+    )
+    if (!shown) return
+    when (id) {
+        null -> GroupedRow("GSF Android ID", 1, rows, summary = "Reading\u2026", trailing = { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) })
+        is GsfId.Available -> {
+            GroupedRow("GSF Android ID", 1, rows, summary = id.decimal)
+            GroupedRow("Copy ID", 2, rows, summary = "Hex: ${id.hex}", icon = Icons.Outlined.ContentCopy, onClick = { onCopy(id.decimal) })
+        }
+        GsfId.Unavailable -> {
+            GroupedRow("GSF Android ID", 1, rows, summary = PlayProtectHint.NOT_AVAILABLE_YET)
+            GroupedRow("Retry", 2, rows, icon = Icons.Outlined.Refresh, onClick = onShow)
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(
+        PlayProtectHint.SETTINGS_POINTER,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

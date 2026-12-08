@@ -2,6 +2,7 @@ package com.experience.design.theme
 
 import android.content.Context
 import android.database.ContentObserver
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -19,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.material.ripple.RippleAlpha
@@ -56,8 +58,27 @@ object ExperienceThemeSettings {
     }
 
     /**
+     * Android 12+ (Experience UI 2.0): true when apps should take the system's
+     * wallpaper-derived palette (Material You) as their colour scheme, i.e. the user's
+     * choice is "Use system accent colour" (no seed stored) and no static accent overlay
+     * (one of the Experience accents, picked directly in Style & wallpaper) is enabled.
+     * Always false on Android 11, where the seed path below is used unchanged.
+     */
+    fun followsSystemPalette(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val stored = runCatching { Settings.Secure.getString(context.contentResolver, KEY_SEED) }.getOrNull()
+        if (stored?.toLongOrNull() != null) return false
+        val accent = systemAccent(context) ?: return true
+        return runCatching { (accent or 0xFF000000.toInt()) in ExperienceColors.systemPaletteTones(context) }.getOrDefault(false)
+    }
+
+    /** Settings.Secure key SystemUI rewrites whenever the Android 12+ system palette changes (hidden). */
+    internal const val KEY_SYSTEM_PALETTE = "theme_customization_overlay_packages"
+
+    /**
      * The accent of Theme.DeviceDefault. On Android 11 this reflects the accent colour
-     * overlay (android.theme.customization.accent_color) currently enabled.
+     * overlay (android.theme.customization.accent_color) currently enabled; on Android 12+
+     * it is a tone of the wallpaper-derived palette unless such an overlay is enabled.
      */
     fun systemAccent(context: Context): Int? {
         val themed = android.view.ContextThemeWrapper(context, android.R.style.Theme_DeviceDefault)
@@ -68,26 +89,35 @@ object ExperienceThemeSettings {
     }
 }
 
+/** The system theme: seed, palette style, and (Android 12+) whether to follow the system palette. */
+private data class SystemTheme(val seed: Int, val style: ExperienceColors.Style, val systemPalette: Boolean)
+
 @Composable
-private fun rememberSystemSeed(): Pair<Int, ExperienceColors.Style> {
+private fun rememberSystemTheme(): SystemTheme {
     val context = LocalContext.current
     var seed by remember { mutableIntStateOf(ExperienceThemeSettings.readSeed(context)) }
     var style by remember { mutableStateOf(ExperienceThemeSettings.readStyle(context)) }
+    var systemPalette by remember { mutableStateOf(ExperienceThemeSettings.followsSystemPalette(context)) }
     DisposableEffect(context) {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
                 seed = ExperienceThemeSettings.readSeed(context)
                 style = ExperienceThemeSettings.readStyle(context)
+                systemPalette = ExperienceThemeSettings.followsSystemPalette(context)
             }
         }
         val resolver = context.contentResolver
         runCatching {
             resolver.registerContentObserver(Settings.Secure.getUriFor(ExperienceThemeSettings.KEY_SEED), false, observer)
             resolver.registerContentObserver(Settings.Secure.getUriFor(ExperienceThemeSettings.KEY_STYLE), false, observer)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // Android 12+: a new wallpaper palette or accent overlay applied by SystemUI.
+                resolver.registerContentObserver(Settings.Secure.getUriFor(ExperienceThemeSettings.KEY_SYSTEM_PALETTE), false, observer)
+            }
         }
         onDispose { resolver.unregisterContentObserver(observer) }
     }
-    return seed to style
+    return SystemTheme(seed, style, systemPalette)
 }
 
 /**
@@ -102,30 +132,43 @@ fun ExperienceTheme(
     seedOverride: Int? = null,
     content: @Composable () -> Unit,
 ) {
-    val (systemSeed, style) = rememberSystemSeed()
-    val seed = seedOverride ?: systemSeed
-    val target = remember(seed, darkTheme, style) { ExperienceColors.scheme(seed, darkTheme, style) }
+    val system = rememberSystemTheme()
+    val style = system.style
+    val seed = seedOverride ?: system.seed
+    val context = LocalContext.current
+    // Android 12+: Material You. With "Use system accent colour" and no Experience accent
+    // overlay, follow the wallpaper-derived system palette; a chosen accent still wins.
+    val systemPalette = seedOverride == null && system.systemPalette && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    // The configuration changes when SystemUI applies a new palette; recompute then too.
+    val configuration = LocalConfiguration.current
+    val target = if (systemPalette && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        remember(seed, darkTheme, style, configuration) { ExperienceColors.system(context, darkTheme, style) }
+    } else {
+        remember(seed, darkTheme, style) { ExperienceColors.scheme(seed, darkTheme, style) }
+    }
     val isTv = rememberIsTv()
-    MaterialTheme(
-        colorScheme = target.animated(),
-        typography = if (isTv) ExperienceTvTypography else ExperienceTypography,
-        shapes = ExperienceShapes,
-    ) {
-        if (isTv) {
-            // Ten-foot UI: a strong focus indication for every clickable and Material
-            // component (the default focus state layer is a 10% overlay). Text placed
-            // straight on the transparent glass scaffold (e.g. GroupedRow titles) would
-            // otherwise fall back to black, unreadable on a dark TV backdrop.
-            val accent = MaterialTheme.colorScheme.primary
-            CompositionLocalProvider(
-                LocalIsTv provides true,
-                androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground,
-                LocalIndication provides remember(accent) { TvFocusIndication(accent) },
-                LocalRippleConfiguration provides RippleConfiguration(rippleAlpha = TvRippleAlpha),
-                content = content,
-            )
-        } else {
-            content()
+    CompositionLocalProvider(LocalExperienceBlur provides rememberExperienceBlur()) {
+        MaterialTheme(
+            colorScheme = target.animated(),
+            typography = if (isTv) ExperienceTvTypography else ExperienceTypography,
+            shapes = ExperienceShapes,
+        ) {
+            if (isTv) {
+                // Ten-foot UI: a strong focus indication for every clickable and Material
+                // component (the default focus state layer is a 10% overlay). Text placed
+                // straight on the transparent glass scaffold (e.g. GroupedRow titles) would
+                // otherwise fall back to black, unreadable on a dark TV backdrop.
+                val accent = MaterialTheme.colorScheme.primary
+                CompositionLocalProvider(
+                    LocalIsTv provides true,
+                    androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                    LocalIndication provides remember(accent) { TvFocusIndication(accent) },
+                    LocalRippleConfiguration provides RippleConfiguration(rippleAlpha = TvRippleAlpha),
+                    content = content,
+                )
+            } else {
+                content()
+            }
         }
     }
 }

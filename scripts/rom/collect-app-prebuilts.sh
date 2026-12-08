@@ -7,6 +7,7 @@
 #
 # Set EXPERIENCE_SKIP_GRADLE=1 to only collect already-built APKs (CI builds them in
 # a separate job and downloads the artifact into apps/experience-suite/*/build).
+# EXPERIENCE_GRADLE_ARGS adds Gradle arguments (e.g. -Pexperience.versionName=2.0.0).
 #
 source "$(dirname "$0")/common.sh"
 
@@ -24,7 +25,9 @@ declare -A MODULES=(
 
 if [[ "${EXPERIENCE_SKIP_GRADLE:-0}" != 1 ]]; then
     log "gradle assembleRelease"
-    ( cd "$SUITE" && ./gradlew --no-daemon --console=plain assembleRelease )
+    # EXPERIENCE_GRADLE_ARGS: extra -P overrides, e.g. the 2.0 version name (word-split on purpose).
+    # shellcheck disable=SC2086
+    ( cd "$SUITE" && ./gradlew --no-daemon --console=plain ${EXPERIENCE_GRADLE_ARGS:-} assembleRelease )
 fi
 
 mkdir -p "$DEST"

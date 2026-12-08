@@ -9,7 +9,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ComposeView
 import com.experience.design.theme.ExperienceTheme
 import com.experience.settings.ui.Hub
+import com.experience.settings.system.PlayProtect
 import com.experience.settings.ui.pages.DesktopModePage
+import com.experience.settings.ui.pages.PlayProtectActions
+import com.experience.settings.ui.pages.PlayProtectContent
+import com.experience.settings.ui.pages.PlayProtectUi
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -56,4 +60,34 @@ class PreviewScreenshots {
 
     @Test
     fun desktopPage() = render("settings_desktop_light") { ExperienceTheme(darkTheme = false) { DesktopModePage(onBack = {}) } }
+
+    // --- Play Protect certification ---------------------------------------------------
+
+    private val noActions = PlayProtectActions(copy = {}, register = { true }, clear = { PlayProtect.ClearResult.CLEARED }, retry = {})
+    private val gms = PlayProtect.GoogleApps(PlayProtect.AppState.INSTALLED, PlayProtect.AppState.INSTALLED, PlayProtect.AppState.INSTALLED)
+    private val id = PlayProtect.GsfId.Available("3958210374859362710", "36ee635d4bc21196")
+
+    @Test
+    fun playProtectLight() = render("settings_play_protect_light") {
+        ExperienceTheme(darkTheme = false) { PlayProtectContent(PlayProtectUi(gms, id, PlayProtect.ClearMethod.DIRECT), noActions, onBack = {}) }
+    }
+
+    @Test
+    fun playProtectDark() = render("settings_play_protect_dark") {
+        ExperienceTheme(darkTheme = true) { PlayProtectContent(PlayProtectUi(gms, id, PlayProtect.ClearMethod.DIRECT), noActions, onBack = {}) }
+    }
+
+    @Test
+    fun playProtectNotYet() = render("settings_play_protect_not_yet_light") {
+        ExperienceTheme(darkTheme = false) {
+            PlayProtectContent(PlayProtectUi(gms, PlayProtect.GsfId.Unavailable(PlayProtect.Reason.NOT_ASSIGNED), PlayProtect.ClearMethod.APP_INFO), noActions, onBack = {})
+        }
+    }
+
+    @Test
+    fun playProtectVanilla() = render("settings_play_protect_vanilla_dark") {
+        ExperienceTheme(darkTheme = true) {
+            PlayProtectContent(PlayProtectUi(PlayProtect.GoogleApps.NONE, null, PlayProtect.ClearMethod.UNAVAILABLE), noActions, onBack = {})
+        }
+    }
 }

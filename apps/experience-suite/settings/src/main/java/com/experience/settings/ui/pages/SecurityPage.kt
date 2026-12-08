@@ -13,11 +13,15 @@ import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import com.experience.design.components.GroupedRow
 import com.experience.design.components.SwitchRow
 import com.experience.design.system.SystemInfo
+import com.experience.settings.Page
+import com.experience.settings.system.PlayProtect
 import com.experience.settings.ui.Group
 import com.experience.settings.ui.InfoRow
 import com.experience.settings.ui.PageScaffold
@@ -26,7 +30,7 @@ import com.experience.settings.ui.link
 import com.experience.settings.ui.rememberSystemValue
 
 @Composable
-fun SecurityPage(onBack: (() -> Unit)?) {
+fun SecurityPage(onBack: (() -> Unit)?, onOpen: (Page) -> Unit = {}) {
     val context = LocalContext.current
     val km = context.getSystemService(KeyguardManager::class.java)
     val secure = rememberSystemValue { km.isDeviceSecure }
@@ -41,6 +45,7 @@ fun SecurityPage(onBack: (() -> Unit)?) {
         }
     }
     val pm = context.packageManager
+    val hasGms = remember { PlayProtect.googleApps(context).hasGms }
 
     PageScaffold("Security & privacy", onBack) {
         Group("Device security") {
@@ -56,6 +61,14 @@ fun SecurityPage(onBack: (() -> Unit)?) {
             // Real values from the build; nothing is inferred.
             row { i, n -> InfoRow("Android security patch", SystemInfo.securityPatch.ifBlank { "Not reported" }, i, n) }
             row { i, n -> InfoRow("Vendor security patch", SystemInfo.vendorSecurityPatch.ifBlank { "Not reported" }, i, n) }
+        }
+        if (hasGms) Group("Google") {
+            row { i, n ->
+                GroupedRow(
+                    Page.PLAY_PROTECT.title, i, n, summary = "If Google says this device isn't Play Protect certified",
+                    icon = Icons.Outlined.VerifiedUser, onClick = { onOpen(Page.PLAY_PROTECT) },
+                )
+            }
         }
         Group("Privacy") {
             link(context, "Permission manager", "Control app access to your data", Icons.Outlined.Policy, Intent("android.intent.action.MANAGE_PERMISSIONS"))

@@ -8,6 +8,8 @@ import com.experience.setupwizard.model.DisplaySize
 import com.experience.setupwizard.model.GoogleAccountStep
 import com.experience.setupwizard.model.GoogleServices
 import com.experience.setupwizard.model.GoogleSignIn
+import com.experience.setupwizard.model.GsfId
+import com.experience.setupwizard.model.PlayProtectHint
 import com.experience.setupwizard.model.LanguageOption
 import com.experience.setupwizard.model.LocaleCatalog
 import com.experience.setupwizard.model.NetworkStatus
@@ -16,6 +18,7 @@ import com.experience.setupwizard.model.SetupPage
 import com.experience.setupwizard.system.NavMode
 import com.experience.setupwizard.system.SetupCompletion
 import com.experience.setupwizard.system.SystemSetup
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.coroutines.CoroutineContext
 
 /** Values of the system settings the wizard shows; refreshed from [SystemSetup]. */
 data class SystemState(
@@ -44,6 +48,11 @@ data class GoogleAccountState(
     val signIn: GoogleSignIn = GoogleSignIn.Idle,
     /** Google accounts signed in during setup or visible on the device. */
     val accounts: List<String> = emptyList(),
+    /** Offer the "isn't Play Protect certified" hint (Google apps present). */
+    val playProtectHint: Boolean = false,
+    /** The hint is expanded: the GSF Android ID is being read (null) or was read. */
+    val gsfIdShown: Boolean = false,
+    val gsfId: GsfId? = null,
 )
 
 /** Result of the final step. */
@@ -62,6 +71,8 @@ class SetupViewModel(
     private val handle: SavedStateHandle,
     private val system: SystemSetup,
     private val localeTags: Array<String>,
+    /** Where the GSF Android ID is read (a binder call into GSF); tests pass Dispatchers.Unconfined. */
+    private val io: CoroutineContext = Dispatchers.IO,
 ) : ViewModel() {
 
     /** Google Play services as found when the wizard started; decides the Google step. */
@@ -91,7 +102,12 @@ class SetupViewModel(
     private val _accounts = MutableStateFlow(handle.get<ArrayList<String>>(KEY_ACCOUNTS) ?: arrayListOf())
     val accountsAdded: StateFlow<List<String>> = _accounts.asStateFlow()
 
-    private val _google = MutableStateFlow(GoogleAccountState(accounts = handle.get<ArrayList<String>>(KEY_GOOGLE) ?: arrayListOf()))
+    private val _google = MutableStateFlow(
+        GoogleAccountState(
+            accounts = handle.get<ArrayList<String>>(KEY_GOOGLE) ?: arrayListOf(),
+            playProtectHint = PlayProtectHint.isVisible(googleServices),
+        ),
+    )
     val google: StateFlow<GoogleAccountState> = _google.asStateFlow()
 
     private val _completion = MutableStateFlow<Completion>(Completion.Idle)
@@ -272,6 +288,20 @@ class SetupViewModel(
             val description = "${result.account} (Google)"
             if (description !in _accounts.value) onAccountAdded(description)
         }
+    }
+
+    /** Expands the Play Protect hint and (re-)reads the GSF Android ID off the main thread. */
+    fun showGsfId() {
+        if (!_google.value.playProtectHint) return
+        _google.update { it.copy(gsfIdShown = true, gsfId = null) }
+        viewModelScope.launch(io) {
+            val id = runCatching { system.gsfAndroidId() }.getOrDefault(GsfId.Unavailable)
+            _google.update { if (it.gsfIdShown) it.copy(gsfId = id) else it }
+        }
+    }
+
+    fun hideGsfId() {
+        _google.update { it.copy(gsfIdShown = false, gsfId = null) }
     }
 
     // --- Start & finish -------------------------------------------------------------
