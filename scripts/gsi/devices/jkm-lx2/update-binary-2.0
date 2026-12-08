@@ -48,7 +48,8 @@ esac
 # --- vendor must be VNDK 28 (EMUI 9.1 / Android 9) -----------------------------------
 # Read ro.vndk.version from the vendor partition, mounted read-only here (TWRP may or may not
 # have it mounted already). Android 9 vendors keep it in /vendor/build.prop or
-# /vendor/default.prop; default.prop is read first and build.prop wins, like init.
+# /vendor/default.prop; default.prop is read first and build.prop wins, like init. If neither
+# has it, TWRP's own getprop is asked. Unknown still refuses: nothing is written.
 VMNT=/tmp/experience-vendor
 VMOUNTED=0
 VNDK=""
@@ -73,6 +74,12 @@ fi
 # Fall back to a vendor TWRP already mounted.
 [ -n "$VNDK" ] || read_vndk /vendor
 [ "$VMOUNTED" = 1 ] && umount "$VMNT" 2>/dev/null
+# Last resort: the property as TWRP itself loaded it (TWRP trees built against the stock
+# vendor import its properties).
+if [ -z "$VNDK" ]; then
+    v="$(getprop ro.vndk.version 2>/dev/null | tr -d ' \r')"
+    [ -n "$v" ] && VNDK="$v"
+fi
 ui_print "Vendor VNDK version: ${VNDK:-unknown}"
 if [ "$VNDK" != "28" ]; then
     abort "this build needs the stock EMUI 9.1 vendor (VNDK 28); this phone's vendor reports '${VNDK:-nothing}'. Nothing was written."

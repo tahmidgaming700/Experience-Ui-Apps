@@ -226,9 +226,9 @@ fun AmbientBackdrop(modifier: Modifier = Modifier) {
     val a = if (dark) cs.primaryContainer.copy(alpha = 0.85f * gain) else cs.primary.copy(alpha = 0.30f * gain)
     val b = if (dark) cs.tertiaryContainer.copy(alpha = 0.72f * gain) else cs.tertiary.copy(alpha = 0.26f * gain)
     val c = if (dark) cs.secondaryContainer.copy(alpha = 0.60f * gain) else cs.secondary.copy(alpha = 0.20f * gain)
-    // The blooms over a w x h area whose top-left is at (ox, oy) of the draw scope.
-    fun DrawScope.blooms(ox: Float, oy: Float, w: Float, h: Float) {
-        val t = drift.value
+    // The blooms over a w x h area whose top-left is at (ox, oy) of the draw scope, at drift
+    // position t (0 = start, 1 = resting).
+    fun DrawScope.blooms(ox: Float, oy: Float, w: Float, h: Float, t: Float = drift.value) {
         val m = maxOf(w, h)
         fun bloom(col: Color, x: Float, y: Float, r: Float) = drawRect(
             Brush.radialGradient(
@@ -251,6 +251,10 @@ fun AmbientBackdrop(modifier: Modifier = Modifier) {
     }
     // The blurred layer overhangs the screen by [margin] on every side, so the blur never
     // samples past its edge (no light rim at the screen edges); the overhang is clipped.
+    // Its content is static (the blooms at rest), so the renderer blurs it once and reuses
+    // the result: the drift-in is only a translation of the already-blurred layer (a layer
+    // property, read in graphicsLayer's block), never a re-blur on every frame of the screen
+    // transition.
     val margin = ExperienceBlur.BACKDROP_RADIUS * 1.5f
     Box(modifier.fillMaxSize().background(base).clipToBounds()) {
         Box(
@@ -262,11 +266,20 @@ fun AmbientBackdrop(modifier: Modifier = Modifier) {
                     val p = measurable.measure(Constraints.fixed(w + 2 * px, h + 2 * px))
                     layout(w, h) { p.place(-px, -px) }
                 }
+                .graphicsLayer {
+                    val settle = 1f - drift.value
+                    translationX = -DRIFT_SHIFT.toPx() * settle
+                    translationY = -DRIFT_SHIFT.toPx() * settle
+                }
                 .blur(ExperienceBlur.BACKDROP_RADIUS, BlurredEdgeTreatment.Rectangle)
                 .drawBehind {
                     val px = margin.toPx()
-                    blooms(px, px, size.width - 2 * px, size.height - 2 * px)
+                    blooms(px, px, size.width - 2 * px, size.height - 2 * px, t = 1f)
                 },
         )
     }
 }
+
+/** How far the diffused (blurred) backdrop settles into place when a screen opens; well inside
+ *  the blurred layer's overhang, so the screen edges stay covered. */
+private val DRIFT_SHIFT = 24.dp

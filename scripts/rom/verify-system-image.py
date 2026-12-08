@@ -128,6 +128,30 @@ def dump(image, path, dest):
     return rc == 0 and os.path.isfile(dest) and os.path.getsize(dest) > 0
 
 
+PIXELPROPS_CLASS = b"Lcom/android/internal/util/custom/PixelPropsUtils;"
+
+
+def framework_identity_hooks(image, tmp):
+    """Pixel Experience bases: whether /system/framework/framework.jar carries PixelPropsUtils,
+    which reports Pixel device identities to some Google apps and blocks key attestation for
+    DroidGuard (SafetyNet / Play Integrity). Experience UI does not add or change it; this only
+    records it so the release notes stay accurate. None if framework.jar is not readable."""
+    import zipfile
+    jar = os.path.join(tmp, "framework.jar")
+    if not dump(image, "/system/framework/framework.jar", jar):
+        return None
+    try:
+        with zipfile.ZipFile(jar) as z:
+            dex = [z.read(n) for n in z.namelist() if re.fullmatch(r"classes\d*\.dex", n)]
+    finally:
+        os.remove(jar)
+    hit = [d for d in dex if PIXELPROPS_CLASS in d]
+    return {"present": bool(hit),
+            "keystore_attestation_hook": any(b"isCallerSafetyNet" in d for d in hit),
+            "spoofed_fingerprints": sorted({m.decode() for d in hit for m in
+                                            re.findall(rb"google/[a-z0-9_]+/[a-z0-9_]+:\d+/[A-Z0-9.]+/\d+:user/release-keys", d)})}
+
+
 def privileged_permissions(aapt2, framework_res):
     """Names of permissions whose protectionLevel has the privileged flag (0x10)."""
     out = subprocess.run([aapt2, "dump", "xmltree", framework_res, "--file", "AndroidManifest.xml"],
@@ -360,6 +384,9 @@ def main():
         # --- privileged permission allowlist (a gap stops Android 11 from booting when
         #     ro.control_privapp_permissions=enforce) ---------------------------------------
         rep.info["control_privapp_permissions"] = info["ro.control_privapp_permissions"] or "(unset)"
+        if pe12:
+            # Informational (not a check): what the base framework reports to Google apps.
+            rep.info["base_identity_hooks"] = framework_identity_hooks(raw, tmp)
         if a.aapt2:
             fw = os.path.join(tmp, "framework-res.apk")
             xml = os.path.join(tmp, "privapp.xml")

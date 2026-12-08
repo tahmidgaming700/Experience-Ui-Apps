@@ -201,6 +201,10 @@ jobs:
           notes += "- Removed for this phone:\n"
           for r in m.get("removed_for_device", []):
               notes += f"  - `{r['path']}` ({r['bytes'] / 2**20:.1f} MiB)\n"
+          hooks = v.get("info", {}).get("base_identity_hooks") or {}
+          if hooks.get("present"):
+              notes += ("- Identity the Pixel Experience base reports to some Google apps (PixelPropsUtils; "
+                        "not added or changed by Experience UI): " + ", ".join(f"`{f}`" for f in hooks["spoofed_fingerprints"]) + "\n")
           ok = sum(1 for c in v.get("checks", []) if c["ok"])
           notes += f"- Static image checks: {ok}/{len(v.get('checks', []))} passed (verification.json)\n"
           notes += "\n### Checksums\n\n```\n" + open("assets/SHA256SUMS").read().strip() + "\n```\n"

@@ -116,19 +116,109 @@ This build has not been booted on any device.
 """
 
 
-# Experience UI 2.0 (--profile pe12): the same installer, with the Android 12 banner and the
-# data-wipe warning. It still wipes nothing itself.
-UPDATE_BINARY_PE12 = UPDATE_BINARY.replace(
-    'ui_print " Experience UI 1.0.3 (Android 11 GSI)"\nui_print "============================================"\nui_print " "\n',
-    'ui_print " Experience UI 2.0 (Android 12 GSI)"\nui_print "============================================"\nui_print " "\n'
-    'ui_print "Experience UI 2.0 is Android 12."\n'
-    'ui_print "Coming from Android 11 (Experience UI 1.x or any"\n'
-    'ui_print "other Android 11 ROM) you MUST FORMAT DATA"\n'
-    'ui_print "(factory reset) after this, or it will not boot."\n'
-    'ui_print "This installer does not wipe anything."\n'
-    'ui_print " "\n').replace(
-    'ui_print "Done. Reboot and complete Experience setup."',
-    'ui_print "Done. Coming from Android 11: FORMAT DATA now."\nui_print "Then reboot and complete Experience setup."')
+# Experience UI 2.0 (--profile pe12). The 2.0 image (about 3.3 GB) is much larger than 1.x, so
+# the generic installer gets the JKM-LX2 installer's safety steps instead of the 1.x
+# extract-to-/tmp-and-dd: it checks the partition is large enough and the image read out of the
+# zip matches its SHA-256 BEFORE writing (TWRP's /tmp is RAM, too small for the image), streams
+# the image from the zip, and verifies the written partition. @IMAGE_BYTES@ and @IMAGE_SHA256@
+# are filled in from --image. It prints the data-wipe warning and still wipes nothing itself.
+UPDATE_BINARY_PE12 = r"""#!/sbin/sh
+#
+# Experience UI 2.0 flashable installer (custom recovery).
+# Args: $1 = recovery API version, $2 = command pipe fd, $3 = zip path.
+#
+# Writes ONLY the system partition, and only after checking that the image fits it and that
+# the image read out of the zip matches its SHA-256. Streams the image from the zip (TWRP's
+# /tmp is RAM, too small for it) and verifies the written partition afterwards.
+#
+OUTFD="$2"
+ZIP="$3"
+IMG_BYTES=@IMAGE_BYTES@
+IMG_SHA256=@IMAGE_SHA256@
+
+ui_print() { echo "ui_print $1" >> /proc/self/fd/$OUTFD; echo "ui_print" >> /proc/self/fd/$OUTFD; }
+abort()    { ui_print " "; ui_print "ERROR: $1"; exit 1; }
+
+ui_print " "
+ui_print "============================================"
+ui_print " Experience UI 2.0 (Android 12 GSI)"
+ui_print "============================================"
+ui_print " "
+ui_print "Experience UI 2.0 is Android 12."
+ui_print "Coming from Android 11 (Experience UI 1.x or any"
+ui_print "other Android 11 ROM) you MUST FORMAT DATA"
+ui_print "(factory reset) after this, or it will not boot."
+ui_print "This installer does not wipe anything."
+ui_print " "
+
+# Locate a writable system block device (A-only / non-dynamic devices).
+SLOT="$(getprop ro.boot.slot_suffix 2>/dev/null)"
+SYS=""
+for p in /dev/block/by-name/system$SLOT /dev/block/by-name/system \
+         /dev/block/bootdevice/by-name/system$SLOT /dev/block/bootdevice/by-name/system; do
+    [ -e "$p" ] && { SYS="$(readlink -f "$p")"; break; }
+done
+
+if [ -z "$SYS" ]; then
+    ui_print "No directly writable 'system' partition was found."
+    ui_print "This device uses dynamic partitions (super)."
+    ui_print " "
+    ui_print "A recovery zip cannot resize a logical partition."
+    ui_print "Flash the image from fastbootd instead:"
+    ui_print "   adb reboot fastboot"
+    ui_print "   fastboot flash system system.img"
+    ui_print "   fastboot -w && fastboot reboot"
+    ui_print " "
+    ui_print "The system image is inside this zip as system.img."
+    abort "Stopped: use fastbootd for this device. Nothing was written."
+fi
+
+PART_BYTES="$(blockdev --getsize64 "$SYS" 2>/dev/null)"
+case "$PART_BYTES" in ''|*[!0-9]*) abort "cannot read the size of $SYS. Nothing was written." ;; esac
+ui_print "System partition: $SYS ($PART_BYTES bytes)"
+ui_print "Image:            $IMG_BYTES bytes"
+if [ "$PART_BYTES" -lt "$IMG_BYTES" ]; then
+    ui_print "The image does not fit this phone's system partition."
+    ui_print "Use a device-specific Experience UI build if there is one."
+    abort "the image is larger than the system partition. Nothing was written."
+fi
+
+ZIP_BYTES="$(unzip -l "$ZIP" system.img 2>/dev/null | awk '$NF=="system.img"{print $1; exit}')"
+[ "$ZIP_BYTES" = "$IMG_BYTES" ] || abort "system.img in the zip is '$ZIP_BYTES' bytes, expected $IMG_BYTES. Nothing was written."
+
+# Dry run: read the whole image out of the zip and check it, so a recovery whose unzip
+# cannot handle this large (zip64) entry stops here, before the partition is touched.
+ui_print " "
+ui_print "Checking the image inside the zip (a few minutes)..."
+GOT="$(unzip -p "$ZIP" system.img | sha256sum | cut -d' ' -f1)"
+[ "$GOT" = "$IMG_SHA256" ] || abort "the image read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
+ui_print "Image OK."
+
+# Unmount system if the recovery mounted it.
+for m in /system_root /system /mnt/system; do umount "$m" 2>/dev/null; done
+
+ui_print " "
+ui_print "Writing Experience UI to $SYS (a few minutes)..."
+unzip -p "$ZIP" system.img | dd of="$SYS" bs=4194304 2>/dev/null
+sync
+
+ui_print "Verifying the written system partition..."
+GOT="$(head -c "$IMG_BYTES" "$SYS" | sha256sum | cut -d' ' -f1)"
+if [ "$GOT" != "$IMG_SHA256" ]; then
+    ui_print " "
+    ui_print "ERROR: the written system does not match the image."
+    ui_print "  expected $IMG_SHA256"
+    ui_print "  got      $GOT"
+    ui_print "Do not reboot. Flash this zip again, or restore your backup of System."
+    exit 1
+fi
+ui_print "Verified (SHA-256 matches)."
+ui_print " "
+ui_print "Done. Coming from Android 11: FORMAT DATA now."
+ui_print "Then reboot and complete Experience setup."
+ui_print "(If it does not boot, disable AVB: fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img)"
+exit 0
+"""
 assert UPDATE_BINARY_PE12.count("FORMAT DATA") == 2
 
 README_PE12 = """Experience UI 2.0 - flashable zip ({name})
@@ -140,6 +230,11 @@ Pixel Experience 12.1) in a recovery-style installer, signed with the PUBLIC AOS
 DATA WIPE REQUIRED when coming from Android 11 (Experience UI 1.x or any other Android 11
 ROM): Experience UI 2.0 is Android 12 and cannot use Android 11 user data. Back up, flash,
 then FORMAT DATA (TWRP > Wipe > Format Data, or fastboot -w). The installer wipes nothing.
+
+Before writing anything the installer checks that the system partition is at least as large as
+the image (about 3.5 GB) and that the image read out of the zip matches its SHA-256; it then
+writes only the system partition, streamed from the zip, and verifies it. A phone whose system
+partition is smaller than the image is refused and nothing is written.
 
 Stock recoveries and "local update" apps reject this zip: they only accept packages signed
 with the vendor's private OTA key. Use a custom recovery, or fastbootd on devices with
@@ -183,14 +278,18 @@ def main():
 
     update_binary, readme = PROFILES[a.profile]
     if a.update_binary:
+        update_binary = open(a.update_binary).read()
+    # The device installers and the 2.0 generic installer carry the image size and SHA-256;
+    # the 1.0.3 generic installer has no placeholders and is written unchanged.
+    if a.update_binary or "@IMAGE_" in update_binary:
         sha = hashlib.sha256()
         with open(a.image, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 22), b""):
                 sha.update(chunk)
-        update_binary = (open(a.update_binary).read().replace("@IMAGE_BYTES@", str(os.path.getsize(a.image)))
+        update_binary = (update_binary.replace("@IMAGE_BYTES@", str(os.path.getsize(a.image)))
                          .replace("@IMAGE_SHA256@", sha.hexdigest()).replace("@TITLE@", a.title))
         if "@" + "IMAGE_" in update_binary or "@TITLE@" in update_binary:
-            sys.exit("unfilled placeholder in " + a.update_binary)
+            sys.exit("unfilled placeholder in " + (a.update_binary or "the generic installer"))
     if a.readme:
         readme = open(a.readme).read()
     updater_script = f'ui_print("{a.title}");\nui_print("Installation is handled by update-binary.");\n'

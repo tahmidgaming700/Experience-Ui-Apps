@@ -46,7 +46,9 @@ permissions:
 
 concurrency:
   group: experience-gsi12-repack-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a run between publishing the release and rewriting the OTA manifest: the
+  # manifest would then describe the previous asset at the stable URL.
+  cancel-in-progress: false
 
 env:
   BASE_URL: ${{ inputs.base_url || 'https://github.com/ponces/treble_build_pe/releases/download/v416/PixelExperience_arm64-ab-slim-12.1-20221117-UNOFFICIAL.img.xz' }}
@@ -145,10 +147,20 @@ jobs:
             --out "$WORK/out/flashable" --name "$NAME" --title "Experience UI 2.0 (Android 12 GSI)" \
             --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
             --manifest "$WORK/out/image/repack-manifest.json"
-          unzip -p "$WORK/out/flashable/$NAME.zip" META-INF/com/google/android/update-binary > "$WORK/ub.sh"
+          z="$WORK/out/flashable/$NAME.zip"
+          unzip -p "$z" META-INF/com/google/android/update-binary > "$WORK/ub.sh"
           sh -n "$WORK/ub.sh"
+          ! grep -n '@IMAGE_\|@TITLE@' "$WORK/ub.sh"
           grep -q 'Experience UI 2.0 (Android 12 GSI)' "$WORK/ub.sh"
           grep -q 'FORMAT DATA' "$WORK/ub.sh"
+          # Exactly one write, streamed to the system partition, after the size and SHA-256 checks.
+          test "$(grep -c 'dd ' "$WORK/ub.sh")" = 1
+          grep -q 'dd of="$SYS" ' "$WORK/ub.sh"
+          grep -q 'if \[ "$PART_BYTES" -lt "$IMG_BYTES" \]; then' "$WORK/ub.sh"
+          grep -q "IMG_BYTES=$(stat -c %s "$WORK/out/image/system.img")\$" "$WORK/ub.sh"
+          sha="$(sha256sum "$WORK/out/image/system.img" | cut -d' ' -f1)"
+          grep -q "IMG_SHA256=$sha\$" "$WORK/ub.sh"
+          test "$(unzip -p "$z" system.img | sha256sum | cut -d' ' -f1)" = "$sha"
 
       - name: Upload flashable zip
         uses: actions/upload-artifact@v4
@@ -208,7 +220,7 @@ jobs:
           man = json.load(open("assets/repack-manifest.json"))
           notes += f"- Build number: `{man['build_number']}`\n"
           notes += f"- Base image: `{man['base_image']}` (SHA-256 `{man['base_image_sha256']}`)\n"
-          notes += f"- Base fingerprint (unchanged): `{man['base_fingerprint']}`\n"
+          notes += f"- Base build fingerprint (build.prop, unchanged): `{man['base_fingerprint']}`\n"
           notes += f"- Security patch level (the base's, unchanged): `{man['security_patch']}`\n"
           notes += f"- Platform certificate: `{man['platform_certificate_sha256'][:24]}...` (AOSP test key)\n"
           notes += f"- Apps installed: {len(man['installed_apps'])}; overlays: {len(man['overlays'])}\n"
@@ -218,6 +230,10 @@ jobs:
           notes += "- Privileged permission allowlist generated from the base's framework: " + ", ".join(
               f"`{k}` {len(v)}" for k, v in priv.items()) + "\n"
           ver = json.load(open("assets/verification.json"))
+          hooks = ver.get("info", {}).get("base_identity_hooks") or {}
+          if hooks.get("present"):
+              notes += ("- Identity the Pixel Experience base reports to some Google apps (PixelPropsUtils; "
+                        "not added or changed by Experience UI): " + ", ".join(f"`{f}`" for f in hooks["spoofed_fingerprints"]) + "\n")
           ok = sum(1 for c in ver.get("checks", []) if c["ok"])
           notes += f"- Static image checks: {ok}/{len(ver.get('checks', []))} passed (verification.json)\n"
           notes += "\n### Checksums\n\n```\n" + open("assets/SHA256SUMS").read().strip() + "\n```\n"

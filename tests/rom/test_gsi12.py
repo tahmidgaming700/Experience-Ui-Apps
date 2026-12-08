@@ -98,8 +98,22 @@ class ProfileDefaultsTest(unittest.TestCase):
         self.assertIn("Experience UI 2.0 (Android 12 GSI)", ub12)
         self.assertIn("FORMAT DATA", ub12)
         self.assertNotIn("1.0.3", ub12)
-        # Same installer otherwise: one write, to the system partition.
-        self.assertEqual(ub12.count("dd if="), flashzip.UPDATE_BINARY.count("dd if="))
+        # One write, to the system partition, streamed (no copy in TWRP's RAM /tmp) ...
+        self.assertEqual(ub12.count("dd "), 1)
+        self.assertIn('unzip -p "$ZIP" system.img | dd of="$SYS" ', ub12)
+        self.assertNotIn("/tmp/experience", ub12)
+        # ... only after the size and SHA-256 checks, and verified afterwards (as on the JKM-LX2).
+        for line in ("IMG_BYTES=@IMAGE_BYTES@", "IMG_SHA256=@IMAGE_SHA256@",
+                     'if [ "$PART_BYTES" -lt "$IMG_BYTES" ]; then',
+                     '[ "$ZIP_BYTES" = "$IMG_BYTES" ] || abort',
+                     '[ "$GOT" = "$IMG_SHA256" ] || abort',
+                     'if [ "$GOT" != "$IMG_SHA256" ]; then'):
+            self.assertIn(line, ub12)
+        self.assertLess(ub12.index('[ "$GOT" = "$IMG_SHA256" ] || abort'), ub12.index('dd of="$SYS"'))
+        self.assertNotRegex(ub12, r"(?m)^\s*[^#\n]*\b(mkfs|make_ext4fs|mke2fs|twrp wipe|rm -rf?)\b")
+        # The 1.0.3 installer is unchanged: extract and dd, no placeholders.
+        self.assertNotIn("@IMAGE_", flashzip.UPDATE_BINARY)
+        self.assertIn('dd if="$IMG" of="$SYS" bs=4M', flashzip.UPDATE_BINARY)
         self.assertIn("{name}", readme12)
         readme12.format(name="x")  # no stray braces
 
@@ -221,6 +235,28 @@ class VerifyPe12Test(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("[PASS] SDK 32", r.stdout)
         self.assertIn("[PASS] Pixel Launcher kept for recents", r.stdout)
+
+    def test_records_base_identity_hooks(self):
+        import zipfile
+        verify = load("verify_system_image", self.SCRIPT)
+        tree = os.path.join(self.tmp, "tree")
+        jar = os.path.join(tree, "system", "framework", "framework.jar")
+        os.makedirs(os.path.dirname(jar))
+        with zipfile.ZipFile(jar, "w") as z:
+            z.writestr("classes.dex", b"dex\n" + verify.PIXELPROPS_CLASS + b"\0isCallerSafetyNet\0"
+                       b"google/raven/raven:13/TP1A.221105.002/9080065:user/release-keys\0")
+            z.writestr("classes2.dex", b"dex\nother")
+        img = os.path.join(self.tmp, "fw.img")
+        mkimg(tree, img)
+        got = verify.framework_identity_hooks(img, self.tmp)
+        self.assertEqual(got, {"present": True, "keystore_attestation_hook": True, "spoofed_fingerprints":
+                               ["google/raven/raven:13/TP1A.221105.002/9080065:user/release-keys"]})
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "framework.jar")))
+        with zipfile.ZipFile(jar, "w") as z:
+            z.writestr("classes.dex", b"dex\nclean")
+        os.remove(img)
+        mkimg(tree, img)
+        self.assertEqual(verify.framework_identity_hooks(img, self.tmp)["present"], False)
 
     def test_default_profile_rejects_pe12_image(self):
         r = self.run_verify(self.image())
@@ -378,6 +414,50 @@ class OtaManifest12Test(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0)
             r, _ = self.make(d, "experience-ui-11-gsi.json", "--android-version", "12", "--sdk", "32")
             self.assertNotEqual(r.returncode, 0)
+
+
+@unittest.skipUnless(shutil.which("jarsigner") and shutil.which("keytool"), "needs a JDK")
+class FlashableZipBuildTest(unittest.TestCase):
+    """make-flashable-zip.py end to end: 1.0.3 writes its installer unchanged; 2.0 bakes in the
+    image size and SHA-256."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        cls.ks = os.path.join(cls.tmp, "k.p12")
+        subprocess.run(["keytool", "-genkeypair", "-keystore", cls.ks, "-storetype", "PKCS12",
+                        "-storepass", "android", "-alias", "testkey", "-keyalg", "RSA", "-keysize", "2048",
+                        "-dname", "CN=test", "-validity", "2"], check=True, capture_output=True)
+        cls.img = os.path.join(cls.tmp, "system.img")
+        with open(cls.img, "wb") as f:
+            f.write(os.urandom(12345))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def build(self, *extra):
+        import zipfile
+        out = tempfile.mkdtemp(dir=self.tmp)
+        subprocess.run([sys.executable, "-I", os.path.join(GSI, "make-flashable-zip.py"), "--image", self.img,
+                        "--out", out, "--name", "t", "--keystore", self.ks, "--storepass", "android",
+                        "--alias", "testkey", *extra], check=True, capture_output=True)
+        with zipfile.ZipFile(os.path.join(out, "t.zip")) as z:
+            return z.read("META-INF/com/google/android/update-binary").decode()
+
+    def test_lineage18_installer_unchanged(self):
+        self.assertEqual(self.build(), flashzip.UPDATE_BINARY)
+
+    def test_pe12_installer_has_size_and_sha(self):
+        import hashlib
+        ub = self.build("--profile", "pe12", "--title", "Experience UI 2.0 (Android 12 GSI)")
+        with open(self.img, "rb") as f:
+            sha = hashlib.sha256(f.read()).hexdigest()
+        self.assertIn("\nIMG_BYTES=12345\n", ub)
+        self.assertIn(f"\nIMG_SHA256={sha}\n", ub)
+        self.assertNotIn("@IMAGE_", ub)
+        self.assertNotIn("@TITLE@", ub)
+        self.assertEqual(subprocess.run(["sh", "-n", "/dev/stdin"], input=ub, text=True).returncode, 0)
 
 
 class JkmInstaller20Test(unittest.TestCase):

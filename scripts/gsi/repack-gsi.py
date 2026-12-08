@@ -399,8 +399,11 @@ def main():
         privapp_xml = os.path.join(perm, "privapp-permissions-experience.xml")
         privapp_generated = None
         if prof["generate_privapp"]:
-            # Android 12 adds privileged permissions (and the base enforces the allowlist:
-            # a missing entry stops system_server). Derive it from this image's framework.
+            # Android 12 adds privileged permissions. Pixel Experience does not enforce the
+            # allowlist as shipped (system_ext's build.prop sets ro.control_privapp_permissions=
+            # disable and phh's rw-system.sh resets it to log at boot), but a vendor or phh
+            # setting can turn enforcement on, and then a missing entry stops system_server.
+            # Derive the allowlist from this image's framework so it is right either way.
             gp = load_script("gen_privapp", "scripts/rom/gen-privapp-permissions.py")
             privileged = gp.framework_res_privileged_permissions(a.aapt2, fr)
             if len(privileged) < 100:

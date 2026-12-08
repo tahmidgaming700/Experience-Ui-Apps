@@ -27,5 +27,9 @@
 /system/product/priv-app/SafetyHubPrebuilt                      # Pixel Personal Safety (car crash detection needs Pixel hardware)
 /system/product/priv-app/HelpRtcPrebuilt                        # Google Pixel support chat
 /system/product/app/DevicePolicyPrebuilt                        # legacy Google Apps Device Policy (enterprise)
+# Margin above the 64 MiB floor (the fresh 2.0.0 apps left only ~66 MiB free without these):
+/system/product/priv-app/Showcase                               # Verizon "Retail Demo Mode" (com.customermobile.preload.vzw), store demo units only
+/system/product/priv-app/MaestroPrebuilt                        # Pixel Buds companion stub (com.google.android.apps.wearables.maestro.companion)
+/system/product/priv-app/AppDirectedSMSService                  # Verizon app-directed SMS service (com.verizon.services); Verizon does not support this phone
 # Kept on purpose: Google TTS, TalkBack, Sound Amplifier, Live Transcribe (accessibility),
 # Google Contacts/Dialer/Messages, Play Store, Play services, Chrome/WebView, Gboard.
