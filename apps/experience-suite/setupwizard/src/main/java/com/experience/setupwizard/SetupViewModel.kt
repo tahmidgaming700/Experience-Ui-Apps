@@ -18,7 +18,10 @@ import com.experience.setupwizard.model.SetupPage
 import com.experience.setupwizard.system.NavMode
 import com.experience.setupwizard.system.SetupCompletion
 import com.experience.setupwizard.system.SystemSetup
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -290,17 +293,30 @@ class SetupViewModel(
         }
     }
 
+    /** The GSF ID read in flight; a new read (Retry, hide then show) cancels the previous one. */
+    private var gsfRead: Job? = null
+
     /** Expands the Play Protect hint and (re-)reads the GSF Android ID off the main thread. */
     fun showGsfId() {
         if (!_google.value.playProtectHint) return
+        gsfRead?.cancel()
         _google.update { it.copy(gsfIdShown = true, gsfId = null) }
-        viewModelScope.launch(io) {
-            val id = runCatching { system.gsfAndroidId() }.getOrDefault(GsfId.Unavailable)
+        gsfRead = viewModelScope.launch(io) {
+            val id = try {
+                system.gsfAndroidId()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                GsfId.Unavailable
+            }
+            ensureActive() // A newer read (or hide) replaced this one while it blocked.
             _google.update { if (it.gsfIdShown) it.copy(gsfId = id) else it }
         }
     }
 
     fun hideGsfId() {
+        gsfRead?.cancel()
+        gsfRead = null
         _google.update { it.copy(gsfIdShown = false, gsfId = null) }
     }
 

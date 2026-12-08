@@ -18,7 +18,10 @@ object PlayProtectHint {
     const val GSERVICES_URI = "content://com.google.android.gsf.gservices"
     const val GSERVICES_KEY = "android_id"
     const val TITLE = "If Google says this device isn't Play Protect certified"
-    const val NOT_AVAILABLE_YET = "Not available yet: connect to the internet, open Play Store once and wait a minute."
+    /** Play Store can't be opened during setup, so this doesn't ask for that (unlike Settings). */
+    const val NOT_AVAILABLE_YET =
+        "Not available yet: Google assigns this ID after the device first goes online. " +
+            "Retry in a minute, or find it later in Settings > Play Protect certification."
     const val SETTINGS_POINTER =
         "After setup, Settings > Play Protect certification walks you through registering this ID with Google. " +
             "Setup works the same either way."

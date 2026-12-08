@@ -138,15 +138,19 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
-/** The window a composable is drawn in: its dialog/sheet window, else its activity's window. */
-private fun View.hostWindow(): Window? {
+/** The dialog/sheet window a composable is drawn in, or null outside a dialog. */
+private fun View.dialogWindow(): Window? {
+    (this as? DialogWindowProvider)?.let { return it.window }
     var p = parent
     while (p != null) {
         if (p is DialogWindowProvider) return p.window
         p = p.parent
     }
-    return (this as? DialogWindowProvider)?.window ?: context.findActivity()?.window
+    return null
 }
+
+/** The activity window a composable is drawn in (null inside a dialog or without an activity). */
+private fun View.activityWindow(): Window? = if (dialogWindow() != null) null else context.findActivity()?.window
 
 /**
  * Blurs everything behind the dialog or modal sheet this is called in (Android 12+
@@ -159,7 +163,7 @@ private fun View.hostWindow(): Window? {
 fun rememberDialogBlurBehind(radius: Dp = ExperienceBlur.DIALOG_RADIUS): Boolean {
     if (!ExperienceBlur.platformSupported) return false
     val view = LocalView.current
-    val window = remember(view) { view.hostWindow() }
+    val window = remember(view) { view.dialogWindow() }
     val active = LocalExperienceBlur.current.crossWindow && window != null
     val px = with(LocalDensity.current) { radius.roundToPx() }
     // The window's own dim, restored when the blur goes away (blur off, battery saver).
@@ -180,7 +184,7 @@ fun rememberDialogBlurBehind(radius: Dp = ExperienceBlur.DIALOG_RADIUS): Boolean
 fun rememberWindowBackgroundBlur(fraction: () -> Float, maxRadius: Dp = ExperienceBlur.DRAWER_RADIUS): Boolean {
     if (!ExperienceBlur.platformSupported) return false
     val view = LocalView.current
-    val window = remember(view) { view.hostWindow() }
+    val window = remember(view) { view.activityWindow() }
     val active = LocalExperienceBlur.current.crossWindow && window != null
     val px = with(LocalDensity.current) { maxRadius.toPx() }
     val currentFraction by rememberUpdatedState(fraction)

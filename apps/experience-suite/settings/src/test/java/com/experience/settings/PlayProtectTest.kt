@@ -25,6 +25,7 @@ import com.experience.settings.ui.hubHiddenPages
 import com.experience.settings.ui.pages.PlayProtectActions
 import com.experience.settings.ui.pages.PlayProtectContent
 import com.experience.settings.ui.pages.PlayProtectUi
+import com.experience.settings.ui.pages.REGISTER_AGAIN
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -197,6 +198,18 @@ class PlayProtectTest {
         compose.onNodeWithText("Register this device with Google").assertDoesNotExist()
         compose.onNodeWithText("Clear Google Play Store data").assertDoesNotExist()
         compose.onNodeWithText("Copy GSF Android ID").assertDoesNotExist()
+        // The GMS intro (register the GSF ID) would contradict "no Google apps".
+        compose.onNodeWithText("Google decides whether to accept the registration", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun pageHedgesAndSaysWhenToRegisterAgain() {
+        show(PlayProtectUi(gms, GsfId.Available("1", "1"), ClearMethod.DIRECT))
+        compose.onNodeWithText("Google decides whether to accept the registration", substring = true).assertExists()
+        compose.onNodeWithText(REGISTER_AGAIN).performScrollTo().assertExists()
+        compose.onNodeWithText("Play Integrity", substring = true).performScrollTo().assertExists()
+        // Restarting is a step, not a tappable action in the Fix it card.
+        compose.onNodeWithText("Restart the device").assertDoesNotExist()
+        compose.onNodeWithText("4. Restart the device").performScrollTo().assertExists()
     }
 
     @Test fun idCanBeCopiedAndRegistered() {
@@ -228,8 +241,22 @@ class PlayProtectTest {
         compose.onNodeWithText("Open App info").assertHasClickAction()
     }
 
-    @Test fun unavailableIdOffersRetry() {
+    @Test fun unavailableTextFollowsTheReason() {
+        assertEquals(PlayProtect.NOT_AVAILABLE_YET, PlayProtect.unavailableText(Reason.NOT_ASSIGNED))
+        assertEquals(PlayProtect.NO_PROVIDER_TEXT, PlayProtect.unavailableText(Reason.NO_PROVIDER))
+        assertEquals(PlayProtect.READ_FAILED_TEXT, PlayProtect.unavailableText(Reason.DENIED))
+        assertEquals(PlayProtect.READ_FAILED_TEXT, PlayProtect.unavailableText(Reason.ERROR))
+    }
+
+    @Test fun deniedReadDoesNotSayGoOnline() {
         show(PlayProtectUi(gms, GsfId.Unavailable(Reason.DENIED), ClearMethod.APP_INFO))
+        compose.onNodeWithText(PlayProtect.READ_FAILED_TEXT).assertExists()
+        compose.onNodeWithText(PlayProtect.NOT_AVAILABLE_YET).assertDoesNotExist()
+        compose.onNodeWithText("Retry").assertExists()
+    }
+
+    @Test fun unavailableIdOffersRetry() {
+        show(PlayProtectUi(gms, GsfId.Unavailable(Reason.NOT_ASSIGNED), ClearMethod.APP_INFO))
         compose.onNodeWithText(PlayProtect.NOT_AVAILABLE_YET).assertExists()
         compose.onNodeWithText("Copy GSF Android ID").assertDoesNotExist()
         compose.onNodeWithText("Retry").performScrollTo().performClick()

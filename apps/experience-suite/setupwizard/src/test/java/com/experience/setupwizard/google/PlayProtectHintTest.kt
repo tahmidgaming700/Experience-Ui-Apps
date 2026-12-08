@@ -57,6 +57,23 @@ class PlayProtectHintTest {
         listOf(null, "", "0", "nope").forEach { assertEquals(GsfId.Unavailable, PlayProtectHint.parseAndroidId(it)) }
     }
 
+    @Test fun notAvailableTextFitsSetup() {
+        // Play Store can't be opened from inside setup, so the hint mustn't ask for it.
+        assertFalse(PlayProtectHint.NOT_AVAILABLE_YET.contains("Play Store"))
+        assertTrue(PlayProtectHint.NOT_AVAILABLE_YET.contains("Settings > Play Protect certification"))
+    }
+
+    @Test fun hideDropsTheIdAndShowReadsAgain() {
+        val system = FakeSystemSetup(google = gms, gsfId = id)
+        val model = vm(system)
+        model.showGsfId()
+        model.hideGsfId()
+        assertNull(model.google.value.gsfId)
+        system.gsfId = GsfId.Unavailable
+        model.showGsfId()
+        assertEquals(GsfId.Unavailable, model.google.value.gsfId)
+    }
+
     @Test fun visibleOnlyWithGoogleApps() {
         assertTrue(PlayProtectHint.isVisible(gms))
         assertFalse(PlayProtectHint.isVisible(GoogleServices.NONE))

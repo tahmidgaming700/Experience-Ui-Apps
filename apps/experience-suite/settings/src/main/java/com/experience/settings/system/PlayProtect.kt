@@ -1,5 +1,6 @@
 package com.experience.settings.system
 
+import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.ContentResolver
 import android.content.Context
@@ -37,6 +38,8 @@ object PlayProtect {
     const val CLEAR_APP_USER_DATA = "android.permission.CLEAR_APP_USER_DATA"
 
     const val NOT_AVAILABLE_YET = "Not available yet: connect to the internet, open Play Store once and wait a minute."
+    const val NO_PROVIDER_TEXT = "Couldn't reach Google Services Framework. Make sure it's installed and enabled, then retry."
+    const val READ_FAILED_TEXT = "Couldn't read the ID from Google Services Framework. Restart the device, then retry."
 
     // --- Google apps --------------------------------------------------------------------
 
@@ -73,6 +76,13 @@ object PlayProtect {
     }
 
     enum class Reason { NOT_ASSIGNED, NO_PROVIDER, DENIED, ERROR }
+
+    /** What the page says when the ID can't be shown: only "not assigned yet" is fixed by going online. */
+    fun unavailableText(reason: Reason): String = when (reason) {
+        Reason.NOT_ASSIGNED -> NOT_AVAILABLE_YET
+        Reason.NO_PROVIDER -> NO_PROVIDER_TEXT
+        Reason.DENIED, Reason.ERROR -> READ_FAILED_TEXT
+    }
 
     /**
      * Parses the provider's "android_id" value. It is a signed 64-bit decimal; "0", blank
@@ -130,9 +140,10 @@ object PlayProtect {
 
     /**
      * Clears directly when [method] allows it; if that fails (or isn't allowed) opens Play
-     * Store's App info instead. [clear] and [openAppInfo] report success.
+     * Store's App info instead. [clear] and [openAppInfo] report success. Inline so a
+     * caller can run [clear] off the main thread (withContext) and [openAppInfo] on it.
      */
-    fun clearWithFallback(method: ClearMethod, clear: () -> Boolean, openAppInfo: () -> Boolean): ClearResult = when {
+    inline fun clearWithFallback(method: ClearMethod, clear: () -> Boolean, openAppInfo: () -> Boolean): ClearResult = when {
         method == ClearMethod.UNAVAILABLE -> ClearResult.FAILED
         method == ClearMethod.DIRECT && clear() -> ClearResult.CLEARED
         openAppInfo() -> ClearResult.OPENED_APP_INFO
@@ -149,6 +160,7 @@ object PlayProtect {
      * observer (ActivityManagerService accepts null). Returns false when it is missing,
      * refused or failed, so the caller can fall back to [appInfoIntent].
      */
+    @SuppressLint("PrivateApi") // Hidden API; the platform-signed ROM copy is exempt from hidden-API checks.
     fun clearPlayStoreData(context: Context): Boolean {
         if (!holdsClearPermission(context)) return false
         return try {

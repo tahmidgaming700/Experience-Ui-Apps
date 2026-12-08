@@ -11,7 +11,6 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -25,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +43,7 @@ import com.experience.settings.ui.PageScaffold
 import com.experience.settings.ui.rememberSystemValue
 import com.experience.settings.ui.startSafely
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** What the Play Protect page shows; [gsfId] is null while it is being read. */
@@ -57,7 +58,8 @@ class PlayProtectActions(
     val copy: (String) -> Unit,
     /** Opens Google's registration form; false when no browser can open it. */
     val register: () -> Boolean,
-    val clear: () -> ClearResult,
+    /** Clears Play Store's data (off the main thread) or opens its App info. */
+    val clear: suspend () -> ClearResult,
     val retry: () -> Unit,
 )
 
@@ -82,9 +84,14 @@ fun PlayProtectPage(onBack: (() -> Unit)?) {
             },
             register = { context.startSafely(PlayProtect.registerIntent()) },
             clear = {
+                // PackageManager and ActivityManager binder calls: off the main thread.
+                // Opening App info stays on it.
+                val method = withContext(Dispatchers.IO) {
+                    PlayProtect.clearMethod(PlayProtect.googleApps(context).playStore, holdsClear)
+                }
                 PlayProtect.clearWithFallback(
-                    PlayProtect.clearMethod(PlayProtect.googleApps(context).playStore, holdsClear),
-                    clear = { PlayProtect.clearPlayStoreData(context) },
+                    method,
+                    clear = { withContext(Dispatchers.IO) { PlayProtect.clearPlayStoreData(context) } },
                     openAppInfo = { context.startSafely(PlayProtect.appInfoIntent()) },
                 )
             },
@@ -93,6 +100,12 @@ fun PlayProtectPage(onBack: (() -> Unit)?) {
     }
     PlayProtectContent(PlayProtectUi(apps.value, gsfId, PlayProtect.clearMethod(apps.value.playStore, holdsClear)), actions, onBack)
 }
+
+/** Shown under the steps: what to do if it still warns, and what makes the registration stop matching. */
+internal const val REGISTER_AGAIN =
+    "If Play Store still warns later, clear its data and restart again. The registration belongs to this ID: " +
+        "clearing Google Services Framework's data, a factory reset or reinstalling the ROM with a wipe gives the device " +
+        "a new ID, and you'll need to register again."
 
 private fun AppState.label() = when (this) {
     AppState.INSTALLED -> "Installed"
@@ -104,11 +117,6 @@ private fun AppState.label() = when (this) {
 fun PlayProtectContent(ui: PlayProtectUi, actions: PlayProtectActions, onBack: (() -> Unit)?) {
     // "Play Protect certification" doesn't fit the large title on a phone.
     PageScaffold("Play Protect", onBack) {
-        Note(
-            "Google apps warn that “this device isn't Play Protect certified” on custom ROMs. " +
-                "Google lets you register a custom ROM device for personal use: you give Google this device's " +
-                "Google Services Framework (GSF) Android ID, and the warnings stop once Google has processed it.",
-        )
         if (!ui.apps.hasGms) {
             EmptyState(
                 Icons.Outlined.VerifiedUser,
@@ -119,6 +127,12 @@ fun PlayProtectContent(ui: PlayProtectUi, actions: PlayProtectActions, onBack: (
             Apps(ui.apps)
             return@PageScaffold
         }
+        Note(
+            "Google apps warn that “this device isn't Play Protect certified” on custom ROMs. " +
+                "Google lets you register a custom ROM device for personal use by giving Google this device's " +
+                "Google Services Framework (GSF) Android ID. Google decides whether to accept the registration; " +
+                "once it has, the warnings usually stop.",
+        )
         IdGroup(ui.gsfId, actions)
         ActionsGroup(ui, actions)
         Group("How it works") {
@@ -127,12 +141,17 @@ fun PlayProtectContent(ui: PlayProtectUi, actions: PlayProtectActions, onBack: (
                 "Register it with Google" to "Tap Register this device with Google, sign in with the Google Account you use on this device, paste the ID and submit.",
                 "Clear Google Play Store data" to "Only Play Store's. Don't clear Google Services Framework's data: that gives the device a new ID and the registration no longer matches.",
                 "Restart the device" to "Hold the power button, then tap Restart.",
-                "Wait" to "Registration takes from a few minutes to a few hours. If Play Store still warns, clear its data and restart again later.",
+                // Row summaries show 3 lines at most: keep this short; the follow-up advice is in the note below.
+                "Wait" to "Google decides whether to accept it. It usually takes from a few minutes to several hours, sometimes longer.",
             )
             steps.forEachIndexed { n, (title, body) -> row { i, c -> GroupedRow("${n + 1}. $title", i, c, summary = body) } }
         }
+        Note(REGISTER_AGAIN)
         Apps(ui.apps)
-        Note("Experience UI doesn't disguise this device as another model or change its security patch level; it only helps you register it with Google.")
+        Note(
+            "Experience UI doesn't disguise this device as another model or change its security patch level; it only helps you " +
+                "register it with Google. Registering doesn't change Play Integrity results, so apps that check them may still refuse to run.",
+        )
     }
 }
 
@@ -178,7 +197,7 @@ private fun IdGroup(id: GsfId?, actions: PlayProtectActions) {
                 }
             }
             is GsfId.Unavailable -> {
-                row { i, n -> GroupedRow("GSF Android ID", i, n, summary = PlayProtect.NOT_AVAILABLE_YET) }
+                row { i, n -> GroupedRow("GSF Android ID", i, n, summary = PlayProtect.unavailableText(id.reason)) }
                 row { i, n -> GroupedRow("Retry", i, n, icon = Icons.Outlined.Refresh, onClick = actions.retry) }
             }
         }
@@ -188,6 +207,7 @@ private fun IdGroup(id: GsfId?, actions: PlayProtectActions) {
 @Composable
 private fun ActionsGroup(ui: PlayProtectUi, actions: PlayProtectActions) {
     val msg = LocalMessenger.current
+    val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf(false) }
     Group("Fix it") {
         row { i, n ->
@@ -213,9 +233,6 @@ private fun ActionsGroup(ui: PlayProtectUi, actions: PlayProtectActions) {
                 onClick = if (ui.clear == ClearMethod.UNAVAILABLE) null else ({ confirm = true }),
             )
         }
-        row { i, n ->
-            GroupedRow("Restart the device", i, n, summary = "Then hold the power button and tap Restart", icon = Icons.Outlined.RestartAlt)
-        }
     }
     if (confirm) {
         AlertDialog(
@@ -237,10 +254,12 @@ private fun ActionsGroup(ui: PlayProtectUi, actions: PlayProtectActions) {
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false
-                    when (actions.clear()) {
-                        ClearResult.CLEARED -> msg("Play Store data cleared. Now restart the device.")
-                        ClearResult.OPENED_APP_INFO -> msg("Tap Storage, then Clear storage. Then restart the device.")
-                        ClearResult.FAILED -> msg("Couldn't open Play Store's App info. Clear its storage in Settings > Apps.")
+                    scope.launch {
+                        when (actions.clear()) {
+                            ClearResult.CLEARED -> msg("Play Store data cleared. Now restart the device: hold the power button, then tap Restart.")
+                            ClearResult.OPENED_APP_INFO -> msg("Tap Storage, then Clear storage. Then restart the device.")
+                            ClearResult.FAILED -> msg("Couldn't open Play Store's App info. Clear its storage in Settings > Apps.")
+                        }
                     }
                 }) { Text(if (ui.clear == ClearMethod.DIRECT) "Clear data" else "Open App info") }
             },

@@ -32,21 +32,23 @@ import java.util.concurrent.TimeUnit
 class PreviewScreenshots {
     private val outDir = File(System.getenv("EXPERIENCE_PREVIEW_DIR") ?: System.getProperty("java.io.tmpdir"))
 
-    private fun render(name: String, content: @Composable () -> Unit) {
+    /** [heightScale] > 1 renders a taller window so a long page's lower part is visible too. */
+    private fun render(name: String, heightScale: Int = 1, content: @Composable () -> Unit) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         val view = ComposeView(activity).apply { setContent(content) }
         activity.setContentView(view)
         val m = activity.resources.displayMetrics
+        val height = m.heightPixels * heightScale
         val decor: View = activity.window.decorView
         repeat(4) {
             shadowOf(Looper.getMainLooper()).idleFor(600, TimeUnit.MILLISECONDS)
             decor.measure(
                 View.MeasureSpec.makeMeasureSpec(m.widthPixels, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(m.heightPixels, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
             )
-            decor.layout(0, 0, m.widthPixels, m.heightPixels)
+            decor.layout(0, 0, m.widthPixels, height)
         }
-        val bmp = Bitmap.createBitmap(m.widthPixels, m.heightPixels, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(m.widthPixels, height, Bitmap.Config.ARGB_8888)
         decor.draw(Canvas(bmp))
         outDir.mkdirs()
         FileOutputStream(File(outDir, "$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -75,6 +77,12 @@ class PreviewScreenshots {
     @Test
     fun playProtectDark() = render("settings_play_protect_dark") {
         ExperienceTheme(darkTheme = true) { PlayProtectContent(PlayProtectUi(gms, id, PlayProtect.ClearMethod.DIRECT), noActions, onBack = {}) }
+    }
+
+    /** The whole page: steps, Google apps group and closing notes (cut off in the screen-sized renders). */
+    @Test
+    fun playProtectFullLight() = render("settings_play_protect_full_light", heightScale = 3) {
+        ExperienceTheme(darkTheme = false) { PlayProtectContent(PlayProtectUi(gms, id, PlayProtect.ClearMethod.DIRECT), noActions, onBack = {}) }
     }
 
     @Test
