@@ -14,7 +14,8 @@ itself wipes nothing.
 
 What the installer does:
   * refuses to install unless the vendor partition reports ro.vndk.version=28 (the stock
-    EMUI 9.1 vendor), read from /vendor/build.prop or /vendor/default.prop;
+    EMUI 9.1 vendor), read from /vendor/build.prop or /vendor/default.prop (then TWRP's
+    getprop); no value also refuses, and nothing is written;
   * checks the system partition is at least as large as the image, and reads the whole
     image out of the zip and checks its SHA-256, BEFORE writing anything;
   * writes system.img to the system partition, streamed from the zip;
@@ -32,8 +33,15 @@ The device's updater checks experience-ui-12-jkm-lx2.json, so later 2.0 builds o
 this phone are fitted to it too. 1.x phones keep reading experience-ui-11-jkm-lx2.json and
 are never offered 2.0 automatically (it needs the data wipe).
 
-Root: Pixel Experience has no phh-su. Flash Magisk from the Experience UI root beta for root;
-Settings > System updates > Install method: TWRP needs root.
+Root: Pixel Experience has no phh-su, so there is no su for apps. It is a userdebug build:
+USB debugging is on without authorization and adb root works; turn USB debugging off in
+Developer options if others can reach the phone. Magisk should work as described in the
+Experience UI root beta but is NOT tested on 2.0 or on this phone (Android 12 needs Magisk
+v24+; on this Huawei it goes in recovery_ramdisk). Settings > System updates > Install
+method: TWRP needs root.
+
+Device identity: the Pixel Experience base (PixelPropsUtils, unchanged by Experience UI)
+reports a Pixel device identity to some Google apps; see the 2.0 release notes.
 
 Signed with the public AOSP test key, so Huawei's stock recovery rejects it; use TWRP.
 This build has not been booted on a JKM-LX2.

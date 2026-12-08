@@ -13,6 +13,9 @@ JKM-LX2 system partition** (2,508,193,792 bytes) and packaged as a TWRP zip.
 >   upstream; no newer Android security patches are included. 1.0.3 is built on a January 2024
 >   LineageOS 18.1 GSI: compare the two patch levels (Settings › About) and stay on 1.0.3 if the
 >   patch level matters more to you than Android 12.
+> - **The Pixel Experience base reports a Pixel identity to some Google apps**, and USB
+>   debugging is on without authorization (`userdebug`): see the generic
+>   [2.0 release notes](experience-ui-2.0.md#device-identity). Experience UI does not change either.
 > - **Not boot-tested** on a JKM-LX2. Keep your TWRP backup.
 
 | File | What it is |
@@ -26,7 +29,8 @@ larger than the partition and still carries VNDK libraries this phone does not u
 
 ## What was removed to fit
 
-The generic 2.0 image is about 3.3 GiB. To fit 2,508,193,792 bytes with at least 64 MiB free:
+The generic 2.0 image is about 3.5 GB (3.2 GiB). To fit 2,508,193,792 bytes with at least
+64 MiB free (the build fails otherwise):
 
 - **VNDK v29, v30 and v31** (each as `.apex` and flattened directory, about 490 MiB): the
   libraries Android 10, 11 and 12 vendors need. The JKM-LX2 vendor is EMUI 9.1 = Android 9 =
@@ -36,7 +40,10 @@ The generic 2.0 image is about 3.3 GiB. To fit 2,508,193,792 bytes with at least
   - **Android System Intelligence** and **Private Compute Services** — Pixel Launcher app
     suggestions, Now Playing, Live Caption; the Experience launcher is the home app;
   - **Pixel Diagnostics**, **Personal Safety**, **Google Pixel support chat**, **Google Apps
-    Device Policy** — Pixel-hardware or enterprise extras.
+    Device Policy** — Pixel-hardware or enterprise extras;
+  - **Verizon Retail Demo Mode**, the **Pixel Buds** companion stub and Verizon's
+    **app-directed SMS** service — store-demo, Pixel-accessory and Verizon-only extras, removed
+    to keep a margin above the 64 MiB minimum.
 - **Kept:** Google TTS, TalkBack, Sound Amplifier and Live Transcribe (accessibility), Google
   Contacts/Phone/Messages, Play Store, Play services, Chrome/WebView, Gboard.
 
@@ -48,8 +55,11 @@ removals and re-deduplication the filesystem needs 594,318 of 612,352 blocks —
 
 1. Prints that 2.0 is Android 12 and that coming from Android 11 needs **FORMAT DATA**.
 2. Mounts the vendor partition **read-only** and reads `ro.vndk.version` from
-   `/vendor/build.prop` or `/vendor/default.prop` (or TWRP's own `/vendor` mount). Anything but
-   **28** stops the install before anything is written.
+   `/vendor/build.prop` or `/vendor/default.prop` (then TWRP's own `/vendor` mount, then TWRP's
+   `getprop`). Anything but **28**, or no value at all, stops the install before anything is
+   written. Where the stock EMUI 9.1 vendor keeps this property has not yet been checked on a
+   real JKM-LX2: if your phone is refused with "reports 'nothing'", nothing was written; please
+   report it.
 3. Checks the system partition is at least as large as the image.
 4. Reads the whole image out of the zip and checks its SHA-256. If TWRP cannot read it, it stops
    here, **before anything is written**.
@@ -72,10 +82,13 @@ The phone's updater reads `experience-ui-12-jkm-lx2.json`, so later 2.0 builds o
 are fitted to it too. 1.x phones keep reading `experience-ui-11-jkm-lx2.json` and are never
 offered 2.0 automatically (it needs the data wipe): install this zip by hand once.
 
-Pixel Experience has **no phh-su**. For root, flash Magisk from the
-[root beta](https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/tag/experience-ui-1.0.2-beta-root)
-in TWRP. **Settings › System updates › Install with TWRP now needs root**; without it, download
-the update there and install it from TWRP by hand.
+Pixel Experience has **no phh-su**, so 2.0 has **no su for apps** (it is a `userdebug` build:
+`adb root` works and USB debugging needs no authorization; turn USB debugging off in Developer
+options if others can reach the phone). Magisk should work as described in the
+[root beta](https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/tag/experience-ui-1.0.2-beta-root),
+but it has **not been tested on 2.0 or on this phone** (Android 12 needs Magisk v24 or newer;
+on this Huawei Magisk goes in `recovery_ramdisk`). **Settings › System updates › Install with
+TWRP needs root**; without it, download the update there and install it from TWRP by hand.
 
 ## How it is built
 
@@ -95,7 +108,12 @@ Like the base GSI, the deduplicated system partition mounts **read-only**.
 
 ## Credits & licensing
 
-Built on **Pixel Experience** (Apache-2.0 sources), **ponces' treble_build_pe**, **phhusson's
-TrebleDroid** (which supports Huawei Kirin devices) and **AOSP**. Google's apps in the base remain
-under Google's terms. Experience UI is Apache-2.0. Not affiliated with Google, Huawei, the Pixel
-Experience project, ponces or phhusson.
+Built on **Pixel Experience**, **ponces' treble_build_pe**, **phhusson's TrebleDroid** (which
+supports Huawei Kirin devices) and **AOSP**; their sources, including the GPL components in the
+image, are published by those projects (see the
+[2.0 release notes](experience-ui-2.0.md#credits--licensing)). The base also contains **Google's
+proprietary apps**, which are not open source and are redistributed as included in the upstream
+Pixel Experience image, without a licence from Google. Experience UI is Apache-2.0. Not
+affiliated with Google, Huawei, the Pixel Experience project, ponces or phhusson. Experience UI
+itself performs no fingerprint or certification spoofing; the base's own identity changes
+(PixelPropsUtils) are described in the generic 2.0 release notes.

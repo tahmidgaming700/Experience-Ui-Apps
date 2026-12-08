@@ -166,6 +166,15 @@ fun ExperienceTheme(
                     LocalRippleConfiguration provides RippleConfiguration(rippleAlpha = TvRippleAlpha),
                     content = content,
                 )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // Experience UI 2.0 (Android 12+): text placed straight on the transparent glass
+                // scaffold (GroupedRow titles, switch rows) follows the theme instead of falling
+                // back to black, which was unreadable on the dark glass. Android 11 (1.0.3)
+                // keeps its exact 1.x rendering; dropping this SDK gate would fix it there too.
+                CompositionLocalProvider(
+                    androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                    content = content,
+                )
             } else {
                 content()
             }

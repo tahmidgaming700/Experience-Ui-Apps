@@ -298,5 +298,7 @@ fastboot reboot
 
 ## Licence
 
-Experience UI's own code and assets are Apache 2.0. LineageOS, AOSP and phh/TrebleDroid
-components keep their own licences.
+Experience UI's own code and assets are Apache 2.0. LineageOS, AOSP, phh/TrebleDroid, Pixel
+Experience and ponces' treble_build_pe components keep their own licences. Google's apps in
+the GApps and 2.0 (Pixel Experience) images are proprietary and are redistributed as included
+in those upstream images, not under Apache 2.0.
