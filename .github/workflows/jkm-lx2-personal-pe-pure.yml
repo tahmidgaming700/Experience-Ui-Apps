@@ -1,0 +1,330 @@
+name: JKM-LX2 personal build - pure Pixel Experience 12.1 + new recovery (erases the phone)
+
+# A personal build for the owner's Huawei Y9 2019 (JKM-LX2). Not an Experience UI release:
+# published as a PRE-RELEASE (never "latest"), not on the website, never in a stable channel and
+# never in the generic GSI manifests. Only the BETA channel of the two JKM-LX2 manifests
+# (experience-ui-12-jkm-lx2.json for 2.0 phones, experience-ui-11-jkm-lx2.json for 1.x phones)
+# offers it, so any JKM-LX2 phone set to the beta channel is offered it too; their stable
+# channels are kept exactly as they are live. The repository is public, so the release itself is
+# visible to anyone who looks for it.
+#
+# What it builds (docs/releases/jkm-lx2-personal-pe12.1.md):
+#   * system.img: ponces' Pixel Experience 12.1 slim GSI (v416), SHA-256 pinned, with NOTHING from
+#     Experience UI added (no apps, not even Experience Settings, no overlays, properties or
+#     phh-su). Only what the 2,508,193,792-byte system partition needs is removed
+#     (scripts/gsi/devices/jkm-lx2/remove-pe-pure.txt: VNDK v29-v31 and Pixel/US-carrier-only
+#     apps), then deduplicated and fitted with at least 48 MiB free (fit-device-image.py
+#     --pure-base). verify-system-image.py --base-profile pe12-pure --base-image checks that every
+#     other path of the base is in the image with the same content, type, mode, owner, group and
+#     extended attributes (SELinux label, capabilities), and that nothing was added;
+#   * recovery.img: the released ExperienceTWRP-jkm-lx2.img (verified against its release's
+#     SHA256SUMS) restyled by scripts/twrp/make-stock-style.sh into a stock-Android-looking recovery;
+#   * one TWRP zip (update-binary-pe-pure) that checks everything, writes system and
+#     recovery_ramdisk, schedules TWRP's Format Data + an erase check + wipe cache + reboot
+#     system through /cache/recovery/openrecoveryscript and restarts into the new recovery, which
+#     ERASES THE WHOLE PHONE (internal storage, apps, accounts; not the microSD card).
+# Not boot-tested and not tried on a phone; the manifests say boot_tested false.
+#
+# Push only registers the workflow; the jobs run on dispatch.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/jkm-lx2-personal-pe-pure.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the pre-release (and, with beta_offer, the beta-channel offer)"
+        type: boolean
+        default: false
+      tag:
+        description: "Release tag (a pre-release; must start with jkm-lx2-personal-)"
+        default: "jkm-lx2-personal-pe12.1"
+      beta_offer:
+        description: "Offer it in the BETA channel of experience-ui-12-jkm-lx2.json and experience-ui-11-jkm-lx2.json (stable channels are kept)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jkm-lx2-personal-pe-pure
+  cancel-in-progress: false
+
+env:
+  PE_URL: https://github.com/ponces/treble_build_pe/releases/download/v416/PixelExperience_arm64-ab-slim-12.1-20221117-UNOFFICIAL.img.xz
+  PE_FILE: PixelExperience_arm64-ab-slim-12.1-20221117-UNOFFICIAL.img.xz
+  PE_SHA256: 4029b9bec3d8b93fb3271ea124f586811b341c79d46f6406f725a8d39426d126
+  PARTITION_BYTES: "2508193792"
+  MIN_FREE_MB: "48"
+  TWRP_TAG: twrp-jkm-lx2
+  TWRP_IMG: ExperienceTWRP-jkm-lx2.img
+  NAME: ExperienceUpdate-jkm-lx2-pe12.1-personal
+  RECOVERY_NAME: ExperienceRecovery-jkm-lx2-pe12.1-personal.img
+  WORK: /mnt/jkm-pe-pure
+
+jobs:
+  build:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Release tag is a personal tag (never ota, twrp-jkm-lx2 or experience-ui-*)
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          # publish-release.sh deletes every asset of the release that is not in this build's
+          # assets: a reused tag such as "ota" or "experience-ui-2.0-jkm-lx2" would wipe it.
+          [[ "$TAG" =~ ^jkm-lx2-personal-[A-Za-z0-9._-]+$ ]] || { echo "::error::tag must match ^jkm-lx2-personal-[A-Za-z0-9._-]+\$ (got '$TAG')"; exit 1; }
+
+      - uses: actions/checkout@v5
+
+      - name: Tools and workspace
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq e2fsprogs xz-utils libext2fs-dev comerr-dev gcc unzip shellcheck > /dev/null
+          sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
+          df -h /mnt
+
+      - name: Download and verify the Pixel Experience 12.1 base (SHA-256 pinned)
+        run: |
+          set -euo pipefail
+          cd "$WORK"
+          curl -fsSL --retry 5 -o "$PE_FILE" "$PE_URL"
+          echo "$PE_SHA256  $PE_FILE" | sha256sum -c -
+          xz -dc "$PE_FILE" > pe.img
+          rm -f "$PE_FILE"
+          echo "BUILD_ID=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_ENV"
+          ls -la
+
+      - name: Fit to the JKM-LX2 system partition (pure base, nothing added)
+        run: |
+          set -euo pipefail
+          python3 -I scripts/gsi/pe-pure-base-manifest.py --image "$WORK/pe.img" --base-file "$PE_FILE" \
+            --base-sha256 "$PE_SHA256" --build-id "$BUILD_ID" --out "$WORK/base-manifest.json"
+          remove=()
+          while read -r p _; do
+            [[ -z "$p" || "$p" == \#* ]] && continue
+            remove+=(--remove "$p")
+          done < scripts/gsi/devices/jkm-lx2/remove-pe-pure.txt
+          python3 -I scripts/gsi/fit-device-image.py --image "$WORK/pe.img" --gsi-manifest "$WORK/base-manifest.json" \
+            --device jkm-lx2 --device-label "Huawei Y9 2019 (JKM-LX2)" --partition-bytes "$PARTITION_BYTES" \
+            --pure-base --dedup --digest-per-dir --min-free-mb "$MIN_FREE_MB" "${remove[@]}" --out "$WORK/out"
+
+      - name: Static image checks (identical to the base except the removals)
+        run: |
+          set -euo pipefail
+          m="$WORK/out/repack-manifest.json"
+          get() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$m" "$1"; }
+          absent=()
+          while read -r p _; do
+            [[ -z "$p" || "$p" == \#* ]] && continue
+            absent+=(--expect-absent "$p")
+          done < scripts/gsi/devices/jkm-lx2/remove-pe-pure.txt
+          TMPDIR="$WORK" python3 -I scripts/rom/verify-system-image.py "$WORK/out/system.img" --base-profile pe12-pure \
+            --expect-security-patch 2022-11-05 --expect-fingerprint "$(get base_fingerprint)" \
+            "${absent[@]}" --base-image "$WORK/pe.img" --report "$WORK/out/verification.json"
+          test "$(get security_patch)" = 2022-11-05
+          test "$(stat -c %s "$WORK/out/system.img")" = "$PARTITION_BYTES"
+          buildprop="$(debugfs -R 'cat /system/build.prop' "$WORK/out/system.img" 2>/dev/null)"
+          grep -q '^ro\.build\.version\.security_patch=' <<< "$buildprop" || { echo "::error::cannot read /system/build.prop"; exit 1; }
+          if grep -n '^ro\.experience\.' <<< "$buildprop"; then
+            echo "::error::Experience properties in the pure image"; exit 1
+          fi
+          e2fsck -fn "$WORK/out/system.img"
+          python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["free_bytes"] >= int(sys.argv[2]) << 20, m["free_bytes"]' "$m" "$MIN_FREE_MB"
+          rm -f "$WORK/pe.img"
+
+      - name: New recovery (released ExperienceTWRP, restyled by make-stock-style.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK/twrp"
+          gh release download "$TWRP_TAG" -R "$GITHUB_REPOSITORY" -p "$TWRP_IMG" -p SHA256SUMS -D "$WORK/twrp"
+          ( cd "$WORK/twrp" && grep " $TWRP_IMG\$" SHA256SUMS | sha256sum -c - )
+          sha256sum "$WORK/twrp/$TWRP_IMG" | cut -d' ' -f1 > "$WORK/twrp/source.sha256"
+          test -f scripts/twrp/make-stock-style.sh || { echo "::error::scripts/twrp/make-stock-style.sh is missing"; exit 1; }
+          # STOCK_STYLE_STRICT=1: only the exact ExperienceTWRP image the skin was validated against.
+          STOCK_STYLE_STRICT=1 STOCK_STYLE_REPORT_DIR="$WORK/recovery-reports" \
+            bash scripts/twrp/make-stock-style.sh "$WORK/twrp/$TWRP_IMG" "$WORK/recovery.img"
+          test "$(head -c 8 "$WORK/recovery.img")" = "ANDROID!"
+          test "$(stat -c %s "$WORK/recovery.img")" -le 33554432
+          if cmp -s "$WORK/twrp/$TWRP_IMG" "$WORK/recovery.img"; then
+            echo "::error::make-stock-style.sh returned the unchanged ExperienceTWRP image"; exit 1
+          fi
+          ls -la "$WORK/recovery.img"
+
+      - name: Build the TWRP zip (AOSP test key)
+        run: |
+          set -euo pipefail
+          sec="https://raw.githubusercontent.com/LineageOS/android_build/lineage-18.1/target/product/security"
+          mkdir -p "$WORK/keys"
+          curl -fsSL "$sec/testkey.pk8" -o "$WORK/keys/testkey.pk8"
+          curl -fsSL "$sec/testkey.x509.pem" -o "$WORK/keys/testkey.x509.pem"
+          openssl pkcs8 -inform DER -in "$WORK/keys/testkey.pk8" -out "$WORK/keys/testkey.key" -nocrypt
+          openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
+            -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
+          python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
+            --recovery-image "$WORK/recovery.img" \
+            --out "$WORK/zip" --name "$NAME" --title "Pixel Experience 12.1 + new recovery" \
+            --update-binary scripts/gsi/devices/jkm-lx2/update-binary-pe-pure \
+            --readme scripts/gsi/devices/jkm-lx2/README-pe-pure.txt \
+            --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
+            --manifest "$WORK/out/repack-manifest.json"
+
+      - name: Check the installer inside the zip
+        run: |
+          set -euo pipefail
+          shellcheck -S warning scripts/gsi/devices/jkm-lx2/update-binary-pe-pure scripts/gsi/devices/jkm-lx2/check-installer-pe-pure.sh
+          bash scripts/gsi/devices/jkm-lx2/check-installer-pe-pure.sh "$WORK/zip/$NAME.zip" \
+            "$WORK/out/system.img" "$WORK/recovery.img" "$PARTITION_BYTES"
+          # The installer run against files instead of partitions (aborts, writes, ORS, reboot last).
+          python3 -m unittest discover -s tests/rom -p 'test_pe_pure.py' -v
+
+      - name: Collect assets
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          cp "$WORK/zip/$NAME.zip" "$WORK/zip/$NAME.zip.sha256" "$WORK/out/repack-manifest.json" \
+            "$WORK/out/verification.json" assets/
+          cp "$WORK/recovery.img" "assets/$RECOVERY_NAME"
+          ( cd assets && sha256sum "$RECOVERY_NAME" > "$RECOVERY_NAME.sha256" )
+          cp docs/releases/jkm-lx2-personal-pe12.1.md assets/jkm-lx2-personal-pe12.1.md
+          cp "$WORK/twrp/source.sha256" assets/recovery-source-ExperienceTWRP.sha256
+          cp "$WORK/recovery-reports/build-report.json" assets/recovery-build-report.json
+          cp "$WORK/recovery-reports/validate-report.json" assets/recovery-validate-report.json
+          ( cd assets && sha256sum "$NAME.zip" "$RECOVERY_NAME" repack-manifest.json verification.json > SHA256SUMS )
+          ls -la assets
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jkm-lx2-personal-pe-pure-${{ github.run_id }}
+          path: assets/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Release tag is a personal tag (never ota, twrp-jkm-lx2 or experience-ui-*)
+        run: |
+          [[ "$TAG" =~ ^jkm-lx2-personal-[A-Za-z0-9._-]+$ ]] || { echo "::error::tag must match ^jkm-lx2-personal-[A-Za-z0-9._-]+\$ (got '$TAG')"; exit 1; }
+
+      - uses: actions/checkout@v5
+
+      - name: No other JKM-LX2 publish running (they rewrite the same manifests)
+        if: ${{ inputs.beta_offer }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/require-idle-workflows.sh experience-ui-jkm-lx2.yml experience-ui-jkm-lx2-v2.yml
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: jkm-lx2-personal-pe-pure-${{ github.run_id }}
+          path: assets
+
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re
+          m = json.load(open("assets/repack-manifest.json"))
+          v = json.load(open("assets/verification.json"))
+          reasons = {}
+          for line in open("scripts/gsi/devices/jkm-lx2/remove-pe-pure.txt"):
+              s = line.strip()
+              if s.startswith("/"):
+                  path, _, why = s.partition("#")
+                  reasons[path.strip()] = why.strip()
+          vndk = "VNDK snapshot for Android 10-12 vendors; this phone's EMUI 9.1 vendor is VNDK 28 (kept, with vndk.current)"
+          notes = open("docs/releases/jkm-lx2-personal-pe12.1.md").read().rstrip() + "\n\n## This build\n\n"
+          notes += f"- Build number (for the updater only; not written into the image): `{m['build_number']}`\n"
+          notes += f"- Base: `{m['base_image']}` (SHA-256 `{m['base_image_sha256']}`), unmodified except the removals below\n"
+          notes += f"- Fingerprint (the base's, unchanged): `{m['base_fingerprint']}`; security patch `{m['security_patch']}`\n"
+          notes += f"- system.img: {m['image_bytes']:,} bytes = the JKM-LX2 system partition; {m['free_bytes'] / 2**20:.1f} MiB free; SHA-256 `{m['image_sha256']}`\n"
+          rec = os.environ["RECOVERY_NAME"]
+          notes += f"- Recovery image: `{rec}`, {os.path.getsize('assets/' + rec):,} bytes, made from `ExperienceTWRP-jkm-lx2.img` (SHA-256 `{open('assets/recovery-source-ExperienceTWRP.sha256').read().strip()}`)\n"
+          notes += "- Removed to fit this phone:\n"
+          for r in m.get("removed_for_device", []):
+              why = reasons.get(r["path"]) or vndk
+              notes += f"  - `{r['path']}` ({r['bytes'] / 2**20:.1f} MiB): {why}\n"
+          hooks = v.get("info", {}).get("base_identity_hooks") or {}
+          if hooks.get("present"):
+              notes += ("- Identity the Pixel Experience base reports to some Google apps (PixelPropsUtils; "
+                        "upstream, not added or changed by this build): " + ", ".join(f"`{f}`" for f in hooks["spoofed_fingerprints"]) + "\n")
+          ok = sum(1 for c in v.get("checks", []) if c["ok"])
+          notes += f"- Static image checks: {ok}/{len(v.get('checks', []))} passed (verification.json), including every kept path identical to the base (content, type, mode, owner, group, SELinux label and other extended attributes)\n"
+          notes += "- **Not boot-tested. Not tried on a phone.**\n"
+          notes += "\n### Checksums\n\n```\n" + open("assets/SHA256SUMS").read().strip() + "\n```\n"
+          notes += "\n---\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n"
+          open("release-notes.md", "w").write(notes)
+          PY
+
+      - name: Publish the pre-release (never latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="Personal build for the owner's Huawei Y9 2019 (JKM-LX2): Pixel Experience 12.1 + new recovery - ERASES THE PHONE - not boot-tested (pre-release)"
+          bash scripts/ci/publish-release.sh "$TAG" "$title" release-notes.md assets true false
+
+      - name: Offer it in the beta channel only (experience-ui-12-jkm-lx2.json and experience-ui-11-jkm-lx2.json)
+        if: ${{ inputs.beta_offer }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/require-idle-workflows.sh experience-ui-jkm-lx2.yml experience-ui-jkm-lx2-v2.yml
+          tag="$TAG"
+          zip="assets/$NAME.zip"
+          bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
+          dl="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
+          notes="https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$tag"
+          display="Pixel Experience 12.1 + new recovery (personal, erases the phone)"
+          changelog="ERASES THE WHOLE PHONE: internal storage, apps and accounts. Back up first. The microSD card is not erased. A personal build for one JKM-LX2: pure Pixel Experience 12.1 (Android 12L, security patch 2022-11-05) with no Experience apps at all (this Settings app goes too) and no root, plus a new recovery that looks like a stock Android recovery and shows a Pixel-style 'Installing system update' animation. The new recovery is untested, and nothing in this update has been boot-tested or tried on a phone. Install method: TWRP (the zip goes on the microSD card, about 1.2 GB). The zip writes system and the new recovery, then restarts into the new recovery, which runs Format Data and starts Pixel Experience. If the phone stops in the recovery menu instead ('Installation failed.'), the erase did not finish: choose Factory data reset, then Reboot system now. Needs the stock EMUI 9.1 vendor. Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream) and is a userdebug build with USB debugging on without authorization. Release notes: $notes"
+          mkdir -p live
+          gh release download ota -R "$GITHUB_REPOSITORY" -p experience-ui-12-jkm-lx2.json -p experience-ui-11-jkm-lx2.json -D live --clobber
+          python3 -I scripts/rom/check-ota-manifest.py live/experience-ui-12-jkm-lx2.json
+          python3 -I scripts/rom/check-ota-manifest.py live/experience-ui-11-jkm-lx2.json
+          common=(--file "$zip" --url "$dl/$NAME.zip" --target jkm-lx2 --variant jkm-lx2
+                  --android-version 12 --sdk 32 --channels beta --version 2.1 --display "$display"
+                  --recovery-zip "$zip" --recovery-zip-url "$dl/$NAME.zip"
+                  --repack-manifest assets/repack-manifest.json --pure-pe-build --changelog "$changelog")
+          # 2.0 phones (Android 12): root 12 / 32.
+          python3 -I scripts/rom/make-ota-manifest.py "${common[@]}" \
+            --base-manifest live/experience-ui-12-jkm-lx2.json --out experience-ui-12-jkm-lx2.json
+          # 1.x phones (Android 11): root stays 11 / 30, the beta channel records 12 / 32.
+          python3 -I scripts/rom/make-ota-manifest.py "${common[@]}" --offer-on-android 11 \
+            --base-manifest live/experience-ui-11-jkm-lx2.json --out experience-ui-11-jkm-lx2.json
+          # Only the beta channel changed: stable (and anything else) is byte-for-byte the live one.
+          for f in experience-ui-12-jkm-lx2.json experience-ui-11-jkm-lx2.json; do
+            python3 -I - "live/$f" "$f" <<'PY'
+          import json, sys
+          live, new = (json.load(open(p)) for p in sys.argv[1:3])
+          assert {k: v for k, v in live.items() if k != "channels"} == {k: v for k, v in new.items() if k != "channels"}, "root changed"
+          assert set(new["channels"]) == set(live["channels"]) | {"beta"}, "channels changed"
+          for name, c in live["channels"].items():
+              if name != "beta":
+                  assert new["channels"][name] == c, f"{name} changed"
+          b = new["channels"]["beta"]
+          assert b["boot_tested"] is False and b["version"] == "2.1" and b["build_number"].endswith(".pe")
+          assert b["changelog"].startswith("ERASES THE WHOLE PHONE: internal storage, apps and accounts. Back up first. The microSD card is not erased.")
+          assert b["recovery_zip"]["url"] == b["url"] and b["recovery_zip"]["sha256"] == b["sha256"]
+          assert all(b["build_number"] > c["build_number"] for c in live["channels"].values()), "build number does not sort above the live channels"
+          print(sys.argv[2], "beta ->", b["build_number"], "; stable kept:", new["channels"]["stable"]["build_number"])
+          PY
+            python3 -I scripts/rom/check-ota-manifest.py "$f" --expect-build-number "$bn" --channel beta --release-api "$api"
+          done
+          bash scripts/ci/publish-ota.sh experience-ui-12-jkm-lx2.json "$bn" "$tag" beta
+          bash scripts/ci/publish-ota.sh experience-ui-11-jkm-lx2.json "$bn" "$tag" beta

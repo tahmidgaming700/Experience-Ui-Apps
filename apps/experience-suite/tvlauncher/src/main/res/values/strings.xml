@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Experience TV Home</string>
+    <string name="system_updates">System updates</string>
+    <string name="notifications_service">Experience TV Home notifications</string>
+</resources>

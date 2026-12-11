@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Experience Desktop: a monitor with a dock bar, inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- monitor body -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M34,34h40a5,5 0,0 1,5 5v22a5,5 0,0 1,-5 5h-40a5,5 0,0 1,-5 -5v-22a5,5 0,0 1,5 -5z" />
+    <!-- screen -->
+    <path android:fillColor="#FF7A3FF2"
+        android:pathData="M35,40h38v18h-38z" />
+    <!-- dock pill on screen -->
+    <path android:fillColor="#FFFFB3EC"
+        android:pathData="M44,52h20a2,2 0,0 1,0 4h-20a2,2 0,0 1,0 -4z" />
+    <!-- stand -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M50,66h8v6h6a2,2 0,0 1,0 4h-20a2,2 0,0 1,0 -4h6z" />
+</vector>

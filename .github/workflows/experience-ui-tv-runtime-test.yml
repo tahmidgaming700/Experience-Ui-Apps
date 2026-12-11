@@ -1,0 +1,220 @@
+name: Runtime test (Android TV emulator)
+
+# Boots the stock Google Android TV emulator (API 30, x86; system image
+# system-images;android-30;android-tv;x86) with KVM, installs the 9 Experience TV apps as
+# user apps and runs scripts/test/tv-runtime-smoke.sh: Experience TV Home as the HOME
+# role holder (cmd role add-role-holder, read back from dumpsys role; Google's TV launcher
+# is a system app with HOME priority 2 against TV Home's clamped 0 as a user app, so it
+# keeps HOME despite the role and is disabled for the run with pm disable-user, standing in
+# for the TV GSI, which removes the stock launchers; HOME must then open TV Home), home
+# rendered, D-pad focus, card menu, every TV app through its
+# LEANBACK_LAUNCHER intent (7 s without a crash or ANR), and Settings > System updates
+# against the live TV OTA manifest, graded from the screens of a D-pad walk into and
+# through the System updates pane: the live build must be offered with a download control
+# (a 404 is reported as "manifest not published yet", a warning, never as a pass). Any
+# crash or ANR of an Experience app fails the job.
+#
+# This is NOT a boot test of the Experience UI TV GSI: that image is arm32 (binder64) and
+# cannot run on an x86 emulator; it is checked statically by verify-tv-system-image.py.
+#
+# APK source (input apk_source):
+#   build     build the 9 TV modules from this commit, signed with a throwaway key (default)
+#   release   the APKs of release `tag`: Experience*.apk assets if the release has them,
+#             otherwise copied out of the release's ExperienceUI-*-tv-*.img.xz (checked
+#             against its SHA256SUMS) with scripts/test/tv-extract-apks.sh
+#   artifact  the APKs of an "Experience UI for Android TV (GSI repack)" run `run_id`:
+#             an experience-ui-tv-apks-* artifact if the run uploaded one, otherwise copied
+#             out of its experience-ui-tv-gsi-<build id> image artifact
+
+on:
+  # Push (workflow file only) registers the workflow so it can be dispatched by API; the
+  # push run only writes "registration only: no test ran" to its summary.
+  push:
+    paths:
+      - ".github/workflows/experience-ui-tv-runtime-test.yml"
+  workflow_dispatch:
+    inputs:
+      apk_source:
+        description: "Where the APKs come from"
+        type: choice
+        options: [build, release, artifact]
+        default: build
+      tag:
+        description: "Release tag (apk_source=release)"
+        default: "experience-ui-1.0.1-tv"
+      run_id:
+        description: "TV GSI workflow run id (apk_source=artifact)"
+        default: ""
+      strict:
+        description: "Fail on warnings too (e.g. TV OTA manifest not published yet)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: experience-tv-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # A push run is NOT a test run: it only registers the workflow. Its summary says so,
+  # so it cannot be mistaken for evidence that the TV test ran.
+  registration:
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Registration only
+        run: |
+          {
+            echo "## Registration only: no test ran"
+            echo "This run exists because the workflow file was pushed. Only a workflow_dispatch run with its"
+            echo "tv-runtime-test-results artifact (results.md) is evidence of the Android TV runtime test."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  tv-emulator:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      SOURCE: ${{ inputs.apk_source }}
+      TAG: ${{ inputs.tag }}
+      RUN_ID: ${{ inputs.run_id }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+
+      # --- apk_source=build ------------------------------------------------------------
+      - uses: actions/setup-java@v5
+        if: ${{ inputs.apk_source == 'build' }}
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: ${{ inputs.apk_source == 'build' }}
+
+      - name: Build the 9 TV apps from source
+        if: ${{ inputs.apk_source == 'build' }}
+        working-directory: apps/experience-suite
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          tasks=(:tvlauncher:assembleRelease :settings:assembleRelease :files:assembleRelease :gallery:assembleRelease
+                 :notes:assembleRelease :clock:assembleRelease :calculator:assembleRelease :converter:assembleRelease
+                 :calendar:assembleRelease)
+          # Maven Central sometimes rate-limits dependency downloads; retry the build.
+          for t in 1 2 3; do
+            ./gradlew --no-daemon --console=plain "${tasks[@]}" && exit 0
+            echo "::warning::Gradle attempt $t failed; retrying"; sleep $((t * 30))
+          done
+          exit 1
+
+      - name: Sign the TV apps with a throwaway key
+        if: ${{ inputs.apk_source == 'build' }}
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/tvtest.jks" -storepass experience -keypass experience \
+            -alias tvtest -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Experience UI TV runtime test" > /dev/null
+          # Gradle module -> APK name (scripts/gsi/tvlib.py TV_MODULES)
+          declare -A MODULES=([tvlauncher]=ExperienceTvLauncher [settings]=ExperienceSettings [files]=ExperienceFiles
+            [gallery]=ExperienceGallery [notes]=ExperienceNotes [clock]=ExperienceClock
+            [calculator]=ExperienceCalculator [converter]=ExperienceConverter [calendar]=ExperienceCalendar)
+          mkdir -p apks
+          for m in "${!MODULES[@]}"; do
+            in="apps/experience-suite/$m/build/outputs/apk/release/$m-release-unsigned.apk"
+            [[ -f "$in" ]] || in="apps/experience-suite/$m/build/outputs/apk/release/$m-release.apk"
+            "$BT/zipalign" -p -f 4 "$in" "$RUNNER_TEMP/$m.aligned.apk"
+            "$BT/apksigner" sign --v4-signing-enabled false --ks "$RUNNER_TEMP/tvtest.jks" --ks-pass pass:experience \
+              --ks-key-alias tvtest --key-pass pass:experience --out "apks/${MODULES[$m]}.apk" "$RUNNER_TEMP/$m.aligned.apk"
+          done
+          rm -f "$RUNNER_TEMP/tvtest.jks"
+
+      # --- apk_source=release ----------------------------------------------------------
+      - name: Download the APKs of the TV release
+        if: ${{ inputs.apk_source == 'release' }}
+        run: |
+          set -euo pipefail
+          mkdir -p apks dl
+          gh release download "$TAG" --pattern 'Experience*.apk' --dir apks || true
+          if ! ls apks/*.apk > /dev/null 2>&1; then
+            echo "no APK assets in $TAG; copying the APKs out of its system image"
+            gh release download "$TAG" --pattern 'ExperienceUI-*-tv-*.img.xz' --pattern SHA256SUMS --dir dl
+            ( cd dl && sha256sum -c --ignore-missing SHA256SUMS )
+            bash scripts/test/tv-extract-apks.sh "$(find dl -name 'ExperienceUI-*-tv-*.img.xz' | head -1)" apks
+            rm -rf dl
+          fi
+
+      # --- apk_source=artifact ---------------------------------------------------------
+      - name: Download the APKs of the TV GSI run
+        if: ${{ inputs.apk_source == 'artifact' }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::apk_source=artifact needs a numeric run_id"; exit 1; }
+          mkdir -p apks dl
+          names="$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[] | select(.expired | not) | .name')"
+          echo "artifacts of run $RUN_ID:"; echo "$names"
+          apk_art="$(grep -E '^experience-ui-tv-apks-' <<<"$names" | head -1 || true)"
+          img_art="$(grep -E '^experience-ui-tv-gsi-[0-9]+$' <<<"$names" | head -1 || true)"
+          if [[ -n "$apk_art" ]]; then
+            gh run download "$RUN_ID" -n "$apk_art" -D dl
+            find dl -name '*.apk' -exec cp {} apks/ \;
+          elif [[ -n "$img_art" ]]; then
+            gh run download "$RUN_ID" -n "$img_art" -D dl
+            img="$(find dl -name 'ExperienceUI-*-tv-*.img.xz' | head -1)"
+            [[ -n "$img" ]] || { echo "::error::no image in $img_art"; exit 1; }
+            ( cd "$(dirname "$img")" && sha256sum -c --ignore-missing SHA256SUMS )
+            bash scripts/test/tv-extract-apks.sh "$img" apks
+          else
+            echo "::error::run $RUN_ID has no experience-ui-tv-apks-* or experience-ui-tv-gsi-<id> artifact"; exit 1
+          fi
+          rm -rf dl
+
+      - name: APKs under test
+        run: |
+          set -euo pipefail
+          BT="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          mkdir -p tv-runtime-results
+          {
+            echo "APK source: $SOURCE $( [[ $SOURCE == release ]] && echo "($TAG)"; [[ $SOURCE == artifact ]] && echo "(run $RUN_ID)"; true )"
+            for apk in apks/*.apk; do
+              echo "$(sha256sum "$apk" | cut -d' ' -f1)  $(basename "$apk")  $("$BT/aapt2" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*versionName='\([^']*\)'.*/\1 \2/p")"
+              certs="$("$BT/apksigner" verify --print-certs "$apk")"
+              grep -m1 'SHA-256' <<<"$certs" | sed 's/^/    /'
+            done
+          } | tee tv-runtime-results/apks.txt
+          test "$(find apks -maxdepth 1 -name '*.apk' | wc -l)" -eq 9 || { echo "::error::expected 9 TV APKs"; exit 1; }
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot the Android TV emulator and run the TV smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          EXPERIENCE_TV_STRICT: ${{ inputs.strict && '1' || '0' }}
+        with:
+          api-level: 30
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash scripts/test/tv-runtime-smoke.sh apks tv-runtime-results
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-runtime-test-results
+          path: tv-runtime-results/
+          if-no-files-found: warn
+          retention-days: 30

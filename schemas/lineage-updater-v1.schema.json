@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tahmidgaming700/Experience-Ui-Apps/blob/main/schemas/lineage-updater-v1.schema.json",
+  "title": "LineageOS Updater API v1 response (reconstructed)",
+  "description": "LineageOS publishes no JSON Schema for its updater API. This schema is reconstructed by Experience UI from the lineage-18.1 Updater source (LineageOS/android_packages_apps_Updater, branch lineage-18.1, commit 9ab1ae0ded06e25b30ffde0ae0a747736e4dec1c, src/org/lineageos/updater/misc/Utils.java: parseJson lines 120-150 and parseJsonUpdate lines 84-94) and checked against a live https://download.lineageos.org/api/v1/{device}/{type}/{incr} response (tests/rom/fixtures/lineage-api-v1-sample.json). It is not an official LineageOS artifact. The 'properties' and 'required' keywords describe what the parser reads; rules that are Experience UI's own and stricter than the parser are kept apart under $defs/update/allOf and say so in their descriptions. Whether an update is listed or installable on a device (Utils.isCompatible / Utils.canInstall, and the package type) depends on device properties and is NOT expressible here; scripts/rom/check-lineage-compat.py judges that separately.",
+  "type": "object",
+  "required": ["response"],
+  "properties": {
+    "response": {
+      "description": "Utils.parseJson line 133: obj.getJSONArray(\"response\"). A missing or non-array value makes the whole parse throw JSONException.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/update" }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "update": {
+      "title": "One build, as read by Utils.parseJsonUpdate",
+      "description": "All seven keys are read with getLong/getString, which throw JSONException when the key is absent, so all seven are required. Types are those the official server emits. Note on leniency: Android's org.json would also coerce a numeric string for getLong and a number for getString, and parseJson skips null array entries and entries that fail to parse instead of rejecting the document; this schema deliberately does not accept those forms. Unknown extra keys are ignored by the parser and allowed here.",
+      "type": "object",
+      "required": ["datetime", "filename", "id", "romtype", "size", "url", "version"],
+      "properties": {
+        "datetime": {
+          "description": "Utils.java line 86: object.getLong(\"datetime\"). Build time in seconds since the Unix epoch; compared with ro.build.date.utc.",
+          "type": "integer"
+        },
+        "filename": {
+          "description": "Utils.java line 87: object.getString(\"filename\"). Name the download is saved under.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Utils.java line 88: object.getString(\"id\"). Opaque download id used as the key for the update; the official server sends the SHA-256 of the file, but the parser does not interpret it.",
+          "type": "string"
+        },
+        "romtype": {
+          "description": "Utils.java line 89: object.getString(\"romtype\"). Compared case-insensitively with ro.lineage.releasetype.",
+          "type": "string"
+        },
+        "size": {
+          "description": "Utils.java line 90: object.getLong(\"size\"). File size in bytes.",
+          "type": "integer"
+        },
+        "url": {
+          "description": "Utils.java line 91: object.getString(\"url\"). Download URL.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Utils.java line 92: object.getString(\"version\"). LineageOS version such as \"18.1\"; compared as a string with ro.lineage.build.version.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "title": "experience-ui-stricter-rule: https url",
+          "description": "Experience UI rule, NOT enforced by the LineageOS parser: the download URL must be HTTPS.",
+          "properties": { "url": { "pattern": "^https://[^\\s/]+/\\S+$" } }
+        },
+        {
+          "title": "experience-ui-stricter-rule: plain filename",
+          "description": "Experience UI rule, NOT enforced by the LineageOS parser: filename is a non-empty plain file name without path separators. No file extension is required here; whether the artifact type is installable is judged outside the schema.",
+          "properties": { "filename": { "minLength": 1, "pattern": "^[^/\\\\]+$" } }
+        },
+        {
+          "title": "experience-ui-stricter-rule: positive size and datetime",
+          "description": "Experience UI rule, NOT enforced by the LineageOS parser: size and datetime are positive.",
+          "properties": { "size": { "minimum": 1 }, "datetime": { "minimum": 1 } }
+        },
+        {
+          "title": "experience-ui-stricter-rule: non-empty id, romtype, version",
+          "description": "Experience UI rule, NOT enforced by the LineageOS parser: id, romtype and version are non-empty.",
+          "properties": {
+            "id": { "minLength": 1 },
+            "romtype": { "minLength": 1 },
+            "version": { "minLength": 1 }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,321 @@
+name: Publish Experience UI 2.0 JKM-LX2 (Android 12 GSI fitted to the Huawei Y9 2019)
+
+# Experience UI 2.0 for the Huawei Y9 2019 (JKM-LX2). The 1.0.3 path stays in
+# experience-ui-jkm-lx2.yml, unchanged.
+#
+# Takes the published, verified 2.0 GSI image (experience-ui-2.0, ExperienceUI-2.0-arm64_bgS with
+# phh-su built in, so this build has phh-su too; no apps are rebuilt),
+# removes what scripts/gsi/devices/jkm-lx2/remove-2.0.txt lists (the VNDK v29/v30/v31
+# APEXes this phone's EMUI 9.1 = VNDK 28 vendor does not use, plus the fewest optional Google
+# apps needed), points the updater at experience-ui-12-jkm-lx2.json, re-deduplicates identical
+# blocks (checked file by file) and resizes the filesystem to exactly the 2,508,193,792-byte
+# system partition with at least 64 MiB free (fit-device-image.py fails otherwise). The TWRP
+# zip's installer (update-binary-2.0) refuses vendors that are not VNDK 28 (or, without
+# ro.vndk.version, not Android 9 / SDK 28), never wipes data (an upgrade from 1.x keeps apps and
+# data; untested, back up first), checks the size and SHA-256 before writing, writes only the
+# system partition (never recovery_ramdisk / erecovery_ramdisk) and verifies it.
+#
+# offer_on_android11 (default "off") can also rewrite the live experience-ui-11-jkm-lx2.json so
+# Experience UI 1.x phones (Android 11) are offered this build in Settings > System updates
+# (installed through TWRP with phh-su): "beta" writes only its beta channel and keeps the live
+# stable channel (1.x); "beta and stable" moves both. Those phones run the 1.x Settings app, which
+# shows no major-upgrade notice and still prints "Coming from a different ROM? Wipe data", so the
+# offer's changelog starts with "Do not wipe data". The offer refuses to run while a dispatched
+# 1.x JKM run is queued or running (scripts/ci/require-idle-workflows.sh). Publishing a 1.x JKM
+# build afterwards (experience-ui-jkm-lx2.yml) rewrites that file and withdraws the offer: run
+# this workflow again (with the same offer) after any 1.x JKM publish.
+#
+# Push (workflow and device files) only registers the workflow; the jobs run on dispatch.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/experience-ui-jkm-lx2-v2.yml"
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: "Release holding the 2.0 GSI image to fit"
+        default: "experience-ui-2.0"
+      partition_bytes:
+        description: "JKM-LX2 system partition size in bytes"
+        default: "2508193792"
+      publish:
+        description: "Publish the GitHub release and the OTA manifest"
+        type: boolean
+        default: false
+      prerelease:
+        description: "Publish as a pre-release"
+        type: boolean
+        default: true
+      boot_tested:
+        description: "Record in the OTA manifest that this build was boot-tested on a JKM-LX2"
+        type: boolean
+        default: false
+      tag:
+        description: "Release tag"
+        default: "experience-ui-2.0-jkm-lx2"
+      offer_on_android11:
+        description: "Offer this build to Experience UI 1.x (Android 11) JKM-LX2 phones in experience-ui-11-jkm-lx2.json: off, beta channel only (stable stays 1.x), or beta and stable"
+        type: choice
+        options:
+          - "off"
+          - "beta"
+          - "beta and stable"
+        default: "off"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experience-jkm-lx2-v2
+  cancel-in-progress: false
+
+env:
+  SOURCE_TAG: ${{ inputs.source_tag || 'experience-ui-2.0' }}
+  # The generic 2.0 image (with phh-su: phh's "bgS") this build is fitted from.
+  SOURCE_NAME: ExperienceUI-2.0-arm64_bgS
+  PARTITION_BYTES: ${{ inputs.partition_bytes || '2508193792' }}
+  NAME: ExperienceUI-2.0-jkm-lx2
+  OTA_URL: https://github.com/${{ github.repository }}/releases/download/ota/experience-ui-12-jkm-lx2.json
+  WORK: /mnt/experience-jkm-v2
+
+jobs:
+  fit:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Tools and workspace
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq e2fsprogs xz-utils libext2fs-dev comerr-dev gcc > /dev/null
+          sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
+          df -h /mnt
+
+      - name: Download and verify the 2.0 GSI image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$WORK"
+          gh release download "$SOURCE_TAG" -R "$GITHUB_REPOSITORY" -p "$SOURCE_NAME.img.xz" -p SHA256SUMS -p repack-manifest.json
+          grep " $SOURCE_NAME\.img\.xz\$" SHA256SUMS | sha256sum -c -
+          img="$SOURCE_NAME.img.xz"
+          xz -dc "$img" > gsi.img
+          rm -f "$img"
+          want="$(grep -o '^[0-9a-f]\{64\}' <(gh release download "$SOURCE_TAG" -R "$GITHUB_REPOSITORY" -p "$SOURCE_NAME.img.sha256" -O -))"
+          echo "$want  gsi.img" | sha256sum -c -
+          python3 -c "import json,sys; m=json.load(open('repack-manifest.json')); sys.exit(m.get('profile')!='pe12' or m.get('sdk')!=32 or not m.get('phh_su'))" \
+            || { echo "::error::$SOURCE_TAG is not an Experience UI 2.0 (pe12, SDK 32, phh-su) build"; exit 1; }
+          ls -la
+
+      - name: Fit to the JKM-LX2 system partition
+        run: |
+          set -euo pipefail
+          remove=()
+          while read -r p _; do
+            [[ -z "$p" || "$p" == \#* ]] && continue
+            remove+=(--remove "$p")
+          done < scripts/gsi/devices/jkm-lx2/remove-2.0.txt
+          python3 -I scripts/gsi/fit-device-image.py --image "$WORK/gsi.img" --gsi-manifest "$WORK/repack-manifest.json" \
+            --device jkm-lx2 --device-label "Huawei Y9 2019 (JKM-LX2)" --partition-bytes "$PARTITION_BYTES" \
+            --ota-manifest-url "$OTA_URL" --dedup --digest-per-dir --min-free-mb 64 "${remove[@]}" --out "$WORK/out"
+          rm -f "$WORK/gsi.img"
+
+      - name: Static image checks
+        run: |
+          set -euo pipefail
+          m="$WORK/out/repack-manifest.json"
+          get() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$m" "$1"; }
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
+          a=/system/system_ext/apex/com.android.vndk
+          python3 -I scripts/rom/verify-system-image.py "$WORK/out/system.img" --base-profile pe12 --edition "$(get edition)" \
+            --expect-build-number "$(get build_number)" --expect-channel stable --expect-ota-manifest "$OTA_URL" \
+            --expect-security-patch "$(get security_patch)" --expect-fingerprint "$(get base_fingerprint)" \
+            --expect-present "$a.v28" --expect-present "$a.v28.apex" --expect-present "$a.current" \
+            --expect-absent "$a.v29" --expect-absent "$a.v29.apex" --expect-absent "$a.v30" \
+            --expect-absent "$a.v30.apex" --expect-absent "$a.v31" --expect-absent "$a.v31.apex" \
+            --aapt2 "$aapt2" --report "$WORK/out/verification.json"
+          # phh-su survived the removals and the deduplication exactly as pinned.
+          python3 -I scripts/gsi/add-phh-su.py verify --image "$WORK/out/system.img"
+          test "$(stat -c %s "$WORK/out/system.img")" = "$PARTITION_BYTES"
+          debugfs -R 'cat /system/build.prop' "$WORK/out/system.img" 2>/dev/null | grep -x 'ro.experience.device=jkm-lx2'
+          e2fsck -fn "$WORK/out/system.img"
+          python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["free_bytes"] >= 64 << 20, m["free_bytes"]' "$m"
+
+      - name: Build the TWRP zip (AOSP test key)
+        run: |
+          set -euo pipefail
+          sec="https://raw.githubusercontent.com/LineageOS/android_build/lineage-18.1/target/product/security"
+          mkdir -p "$WORK/keys"
+          curl -fsSL "$sec/testkey.pk8" -o "$WORK/keys/testkey.pk8"
+          curl -fsSL "$sec/testkey.x509.pem" -o "$WORK/keys/testkey.x509.pem"
+          openssl pkcs8 -inform DER -in "$WORK/keys/testkey.pk8" -out "$WORK/keys/testkey.key" -nocrypt
+          openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
+            -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
+          python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
+            --out "$WORK/zip" --name "$NAME" --title "Experience UI 2.0 (Android 12)" \
+            --update-binary scripts/gsi/devices/jkm-lx2/update-binary-2.0 --readme scripts/gsi/devices/jkm-lx2/README-2.0.txt \
+            --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
+            --manifest "$WORK/out/repack-manifest.json"
+
+      - name: Check the installer inside the zip
+        run: |
+          set -euo pipefail
+          z="$WORK/zip/$NAME.zip"
+          unzip -p "$z" META-INF/com/google/android/update-binary > "$WORK/ub.sh"
+          sh -n "$WORK/ub.sh"
+          if grep -n '@IMAGE_\|@TITLE@' "$WORK/ub.sh"; then echo "::error::forbidden text in the installer"; exit 1; fi
+          # Exactly one write, and it goes to the system partition.
+          test "$(grep -c 'dd ' "$WORK/ub.sh")" = 1
+          grep -q 'dd of="$SYS" ' "$WORK/ub.sh"
+          grep -q "IMG_BYTES=$PARTITION_BYTES\$" "$WORK/ub.sh"
+          sha="$(sha256sum "$WORK/out/system.img" | cut -d' ' -f1)"
+          grep -q "IMG_SHA256=$sha\$" "$WORK/ub.sh"
+          # 2.0: vendor must be VNDK 28 (or, without ro.vndk.version, Android 9 = SDK 28).
+          grep -q '\[ "$VNDK" != "28" \]' "$WORK/ub.sh"
+          grep -q 'if \[ -z "$VNDK" \] && \[ "$VSDK" = "28" \]; then' "$WORK/ub.sh"
+          # Never wipes, never says a wipe is required (upgrading from 1.x keeps data).
+          grep -q 'Your data is kept' "$WORK/ub.sh"
+          grep -q 'keeps your apps and data' "$WORK/ub.sh"
+          if grep -n 'FORMAT DATA\|recovery_ramdisk\|erecovery' "$WORK/ub.sh"; then echo "::error::forbidden text in the installer"; exit 1; fi
+          if grep -nE '^[[:space:]]*[^#]*\b(mkfs|make_ext4fs|mke2fs|twrp wipe|rm -rf?)\b' "$WORK/ub.sh"; then echo "::error::forbidden text in the installer"; exit 1; fi
+          test "$(unzip -p "$z" system.img | sha256sum | cut -d' ' -f1)" = "$sha"
+          echo "installer OK: size $PARTITION_BYTES, sha256 $sha"
+
+      - name: Collect assets
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          cp "$WORK/zip/$NAME.zip" "$WORK/zip/$NAME.zip.sha256" "$WORK/out/repack-manifest.json" "$WORK/out/verification.json" assets/
+          ( cd assets && sha256sum "$NAME.zip" > SHA256SUMS )
+          ls -la assets
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experience-ui-2.0-jkm-lx2-${{ github.run_id }}
+          path: assets/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    needs: fit
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: No 1.x JKM-LX2 publish running (it rewrites the same Android 11 manifest)
+        if: ${{ inputs.offer_on_android11 != 'off' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/require-idle-workflows.sh experience-ui-jkm-lx2.yml
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: experience-ui-2.0-jkm-lx2-${{ github.run_id }}
+          path: assets
+
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          m = json.load(open("assets/repack-manifest.json"))
+          v = json.load(open("assets/verification.json"))
+          notes = open("docs/releases/experience-ui-2.0-jkm-lx2.md").read().rstrip() + "\n\n## This build\n\n"
+          notes += f"- Build number: `{m['build_number']}` (the 2.0 GSI build of the same number, fitted)\n"
+          notes += f"- system.img: {m['image_bytes']:,} bytes = the JKM-LX2 system partition; {m['free_bytes'] // 2**20} MiB free; SHA-256 `{m['image_sha256']}`\n"
+          notes += f"- Generic 2.0 GSI image it was fitted from: {m['derived_from_gsi_image_bytes']:,} bytes\n"
+          notes += f"- Security patch level (the Pixel Experience base's, unchanged): `{m.get('security_patch', '')}`\n"
+          su = m["phh_su"]
+          notes += f"- Root: phh-su (phh v416, {len(su['files'])} files, from the generic 2.0 image); no Magisk\n"
+          notes += "- Removed for this phone:\n"
+          for r in m.get("removed_for_device", []):
+              notes += f"  - `{r['path']}` ({r['bytes'] / 2**20:.1f} MiB)\n"
+          hooks = v.get("info", {}).get("base_identity_hooks") or {}
+          if hooks.get("present"):
+              notes += ("- Identity the Pixel Experience base reports to some Google apps (PixelPropsUtils; "
+                        "not added or changed by Experience UI): " + ", ".join(f"`{f}`" for f in hooks["spoofed_fingerprints"]) + "\n")
+          ok = sum(1 for c in v.get("checks", []) if c["ok"])
+          notes += f"- Static image checks: {ok}/{len(v.get('checks', []))} passed (verification.json)\n"
+          notes += "\n### Checksums\n\n```\n" + open("assets/SHA256SUMS").read().strip() + "\n```\n"
+          notes += "\n---\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n"
+          open("release-notes.md", "w").write(notes)
+          PY
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="Experience UI 2.0 — Huawei Y9 2019 (JKM-LX2, Android 12)"
+          [[ "${{ inputs.prerelease }}" == true ]] && title="$title - pre-release"
+          bash scripts/ci/publish-release.sh '${{ inputs.tag }}' "$title" release-notes.md assets \
+            "${{ inputs.prerelease }}" false
+
+      - name: Publish and verify the OTA manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag='${{ inputs.tag }}'
+          zip="assets/$NAME.zip"
+          bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
+          python3 -I scripts/rom/make-ota-manifest.py --file "$zip" --target jkm-lx2 --variant jkm-lx2 \
+            --android-version 12 --sdk 32 --version 2.0.0 --display "Experience UI 2.0" \
+            --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$zip")" \
+            --repack-manifest assets/repack-manifest.json \
+            --changelog "Experience UI 2.0 for the Huawei Y9 2019: Android 12L (Pixel Experience 12.1 base, security patch 2022-11-05) with the Experience apps, Material You colours and phh-su root. Needs the stock EMUI 9.1 vendor. The installer keeps your data." \
+            ${{ inputs.boot_tested && '--boot-tested' || '' }} --out experience-ui-12-jkm-lx2.json
+          bash scripts/ci/publish-ota.sh experience-ui-12-jkm-lx2.json "$bn" "$tag"
+
+      - name: Offer 2.0 to Experience UI 1.x (Android 11) JKM-LX2 phones
+        if: ${{ inputs.offer_on_android11 != 'off' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/require-idle-workflows.sh experience-ui-jkm-lx2.yml
+          tag='${{ inputs.tag }}'
+          offer='${{ inputs.offer_on_android11 }}'
+          case "$offer" in
+            beta) channels=beta only=beta ;;
+            "beta and stable") channels=stable,beta only="" ;;
+            *) echo "::error::unknown offer_on_android11 '$offer'"; exit 1 ;;
+          esac
+          zip="assets/$NAME.zip"
+          # The download is the fitted image if this release has one, else the TWRP zip itself.
+          file="$zip"
+          [[ -f "assets/$NAME.img.xz" ]] && file="assets/$NAME.img.xz"
+          bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
+          dl="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
+          notes="https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
+          # The live Android 11 manifest: channels not written here (stable, with "beta") stay as they are.
+          mkdir -p live
+          gh release download ota -R "$GITHUB_REPOSITORY" -p experience-ui-11-jkm-lx2.json -D live --clobber
+          python3 -I scripts/rom/check-ota-manifest.py live/experience-ui-11-jkm-lx2.json
+          # Rewrites experience-ui-11-jkm-lx2.json (read by 1.x phones). The root stays
+          # android_version 11 / sdk 30 so Android 11 devices accept it; the written channels offer
+          # the Android 12 build (channel android_version 12 / sdk 32) with its TWRP zip, which
+          # Settings installs through TWRP using phh-su. EXP2.0.0... sorts after EXP1.0.x..., so
+          # 1.x phones see it as newer. boot_tested stays false: the upgrade from Android 11 that
+          # keeps data has not been tested, whatever the fresh install's record says. 1.x Settings
+          # shows only this changelog (no major-upgrade notice, and its own "different ROM? wipe"
+          # step), so it starts with "Do not wipe data" and carries the base's disclosures.
+          python3 -I scripts/rom/make-ota-manifest.py --file "$file" --target jkm-lx2 --variant jkm-lx2 \
+            --android-version 12 --sdk 32 --offer-on-android 11 --channels "$channels" \
+            --base-manifest live/experience-ui-11-jkm-lx2.json \
+            --version 2.0.0 --display "Experience UI 2.0 (Android 12)" \
+            --url "$dl/$(basename "$file")" \
+            --recovery-zip "$zip" --recovery-zip-url "$dl/$(basename "$zip")" \
+            --repack-manifest assets/repack-manifest.json \
+            --changelog "Do not wipe data: the 'Coming from a different ROM? Wipe data' step in Settings does not apply to an upgrade from Experience UI 1.x to 2.0, which keeps your apps and data. Experience UI 2.0 is a major upgrade from Android 11 to Android 12L (Pixel Experience 12.1 base, security patch 2022-11-05) with phh-su root built in; Magisk is not included or needed (remove it first if you added it to 1.x). This upgrade has not been tested: back up your files and app data from Android first, to the microSD card or a computer, because this phone's TWRP cannot back up Data. Installs through TWRP: needs Experience UI 1.0.3, a microSD card with about 1.3 GB free, phh's Superuser app (F-Droid or IzzyOnDroid) and the stock EMUI 9.1 vendor. If the phone does not boot afterwards, the last resort is Format Data, which erases everything. The Pixel Experience base reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream, not changed by Experience UI), and 2.0 is a userdebug build with USB debugging on without authorization. Release notes: $notes" \
+            --out experience-ui-11-jkm-lx2.json
+          bash scripts/ci/publish-ota.sh experience-ui-11-jkm-lx2.json "$bn" "$tag" ${only:+"$only"}

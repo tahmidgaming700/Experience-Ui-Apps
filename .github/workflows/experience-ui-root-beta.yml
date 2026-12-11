@@ -1,0 +1,121 @@
+name: Publish Experience UI root beta (Magisk)
+
+# Publishes the "root enabler" beta: the official, unmodified Magisk release from
+# topjohnwu/Magisk, in the two forms people flash on Experience UI 1.0.2:
+#   - Magisk-<version>.zip   the Magisk APK renamed to .zip, flashable from TWRP
+#   - Magisk-<version>.apk   the Magisk app (patch a boot image, manage root)
+#   - Magisk-uninstall.zip   the same file under a name Magisk's installer treats as "uninstall"
+# Nothing in Magisk is changed. The file is checked against the digest GitHub reports for
+# the upstream asset (when GitHub has one), checked to be a correctly signed APK, and checked to contain the
+# recovery installer and the 32-bit and 64-bit ARM binaries Experience UI needs.
+
+on:
+  # Push (workflow file only) registers the workflow so it can be dispatched by API.
+  push:
+    paths:
+      - ".github/workflows/experience-ui-root-beta.yml"
+  workflow_dispatch:
+    inputs:
+      magisk_tag:
+        description: "topjohnwu/Magisk release tag (e.g. v30.6), or 'latest' for the newest stable release"
+        default: "latest"
+      tag:
+        description: "Release tag"
+        default: "experience-ui-1.0.2-beta-root"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            docs/releases
+            scripts/ci
+
+      - name: Download and check Magisk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAGISK_TAG: ${{ inputs.magisk_tag }}
+        run: |
+          set -euo pipefail
+          if [[ "$MAGISK_TAG" == latest ]]; then path=releases/latest
+          else [[ "$MAGISK_TAG" =~ ^v[0-9][0-9.]*$ ]] || { echo "::error::bad magisk_tag"; exit 1; }; path="releases/tags/$MAGISK_TAG"; fi
+          gh api "repos/topjohnwu/Magisk/$path" > magisk-release.json
+          python3 - <<'PY'
+          import json, re, sys
+          r = json.load(open("magisk-release.json"))
+          if r.get("prerelease") or r.get("draft"):
+              sys.exit(f"::error::{r['tag_name']} is not a stable Magisk release")
+          apks = [a for a in r["assets"] if re.fullmatch(r"Magisk-v[0-9][0-9.]*\.apk", a["name"])]
+          if len(apks) != 1:
+              sys.exit(f"::error::expected one Magisk-v*.apk in {r['tag_name']}, found {[a['name'] for a in r['assets']]}")
+          a = apks[0]
+          # GitHub reports a digest for assets uploaded since mid-2025; older assets have none,
+          # and then the HTTPS download plus the APK signature check below are what we rely on.
+          d = a.get("digest") or ""
+          if d and not re.fullmatch(r"sha256:[0-9a-f]{64}", d):
+              sys.exit(f"::error::unexpected digest {d!r} for {a['name']}")
+          with open("magisk.env", "w") as f:
+              f.write(f"MAGISK_VERSION={r['tag_name']}\nMAGISK_APK={a['name']}\nMAGISK_URL={a['browser_download_url']}\n"
+                      f"MAGISK_DIGEST={d[7:]}\nMAGISK_PAGE={r['html_url']}\n")
+          PY
+          cat magisk.env; source magisk.env
+          [[ "$MAGISK_URL" == https://github.com/topjohnwu/Magisk/releases/download/* ]] || { echo "::error::unexpected URL $MAGISK_URL"; exit 1; }
+          curl -fsSL --retry 5 -o "$MAGISK_APK" "$MAGISK_URL"
+          MAGISK_SHA256="$(sha256sum "$MAGISK_APK" | cut -d' ' -f1)"
+          if [[ -n "$MAGISK_DIGEST" ]]; then
+            [[ "$MAGISK_SHA256" == "$MAGISK_DIGEST" ]] || { echo "::error::SHA-256 differs from GitHub's digest"; exit 1; }
+            match="matches the digest GitHub reports for the upstream release asset"
+          else
+            match="was downloaded over HTTPS from the upstream release (GitHub reports no digest for this older asset)"
+          fi
+          { echo "MAGISK_SHA256=$MAGISK_SHA256"; echo "MAGISK_MATCH=\"$match\""; } >> magisk.env
+
+          # A correctly signed APK (any tampering after signing fails this).
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$bt/apksigner" verify --print-certs "$MAGISK_APK" | tee signer.txt
+          grep -m1 'certificate SHA-256 digest' signer.txt | sed 's/.*digest: //' > signer.sha256
+
+          # The recovery installer and the ARM binaries for both Experience UI targets:
+          # the arm64 GSI and the 32-bit ARM Galaxy Tab S 10.5.
+          unzip -Z1 "$MAGISK_APK" > contents.txt
+          for p in META-INF/com/google/android/update-binary META-INF/com/google/android/updater-script \
+                   lib/arm64-v8a/libmagiskboot.so lib/armeabi-v7a/libmagiskboot.so \
+                   lib/arm64-v8a/libmagiskinit.so lib/armeabi-v7a/libmagiskinit.so; do
+            grep -qx "$p" contents.txt || { echo "::error::$MAGISK_APK has no $p"; exit 1; }
+          done
+          # The uninstaller is chosen by file name: the installer checks for "uninstall".
+          unzip -p "$MAGISK_APK" META-INF/com/google/android/update-binary | grep -q uninstall \
+            || { echo "::error::update-binary no longer selects uninstall by file name"; exit 1; }
+
+          mkdir assets
+          v="$MAGISK_VERSION"
+          cp "$MAGISK_APK" "assets/Magisk-$v.apk"
+          cp "$MAGISK_APK" "assets/Magisk-$v.zip"
+          cp "$MAGISK_APK" "assets/Magisk-uninstall.zip"
+          { echo "MAGISK_SIGNER=$(cat signer.sha256)"; } >> magisk.env
+
+      - name: Publish the beta (pre-release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source magisk.env
+          python3 - <<PY
+          notes = open("docs/releases/experience-ui-root-beta.md").read()
+          notes = notes.replace("@MAGISK_VERSION@", "$MAGISK_VERSION").replace("@MAGISK_PAGE@", "$MAGISK_PAGE")
+          notes = notes.replace("@MAGISK_SHA256@", "$MAGISK_SHA256").replace("@MAGISK_SIGNER@", "$MAGISK_SIGNER")
+          notes = notes.replace("@MAGISK_MATCH@", "$MAGISK_MATCH")
+          assert "@" + "MAGISK" not in notes
+          open("release-notes.md", "w").write(notes)
+          open("assets/README.md", "w").write(notes)
+          PY
+          ( cd assets && sha256sum ./* | sed 's# \./# #' > SHA256SUMS )
+          cat assets/SHA256SUMS
+          bash scripts/ci/publish-release.sh '${{ inputs.tag }}' "Experience UI 1.0.2 Beta - root (Magisk $MAGISK_VERSION)" \
+            release-notes.md assets true false

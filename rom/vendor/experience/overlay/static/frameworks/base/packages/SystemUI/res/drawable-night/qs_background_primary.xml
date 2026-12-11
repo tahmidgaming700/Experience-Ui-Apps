@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The Experience UI Project. Licensed under the Apache License, Version 2.0. -->
+<!-- Quick settings panel: a Liquid Glass pane. Android 11 cannot blur what is behind the
+     shade, so the glass is a translucent body (denser at the top), a specular band along
+     the top edge and a lit rim. Colours are literal (no overlay-internal references);
+     the radius follows the framework dialog radius like the AOSP drawable. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android">
+    <layer-list>
+        <item>
+            <shape>
+                <gradient android:angle="270" android:startColor="#D9262A36" android:endColor="#BF12141C"/>
+                <corners android:radius="?android:attr/dialogCornerRadius"/>
+            </shape>
+        </item>
+        <item>
+            <shape>
+                <gradient android:angle="270" android:startColor="#24FFFFFF" android:centerColor="#00FFFFFF" android:endColor="#00FFFFFF" android:centerY="0.22"/>
+                <corners android:radius="?android:attr/dialogCornerRadius"/>
+            </shape>
+        </item>
+        <item>
+            <shape>
+                <solid android:color="#00000000"/>
+                <stroke android:width="1dp" android:color="#47FFFFFF"/>
+                <corners android:radius="?android:attr/dialogCornerRadius"/>
+            </shape>
+        </item>
+    </layer-list>
+</inset>

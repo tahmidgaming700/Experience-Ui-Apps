@@ -1,0 +1,181 @@
+#!/sbin/sh
+#
+# Experience UI 2.0 (Android 12) installer for the Huawei Y9 2019 (JKM-LX2), TWRP.
+# Args: $1 = recovery API version, $2 = command pipe fd, $3 = zip path.
+#
+# The 1.x installer (update-binary) plus two things for the Android 12 build:
+#   * it refuses to install unless the phone's vendor is VNDK 28 (EMUI 9.1, Android 9):
+#     the image keeps only the v28 VNDK (and vndk.current); v29-v31 were removed to fit.
+#     A vendor without ro.vndk.version is accepted only if its own build.prop says Android 9
+#     (ro.vendor.build.version.sdk=28, or ro.build.version.sdk=28 in /vendor/build.prop);
+#   * it never wipes data and never asks for a wipe: upgrading from Experience UI 1.x
+#     (Android 11) keeps apps and data (a dirty upgrade, untested). This phone's TWRP cannot
+#     decrypt /data, so it cannot back Data up: the user is told to back up files and app data
+#     from Android first. Format Data is only mentioned as the last resort if the phone does not
+#     boot afterwards (a System restore alone is unlikely to bring 1.x back over upgraded data).
+#
+# Writes ONLY the system partition. vbmeta, kernel, ramdisk, recovery and data are not
+# touched (the official vbmeta and the stock kernel stay as they are).
+# Before writing anything it checks the image fits the system partition; it streams the
+# image from the zip (TWRP's /tmp is RAM, too small for it) and then verifies the written
+# partition against the image's SHA-256.
+#
+OUTFD="$2"
+ZIP="$3"
+IMG_BYTES=@IMAGE_BYTES@
+IMG_SHA256=@IMAGE_SHA256@
+
+ui_print() { echo "ui_print $1" >> /proc/self/fd/$OUTFD; echo "ui_print" >> /proc/self/fd/$OUTFD; }
+abort()    { ui_print " "; ui_print "ERROR: $1"; exit 1; }
+
+ui_print " "
+ui_print "============================================"
+ui_print " @TITLE@"
+ui_print " Huawei Y9 2019 (JKM-LX2)"
+ui_print "============================================"
+ui_print " "
+
+ui_print "Your data is kept: this installer writes only"
+ui_print "the system partition and wipes nothing."
+ui_print "Upgrading from Experience UI 1.x (Android 11)"
+ui_print "keeps your apps and data. It is a dirty upgrade"
+ui_print "to Android 12 that has not been tested."
+ui_print "This TWRP cannot back up Data (it cannot decrypt"
+ui_print "it): back up your files and app data from"
+ui_print "Android first (microSD card or a computer)."
+ui_print " "
+
+DEV="$(getprop ro.product.device 2>/dev/null) $(getprop ro.build.product 2>/dev/null)"
+case "$DEV" in
+    *jkm*|*JKM*) ;;
+    *) ui_print "Note: recovery reports device '$DEV' (expected jkm)."
+       ui_print "Continuing only if the system partition fits the image." ;;
+esac
+
+# --- vendor must be VNDK 28 (EMUI 9.1 / Android 9) -----------------------------------
+# Read ro.vndk.version from the vendor partition, mounted read-only here (TWRP may or may not
+# have it mounted already). Android 9 vendors keep it in /vendor/build.prop or
+# /vendor/default.prop; default.prop is read first and build.prop wins, like init. If neither
+# has it, TWRP's own getprop is asked. If ro.vndk.version is still absent, the vendor's own
+# Android version is accepted instead: ro.vendor.build.version.sdk (default.prop/build.prop) or
+# ro.build.version.sdk in /vendor/build.prop must be 28 (Android 9 = VNDK 28). Any other value,
+# or nothing at all, refuses: nothing is written.
+VMNT=/tmp/experience-vendor
+VMOUNTED=0
+VNDK=""
+VSDK=""
+read_vndk() {
+    for f in "$1/default.prop" "$1/build.prop"; do
+        [ -f "$f" ] || continue
+        v="$(grep -m1 '^ro\.vndk\.version=' "$f" 2>/dev/null | cut -d= -f2 | tr -d ' \r')"
+        [ -n "$v" ] && VNDK="$v"
+    done
+}
+read_vsdk() {
+    for f in "$1/default.prop" "$1/build.prop"; do
+        [ -f "$f" ] || continue
+        v="$(grep -m1 '^ro\.vendor\.build\.version\.sdk=' "$f" 2>/dev/null | cut -d= -f2 | tr -d ' \r')"
+        [ -n "$v" ] && VSDK="$v"
+    done
+    if [ -z "$VSDK" ] && [ -f "$1/build.prop" ]; then
+        v="$(grep -m1 '^ro\.build\.version\.sdk=' "$1/build.prop" 2>/dev/null | cut -d= -f2 | tr -d ' \r')"
+        [ -n "$v" ] && VSDK="$v"
+    fi
+}
+VDEV=""
+for p in /dev/block/by-name/vendor /dev/block/bootdevice/by-name/vendor; do
+    [ -e "$p" ] && { VDEV="$(readlink -f "$p")"; break; }
+done
+if [ -n "$VDEV" ]; then
+    mkdir -p "$VMNT"
+    if mount -o ro -t ext4 "$VDEV" "$VMNT" 2>/dev/null || mount -o ro "$VDEV" "$VMNT" 2>/dev/null; then
+        VMOUNTED=1
+        read_vndk "$VMNT"
+        read_vsdk "$VMNT"
+    fi
+fi
+# Fall back to a vendor TWRP already mounted.
+[ -n "$VNDK" ] || read_vndk /vendor
+[ -n "$VSDK" ] || read_vsdk /vendor
+[ "$VMOUNTED" = 1 ] && umount "$VMNT" 2>/dev/null
+# Last resort: the property as TWRP itself loaded it (TWRP trees built against the stock
+# vendor import its properties).
+if [ -z "$VNDK" ]; then
+    v="$(getprop ro.vndk.version 2>/dev/null | tr -d ' \r')"
+    [ -n "$v" ] && VNDK="$v"
+fi
+ui_print "Vendor VNDK version: ${VNDK:-not set}"
+# No ro.vndk.version anywhere: an Android 9 vendor (SDK 28) is VNDK 28.
+if [ -z "$VNDK" ] && [ "$VSDK" = "28" ]; then
+    ui_print "Vendor Android SDK: 28 (Android 9) -> VNDK 28"
+    VNDK=28
+fi
+if [ "$VNDK" != "28" ]; then
+    abort "this build needs the stock EMUI 9.1 vendor (VNDK 28); this phone's vendor reports VNDK '${VNDK:-nothing}', SDK '${VSDK:-nothing}'. Nothing was written."
+fi
+
+# What is installed now (informational only; nothing depends on it and nothing is wiped).
+OLD_SDK=""
+for f in /system_root/system/build.prop /system/system/build.prop /system/build.prop; do
+    [ -f "$f" ] && { OLD_SDK="$(grep -m1 '^ro\.build\.version\.sdk=' "$f" | cut -d= -f2 | tr -d ' \r')"; break; }
+done
+if [ "$OLD_SDK" = "30" ]; then
+    ui_print "The installed system is Android 11 (API 30)."
+    ui_print "Upgrading it to Android 12: apps and data are kept."
+    ui_print "Continue only if your files are backed up."
+    ui_print " "
+fi
+
+SYS=""
+for p in /dev/block/by-name/system /dev/block/bootdevice/by-name/system; do
+    [ -e "$p" ] && { SYS="$(readlink -f "$p")"; break; }
+done
+[ -n "$SYS" ] || abort "no system partition found (by-name/system). Nothing was written."
+
+PART_BYTES="$(blockdev --getsize64 "$SYS" 2>/dev/null)"
+case "$PART_BYTES" in ''|*[!0-9]*) abort "cannot read the size of $SYS. Nothing was written." ;; esac
+ui_print "System partition: $SYS ($PART_BYTES bytes)"
+ui_print "Image:            $IMG_BYTES bytes"
+[ "$PART_BYTES" -ge "$IMG_BYTES" ] || abort "the image is larger than the system partition. Nothing was written."
+
+ZIP_BYTES="$(unzip -l "$ZIP" system.img 2>/dev/null | awk '$NF=="system.img"{print $1; exit}')"
+[ "$ZIP_BYTES" = "$IMG_BYTES" ] || abort "system.img in the zip is '$ZIP_BYTES' bytes, expected $IMG_BYTES. Nothing was written."
+
+# Dry run: read the whole image out of the zip and check it, so a recovery whose unzip
+# cannot handle this 2.5 GB (zip64) entry stops here, before the partition is touched.
+ui_print " "
+ui_print "Checking the image inside the zip (a few minutes)..."
+GOT="$(unzip -p "$ZIP" system.img | sha256sum | cut -d' ' -f1)"
+[ "$GOT" = "$IMG_SHA256" ] || abort "the image read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
+ui_print "Image OK."
+
+# Unmount system if TWRP mounted it.
+for m in /system_root /system /mnt/system; do umount "$m" 2>/dev/null; done
+
+ui_print " "
+ui_print "Writing Experience UI to $SYS (a few minutes)..."
+unzip -p "$ZIP" system.img | dd of="$SYS" bs=4194304 2>/dev/null
+sync
+
+ui_print "Verifying the written system partition..."
+GOT="$(head -c "$IMG_BYTES" "$SYS" | sha256sum | cut -d' ' -f1)"
+if [ "$GOT" != "$IMG_SHA256" ]; then
+    ui_print " "
+    ui_print "ERROR: the written system does not match the image."
+    ui_print "  expected $IMG_SHA256"
+    ui_print "  got      $GOT"
+    ui_print "Do not reboot. Flash this zip again, or restore your TWRP backup of System."
+    exit 1
+fi
+ui_print "Verified (SHA-256 matches)."
+ui_print " "
+ui_print "Done. Data was kept; vbmeta, kernel and data"
+ui_print "were not changed. Tap Reboot System (the first"
+ui_print "Android 12 boot takes longer)."
+ui_print " "
+ui_print "If the phone does not boot after the upgrade:"
+ui_print "restoring a TWRP System backup alone is unlikely"
+ui_print "to bring 1.x back (this TWRP cannot back up Data)."
+ui_print "The last resort is then Wipe > Format Data,"
+ui_print "which erases everything on the phone."
+exit 0
