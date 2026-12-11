@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Describe an unmodified Pixel Experience 12.1 base image for the pure JKM-LX2 build.
+
+The JKM-LX2 personal build ("pe12-pure") is ponces' Pixel Experience 12.1 slim GSI as released,
+with nothing from Experience UI added: no Experience apps (not even Experience Settings), no
+overlays, boot animation, sounds or ro.experience.* properties, and no phh-su. Only what the
+phone's system partition needs is removed (scripts/gsi/devices/jkm-lx2/remove-pe-pure.txt, by
+fit-device-image.py --pure-base).
+
+fit-device-image.py takes the source build's repack-manifest.json (--gsi-manifest). A pure base
+has none, so this writes the equivalent from the raw base image itself (read with debugfs,
+read-only): the base's fingerprint, security patch level and Android version, the SHA-256 of
+the downloaded base file, and a build number for the OTA manifest. The build number must sort
+above every Experience UI 2.0 build (EXP2.0.0.<id>.userdebug), because the updater compares
+build numbers as strings: EXP2.1.0.<id>.pe.
+
+  pe-pure-base-manifest.py --image pe.img --base-file PixelExperience_...img.xz \
+      --base-sha256 <sha256 of --base-file> --build-id 202612111700 --out base-manifest.json
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+PROFILE = "pe12-pure"
+VERSION = "2.1"
+BUILD_PREFIX = "EXP2.1.0"
+PROP_FILES = ("/system/build.prop", "/system/system_ext/etc/build.prop", "/system/product/etc/build.prop")
+
+
+def parse_props(text):
+    props = {}
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            props[k] = v  # later definitions win, like init
+    return props
+
+
+def cat(image, path):
+    r = subprocess.run(["debugfs", "-R", f'cat "{path}"', image], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else ""
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--image", required=True, help="the raw base system image (read only)")
+    ap.add_argument("--base-file", required=True, help="name of the downloaded base file (e.g. the .img.xz)")
+    ap.add_argument("--base-sha256", required=True, help="SHA-256 of --base-file as verified after download")
+    ap.add_argument("--base-label", default="ponces' Pixel Experience 12.1 slim GSI (treble_build_pe v416, "
+                                             "arm64 A/B, 2022-11-17), unmodified")
+    ap.add_argument("--build-id", required=True, help="UTC timestamp YYYYMMDDHHMM")
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args()
+    if not re.fullmatch(r"\d{12}", a.build_id):
+        sys.exit("--build-id must be a UTC timestamp YYYYMMDDHHMM")
+    if not re.fullmatch(r"[0-9a-f]{64}", a.base_sha256):
+        sys.exit("--base-sha256 must be 64 lower-case hex digits")
+
+    props = {}
+    for p in PROP_FILES:
+        props.update(parse_props(cat(a.image, p)))
+    if props.get("ro.build.version.sdk") != "32" or props.get("ro.build.version.release") != "12":
+        sys.exit(f"not an Android 12L (SDK 32) image: sdk {props.get('ro.build.version.sdk')!r}")
+    exp = sorted(k for k in props if k.startswith("ro.experience."))
+    if exp:
+        sys.exit("the base image already has Experience properties (" + ", ".join(exp[:5]) + "); "
+                 "start from the upstream Pixel Experience image")
+    fp = props.get("ro.build.fingerprint") or props.get("ro.system.build.fingerprint", "")
+    patch = props.get("ro.build.version.security_patch", "")
+    if not fp or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", patch):
+        sys.exit("the base image has no fingerprint or security patch level")
+
+    manifest = {
+        "build_number": f"{BUILD_PREFIX}.{a.build_id}.pe",
+        "build_id": a.build_id,
+        "edition": "Pixel Experience (pure)",
+        "base_image": os.path.basename(a.base_file),
+        "base_image_sha256": a.base_sha256,
+        "base_description": a.base_label,
+        "removed": [],
+        "installed_apps": {},
+        "overlays": [],
+        "image_bytes": os.path.getsize(a.image),
+        "profile": PROFILE,
+        "version": VERSION,
+        "android_version": props.get("ro.build.version.release", ""),
+        "sdk": int(props["ro.build.version.sdk"]),
+        "base_fingerprint": fp,
+        "security_patch": patch,
+        "base_build_type": props.get("ro.build.type", ""),
+        "experience_components": "none: no Experience apps, overlays, boot animation, sounds, "
+                                 "properties or phh-su; only removals to fit the partition",
+        "privapp_permissions": None,
+    }
+    with open(a.out, "w") as f:
+        json.dump(manifest, f, indent=2)
+    print(f"{a.out}: {manifest['build_number']} ({fp}, patch {patch})")
+
+
+if __name__ == "__main__":
+    main()

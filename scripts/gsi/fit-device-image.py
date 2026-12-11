@@ -26,6 +26,14 @@ the build) and each is logged with the bytes it held in repack-manifest.json
 ("removed_for_device"). The OTA manifest URL must name the image's Android version:
 experience-ui-11-<device>.json for Android 11 (1.x), experience-ui-12-<device>.json for 12 (2.0).
 
+With --pure-base (opt-in, used by the JKM-LX2 personal pure Pixel Experience 12.1 build) the
+image is an unmodified upstream base (ponces' PE 12.1 slim GSI as released), not an Experience
+GSI: its properties are not touched (no ro.experience.updater.uri, no ro.experience.device;
+--ota-manifest-url is refused), and an image with the read-only "shared_blocks" deduplication is
+accepted: the working copy is grown by --unshare-grow-mb and unshared with
+e2fsck -E unshare_blocks exactly as repack-gsi.py does, then --remove, --dedup and the fit run as
+usual. --gsi-manifest is then the base manifest written by scripts/gsi/pe-pure-base-manifest.py.
+
   fit-device-image.py --image system.img --gsi-manifest repack-manifest.json \
       --device jkm-lx2 --partition-bytes 2508193792 \
       --ota-manifest-url https://.../experience-ui-11-jkm-lx2.json --out OUT_DIR
@@ -172,7 +180,7 @@ def main():
     ap.add_argument("--device", required=True, help="device codename, e.g. jkm-lx2")
     ap.add_argument("--device-label", default="", help="human name, e.g. 'Huawei Y9 2019 (JKM-LX2)'")
     ap.add_argument("--partition-bytes", type=int, required=True, help="exact size of the device's system partition")
-    ap.add_argument("--ota-manifest-url", required=True)
+    ap.add_argument("--ota-manifest-url", help="required unless --pure-base")
     ap.add_argument("--min-free-mb", type=int, default=16, help="free space the fitted filesystem must keep")
     ap.add_argument("--dedup", action="store_true",
                     help="re-deduplicate with ext4-dedup.c (needs libext2fs-dev); the result mounts read-only only")
@@ -182,8 +190,18 @@ def main():
                          "(same comparison, needs scratch space for the largest entry instead of the whole image)")
     ap.add_argument("--remove", action="append", default=[], metavar="PATH",
                     help="delete this path from the image before fitting (repeatable; each must exist)")
+    ap.add_argument("--pure-base", action="store_true",
+                    help="the image is an unmodified upstream base (no Experience properties): leave build.prop "
+                         "alone, accept shared_blocks (unshared after growing by --unshare-grow-mb)")
+    ap.add_argument("--unshare-grow-mb", type=int, default=1024,
+                    help="with --pure-base: room added before e2fsck -E unshare_blocks (default 1024, as repack-gsi.py)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    if a.pure_base:
+        if a.ota_manifest_url:
+            ap.error("--pure-base leaves the image's properties alone: do not pass --ota-manifest-url")
+    elif not a.ota_manifest_url:
+        ap.error("the following arguments are required: --ota-manifest-url")
 
     for tool in ("debugfs", "e2fsck", "resize2fs", "dumpe2fs"):
         if not shutil.which(tool):
@@ -192,7 +210,10 @@ def main():
     bp = subprocess.run(["debugfs", "-R", 'cat "/system/build.prop"', a.image], capture_output=True, text=True).stdout
     rel = re.findall(r"^ro\.build\.version\.release=(\d+)", bp, re.M)
     android = rel[-1] if rel else "11"
-    if not a.ota_manifest_url.startswith("https://") or not a.ota_manifest_url.endswith(f"experience-ui-{android}-{a.device}.json"):
+    if a.pure_base:
+        if "ro.experience." in bp:
+            sys.exit("--pure-base: the image has ro.experience.* properties; start from the upstream base image")
+    elif not a.ota_manifest_url.startswith("https://") or not a.ota_manifest_url.endswith(f"experience-ui-{android}-{a.device}.json"):
         sys.exit(f"OTA manifest URL must be https://.../experience-ui-{android}-{a.device}.json")
     for p in a.remove:
         if not p.startswith("/system/") or ".." in p.split("/") or p.rstrip("/") in ("/system", ""):
@@ -214,6 +235,20 @@ def main():
         shutil.copyfile(a.image, image)
         sb = superblock(image)
         bs = sb["block_size"]
+        unshared = False
+        if "shared_blocks" in sb["features"] and a.pure_base:
+            # As repack-gsi.py: grow, then remove the read-only block sharing so debugfs can edit.
+            with open(image, "r+b") as f:
+                f.truncate(os.path.getsize(image) + a.unshare_grow_mb * 1024 * 1024)
+            subprocess.run(["resize2fs", "-f", image], check=True, capture_output=True)
+            r = subprocess.run(["e2fsck", "-fy", "-E", "unshare_blocks", image], capture_output=True, text=True)
+            if r.returncode not in (0, 1):
+                sys.exit("e2fsck unshare_blocks failed:\n" + r.stdout[-2000:])
+            sb = superblock(image)
+            if "shared_blocks" in sb["features"]:
+                sys.exit("e2fsck -E unshare_blocks left the shared_blocks feature set")
+            unshared = True
+            log(f"grown by {a.unshare_grow_mb} MiB and unshared: {sb['blocks'] - sb['free']} blocks used")
         if "shared_blocks" in sb["features"]:
             sys.exit("image uses shared_blocks; expected the unshared GSI produced by repack-gsi.py")
         if a.partition_bytes % bs:
@@ -225,23 +260,26 @@ def main():
 
         # --- properties: this device's OTA manifest ---
         fs = rp.Fs(image, work)
+        if a.pure_base:
+            log("pure base: build.prop left unchanged (no Experience properties)")
         prop = "/system/build.prop"
-        local = os.path.join(work, "build.prop")
-        subprocess.run(["debugfs", "-R", f'dump "{prop}" "{local}"', image], check=True, capture_output=True)
-        text = open(local).read()
-        old = re.findall(r"^ro\.experience\.updater\.uri=.*$", text, re.M)
-        if len(old) != 1:
-            sys.exit(f"expected one ro.experience.updater.uri in {prop}, found {len(old)}")
-        if "ro.experience.device=" in text:
-            sys.exit(f"{prop} already has ro.experience.device; start from the GSI image")
-        text = text.replace(old[0], f"ro.experience.updater.uri={a.ota_manifest_url}")
-        text = text.rstrip("\n") + f"\nro.experience.device={a.device}\n"
-        open(local, "w").write(text)
-        tmp_name = prop + ".experience-new"
-        fs.write(local, tmp_name, prop)
-        fs.cmds += [f'rm "{prop}"', f'ln "{tmp_name}" "{prop}"', f'unlink "{tmp_name}"']
-        fs.commit()
-        log(f"ro.experience.updater.uri -> {a.ota_manifest_url}")
+        if not a.pure_base:
+            local = os.path.join(work, "build.prop")
+            subprocess.run(["debugfs", "-R", f'dump "{prop}" "{local}"', image], check=True, capture_output=True)
+            text = open(local).read()
+            old = re.findall(r"^ro\.experience\.updater\.uri=.*$", text, re.M)
+            if len(old) != 1:
+                sys.exit(f"expected one ro.experience.updater.uri in {prop}, found {len(old)}")
+            if "ro.experience.device=" in text:
+                sys.exit(f"{prop} already has ro.experience.device; start from the GSI image")
+            text = text.replace(old[0], f"ro.experience.updater.uri={a.ota_manifest_url}")
+            text = text.rstrip("\n") + f"\nro.experience.device={a.device}\n"
+            open(local, "w").write(text)
+            tmp_name = prop + ".experience-new"
+            fs.write(local, tmp_name, prop)
+            fs.cmds += [f'rm "{prop}"', f'ln "{tmp_name}" "{prop}"', f'unlink "{tmp_name}"']
+            fs.commit()
+            log(f"ro.experience.updater.uri -> {a.ota_manifest_url}")
 
         # --- device-specific removals (opt-in) ---
         removed_for_device = []
@@ -329,6 +367,11 @@ def main():
             "free_bytes": sb["free"] * bs,
             "ota_manifest_url": a.ota_manifest_url,
         })
+        if a.pure_base:
+            # No updater in a pure base: no OTA manifest URL in the image.
+            del manifest["ota_manifest_url"]
+            manifest["pure_base"] = {"properties_unchanged": True, "unshared_blocks": unshared,
+                                     "unshare_grow_mb": a.unshare_grow_mb if unshared else 0}
         if a.remove:
             manifest["removed_for_device"] = removed_for_device
         with open(os.path.join(a.out, "repack-manifest.json"), "w") as f:

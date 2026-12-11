@@ -18,6 +18,11 @@ IMPORTANT, and printed in the bundled README:
 
   make-flashable-zip.py --image system.img --out DIR --name NAME
       --pk8 testkey.pk8 --cert testkey.x509.pem --apksigner PATH [--manifest repack-manifest.json]
+
+--recovery-image IMG (opt-in, used only by the JKM-LX2 personal pure Pixel Experience build with
+--update-binary scripts/gsi/devices/jkm-lx2/update-binary-pe-pure) also stores IMG as recovery.img
+(before system.img) and fills @RECOVERY_BYTES@ and @RECOVERY_SHA256@ in the installer. Without it
+the zip is exactly as before, and an installer that names @RECOVERY_ placeholders is refused.
 """
 import argparse
 import hashlib
@@ -297,6 +302,8 @@ def main():
     ap.add_argument("--update-binary", help="device installer template replacing the generic one; "
                     "@IMAGE_BYTES@, @IMAGE_SHA256@ and @TITLE@ are filled in")
     ap.add_argument("--readme", help="README template replacing the generic one ({name} is filled in)")
+    ap.add_argument("--recovery-image", help="also package this recovery image as recovery.img and fill "
+                    "@RECOVERY_BYTES@ / @RECOVERY_SHA256@ (opt-in; needs --update-binary)")
     ap.add_argument("--title", default="Experience UI 1.0.3 (Android 11 GSI)")
     ap.add_argument("--profile", choices=sorted(PROFILES), default="lineage18",
                     help="generic installer texts: lineage18 (1.0.3, Android 11, default) or pe12 (2.0, Android 12)")
@@ -319,6 +326,18 @@ def main():
                          .replace("@IMAGE_SHA256@", sha.hexdigest()).replace("@TITLE@", a.title))
         if "@" + "IMAGE_" in update_binary or "@TITLE@" in update_binary:
             sys.exit("unfilled placeholder in " + (a.update_binary or "the generic installer"))
+    if a.recovery_image:
+        if not a.update_binary or "@RECOVERY_SHA256@" not in update_binary:
+            sys.exit("--recovery-image needs an --update-binary that checks @RECOVERY_SHA256@")
+        with open(a.recovery_image, "rb") as f:
+            rec = f.read()
+        if rec[:8] != b"ANDROID!":
+            sys.exit(f"{a.recovery_image} is not an Android boot image (no ANDROID! magic)")
+        update_binary = (update_binary.replace("@RECOVERY_BYTES@", str(len(rec)))
+                         .replace("@RECOVERY_SHA256@", hashlib.sha256(rec).hexdigest()))
+    if "@" + "RECOVERY_" in update_binary:
+        sys.exit("unfilled @RECOVERY_ placeholder in " + (a.update_binary or "the generic installer")
+                 + " (pass --recovery-image)")
     if a.readme:
         readme = open(a.readme).read()
     updater_script = f'ui_print("{a.title}");\nui_print("Installation is handled by update-binary.");\n'
@@ -332,6 +351,8 @@ def main():
         z.writestr("experience-README.txt", readme.format(name=a.name))
         if a.manifest and os.path.isfile(a.manifest):
             z.write(a.manifest, "experience-build-info.json")
+        if a.recovery_image:
+            z.write(a.recovery_image, "recovery.img")
         # The payload last, stored at a predictable name for the installer and fastboot.
         z.write(a.image, "system.img")
 

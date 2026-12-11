@@ -1,0 +1,324 @@
+#!/sbin/sh
+# shellcheck shell=sh
+#
+# Pixel Experience 12.1 (pure) + new recovery, personal build for the Huawei Y9 2019 (JKM-LX2).
+# TWRP installer. Args: $1 = recovery API version, $2 = command pipe fd, $3 = zip path.
+#
+# THIS ERASES THE WHOLE PHONE (internal storage, apps, accounts). The microSD card is not erased.
+#
+# What it does, in this order:
+#   1. checks, before anything is written: TWRP reports the device jkm (JKM-LX*); the vendor is
+#      the stock EMUI 9.1 vendor (VNDK 28, same rule and fallback as update-binary-2.0); the
+#      system and recovery_ramdisk partitions exist and are large enough; /cache can be mounted
+#      and written; both images in the zip have the expected size, and the whole of each,
+#      read out of the zip, matches its SHA-256 (dry run);
+#   2. writes system.img to the system partition (streamed from the zip) and verifies it;
+#   3. writes recovery.img (the new stock-style recovery, a TWRP build) to recovery_ramdisk and
+#      verifies it (SHA-256 of the written bytes);
+#   4. writes /cache/recovery/openrecoveryscript with four TWRP OpenRecoveryScript commands
+#      (spellings as parsed by TWRP android-11 openrecoveryscript.cpp):
+#        format data     (TWRP Format Data: erases /data, internal storage included)
+#        cmd <check>     (see ERASE CHECK below)
+#        wipe cache
+#        reboot system
+#      and, next to it, the script for a failed erase (/cache/recovery/experience-erase-failed);
+#   5. reboots to recovery the way TWRP's own Reboot > Recovery does
+#      (setprop sys.powerctl reboot,recovery). The NEW recovery starts, finds the script, formats
+#      data, wipes cache and reboots into Pixel Experience. If the restart has not happened 30 s
+#      later, it exits NON-ZERO on purpose: a TWRP running this zip from an OpenRecoveryScript
+#      reboots to system after a successful install, which would start Android on the old data.
+#
+# ERASE CHECK: TWRP ignores the result of "format data" (and of "wipe cache") and reboots to
+# system after the script anyway. So the "cmd" line, run by TWRP right after the format, mounts
+# /data and looks for /data/system, /data/data and /data/app, which only Android creates (a
+# format never does). If any is still there, the erase failed: it makes the prepared
+# erase-failed script the next OpenRecoveryScript and restarts into recovery before "reboot
+# system" is reached. That script prints what happened and stops with an error, so the new
+# recovery stays on its main list ("Installation failed.") instead of starting Pixel Experience
+# on the old data; Factory data reset there runs Format Data again. TWRP deletes each script
+# from /cache before running it, so this cannot loop.
+# It sends progress/set_progress lines so the recovery's progress bar moves.
+#
+# It never writes vendor, boot/kernel, vbmeta, userdata (the erase is TWRP's Format Data, run by
+# the new recovery), Huawei's rescue recovery partitions or the microSD card. If a check fails,
+# it stops before writing anything. If the system write verifies but the recovery write does
+# not, it stops before the erase script is written and says how to recover.
+#
+# The EXP_TEST_* variables exist only for the off-device test (tests/rom/test_pe_pure.py), which
+# runs this script against files instead of block devices. TWRP never sets them, so on the phone
+# every path below is the real one.
+OUTFD="$2"
+ZIP="$3"
+IMG_BYTES=@IMAGE_BYTES@
+IMG_SHA256=@IMAGE_SHA256@
+REC_BYTES=@RECOVERY_BYTES@
+REC_SHA256=@RECOVERY_SHA256@
+
+BYNAME_DIRS="${EXP_TEST_BYNAME_DIRS:-/dev/block/by-name /dev/block/bootdevice/by-name}"
+VENDOR_DIR="${EXP_TEST_VENDOR_DIR:-/vendor}"
+CACHE_DIR="${EXP_TEST_CACHE_DIR:-/cache}"
+TMP_DIR="${EXP_TEST_TMP_DIR:-/tmp}"
+MOUNTS="${EXP_TEST_MOUNTS:-/proc/mounts}"
+ORS="$CACHE_DIR/recovery/openrecoveryscript"
+ORS_FAILED="$CACHE_DIR/recovery/experience-erase-failed"
+# The ERASE CHECK line of the OpenRecoveryScript, run by the new recovery's shell
+# (/system/bin/sh -c) right after "format data". Phone paths on purpose: TWRP runs it, not this
+# installer. One line, under TWRP's 512-byte script line limit.
+ORS_CHECK='cmd mount /data 2>/dev/null; if [ -e /data/system ] || [ -e /data/data ] || [ -e /data/app ]; then mv -f /cache/recovery/experience-erase-failed /cache/recovery/openrecoveryscript; sync; setprop sys.powerctl reboot,recovery; sleep 60; fi'
+
+ui_print() { echo "ui_print $1" >> "/proc/self/fd/$OUTFD"; echo "ui_print" >> "/proc/self/fd/$OUTFD"; }
+abort()    { ui_print " "; ui_print "ERROR: $1"; exit 1; }
+# Progress for the recovery's bar (TWRP twinstall.cpp: "progress <portion> <seconds>" starts the
+# next portion of the bar, "set_progress <fraction>" fills the current portion). Only display.
+progress()     { echo "progress $1 0" >> "/proc/self/fd/$OUTFD"; }
+set_progress() { echo "set_progress $1" >> "/proc/self/fd/$OUTFD"; }
+
+# The partition node for a GPT name, resolved like the 2.0 installer (empty if none).
+part() {
+    for d in $BYNAME_DIRS; do
+        [ -e "$d/$1" ] && { readlink -f "$d/$1"; return 0; }
+    done
+    return 0
+}
+size_of() {
+    s="$(blockdev --getsize64 "$1" 2>/dev/null)"
+    case "$s" in ''|*[!0-9]*) echo "" ;; *) echo "$s" ;; esac
+}
+zip_size() { unzip -l "$ZIP" "$1" 2>/dev/null | awk -v n="$1" '$NF==n{print $1; exit}'; }
+
+ui_print " "
+ui_print "============================================"
+ui_print " @TITLE@"
+ui_print " Huawei Y9 2019 (JKM-LX2) - personal build"
+ui_print "============================================"
+ui_print " "
+ui_print "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+ui_print "!!  THIS ERASES THE WHOLE PHONE:          !!"
+ui_print "!!  internal storage, apps and accounts.  !!"
+ui_print "!!  The microSD card is not erased.       !!"
+ui_print "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+ui_print " "
+ui_print "It writes Pixel Experience 12.1 to system and a"
+ui_print "new recovery to recovery_ramdisk, then restarts"
+ui_print "into the new recovery, which runs Format Data"
+ui_print "and starts Pixel Experience. Not boot-tested:"
+ui_print "nobody has run this on a phone yet."
+ui_print " "
+progress 0.05
+
+# --- 1. checks: nothing is written until all of them pass ------------------------------------
+DEV="$(getprop ro.product.device 2>/dev/null) $(getprop ro.build.product 2>/dev/null) $(getprop ro.product.model 2>/dev/null)"
+case "$DEV" in
+    *jkm*|*JKM*) ui_print "Device: $DEV" ;;
+    *) abort "this zip is only for the Huawei Y9 2019 (JKM-LX*); the recovery reports '$DEV'. Nothing was written." ;;
+esac
+
+# Vendor must be VNDK 28 (EMUI 9.1 / Android 9): the image keeps only the v28 VNDK (and
+# vndk.current). Same rule as update-binary-2.0: ro.vndk.version from the vendor partition
+# (mounted read-only here; default.prop first, build.prop wins), then TWRP's own getprop; without
+# ro.vndk.version anywhere, the vendor's own SDK 28 (Android 9) is accepted as VNDK 28.
+VMNT="$TMP_DIR/experience-vendor"
+VMOUNTED=0
+VNDK=""
+VSDK=""
+read_vndk() {
+    for f in "$1/default.prop" "$1/build.prop"; do
+        [ -f "$f" ] || continue
+        v="$(grep -m1 '^ro\.vndk\.version=' "$f" 2>/dev/null | cut -d= -f2 | tr -d ' \r')"
+        [ -n "$v" ] && VNDK="$v"
+    done
+}
+read_vsdk() {
+    for f in "$1/default.prop" "$1/build.prop"; do
+        [ -f "$f" ] || continue
+        v="$(grep -m1 '^ro\.vendor\.build\.version\.sdk=' "$f" 2>/dev/null | cut -d= -f2 | tr -d ' \r')"
+        [ -n "$v" ] && VSDK="$v"
+    done
+    if [ -z "$VSDK" ] && [ -f "$1/build.prop" ]; then
+        v="$(grep -m1 '^ro\.build\.version\.sdk=' "$1/build.prop" 2>/dev/null | cut -d= -f2 | tr -d ' \r')"
+        [ -n "$v" ] && VSDK="$v"
+    fi
+}
+VDEV="$(part vendor)"
+if [ -n "$VDEV" ]; then
+    mkdir -p "$VMNT"
+    if mount -o ro -t ext4 "$VDEV" "$VMNT" 2>/dev/null || mount -o ro "$VDEV" "$VMNT" 2>/dev/null; then
+        VMOUNTED=1
+        read_vndk "$VMNT"
+        read_vsdk "$VMNT"
+    fi
+fi
+[ -n "$VNDK" ] || read_vndk "$VENDOR_DIR"
+[ -n "$VSDK" ] || read_vsdk "$VENDOR_DIR"
+[ "$VMOUNTED" = 1 ] && umount "$VMNT" 2>/dev/null
+if [ -z "$VNDK" ]; then
+    v="$(getprop ro.vndk.version 2>/dev/null | tr -d ' \r')"
+    [ -n "$v" ] && VNDK="$v"
+fi
+ui_print "Vendor VNDK version: ${VNDK:-not set}"
+if [ -z "$VNDK" ] && [ "$VSDK" = "28" ]; then
+    ui_print "Vendor Android SDK: 28 (Android 9) -> VNDK 28"
+    VNDK=28
+fi
+if [ "$VNDK" != "28" ]; then
+    abort "this build needs the stock EMUI 9.1 vendor (VNDK 28); this phone's vendor reports VNDK '${VNDK:-nothing}', SDK '${VSDK:-nothing}'. Nothing was written."
+fi
+
+SYS="$(part system)"
+[ -n "$SYS" ] || abort "no system partition found (by-name/system). Nothing was written."
+REC="$(part recovery_ramdisk)"
+[ -n "$REC" ] || abort "no recovery_ramdisk partition found (by-name/recovery_ramdisk). Nothing was written."
+[ "$SYS" != "$REC" ] || abort "system and recovery_ramdisk resolve to the same node ($SYS). Nothing was written."
+
+SYS_BYTES="$(size_of "$SYS")"
+[ -n "$SYS_BYTES" ] || abort "cannot read the size of $SYS. Nothing was written."
+REC_PART_BYTES="$(size_of "$REC")"
+[ -n "$REC_PART_BYTES" ] || abort "cannot read the size of $REC. Nothing was written."
+ui_print "System partition:   $SYS ($SYS_BYTES bytes)"
+ui_print "System image:       $IMG_BYTES bytes"
+ui_print "Recovery partition: $REC ($REC_PART_BYTES bytes)"
+ui_print "Recovery image:     $REC_BYTES bytes"
+[ "$SYS_BYTES" -ge "$IMG_BYTES" ] || abort "the system image is larger than the system partition. Nothing was written."
+[ "$REC_PART_BYTES" -ge "$REC_BYTES" ] || abort "the recovery image is larger than recovery_ramdisk. Nothing was written."
+
+# /cache must be mountable and writable now, so the erase script can be written at the end.
+CACHE_MOUNTED_HERE=0
+if ! grep -q " $CACHE_DIR " "$MOUNTS" 2>/dev/null; then
+    CDEV="$(part cache)"
+    [ -n "$CDEV" ] || abort "no cache partition found (by-name/cache). Nothing was written."
+    mount -t ext4 "$CDEV" "$CACHE_DIR" 2>/dev/null || mount "$CDEV" "$CACHE_DIR" 2>/dev/null \
+        || abort "cannot mount /cache. Nothing was written."
+    CACHE_MOUNTED_HERE=1
+fi
+mkdir -p "$CACHE_DIR/recovery" || abort "cannot create $CACHE_DIR/recovery. Nothing was written."
+PROBE="$CACHE_DIR/recovery/.experience-probe"
+echo probe > "$PROBE" 2>/dev/null || abort "cannot write to $CACHE_DIR/recovery. Nothing was written."
+rm -f "$PROBE"
+
+GOT="$(zip_size system.img)"
+[ "$GOT" = "$IMG_BYTES" ] || abort "system.img in the zip is '$GOT' bytes, expected $IMG_BYTES. Nothing was written."
+GOT="$(zip_size recovery.img)"
+[ "$GOT" = "$REC_BYTES" ] || abort "recovery.img in the zip is '$GOT' bytes, expected $REC_BYTES. Nothing was written."
+GOT="$(unzip -p "$ZIP" recovery.img | head -c 8)"
+[ "$GOT" = "ANDROID!" ] || abort "recovery.img is not an Android boot image. Nothing was written."
+
+set_progress 1
+progress 0.30
+
+# Dry run: read each whole image out of the zip and check it, so a recovery whose unzip cannot
+# handle the 2.5 GB (zip64) entry stops here, before any partition is touched.
+ui_print " "
+ui_print "Checking the recovery image inside the zip..."
+GOT="$(unzip -p "$ZIP" recovery.img | sha256sum | cut -d' ' -f1)"
+[ "$GOT" = "$REC_SHA256" ] || abort "recovery.img read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
+set_progress 0.02
+ui_print "Checking the system image inside the zip (a few minutes)..."
+GOT="$(unzip -p "$ZIP" system.img | sha256sum | cut -d' ' -f1)"
+[ "$GOT" = "$IMG_SHA256" ] || abort "system.img read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
+ui_print "Both images OK. Writing now; do not turn the phone off."
+set_progress 1
+progress 0.30
+
+# --- 2. system --------------------------------------------------------------------------------
+for m in /system_root /system /mnt/system; do umount "$m" 2>/dev/null; done
+ui_print " "
+ui_print "Writing Pixel Experience to $SYS (a few minutes)..."
+unzip -p "$ZIP" system.img | dd of="$SYS" bs=4194304 2>/dev/null
+sync
+set_progress 1
+progress 0.25
+ui_print "Verifying the written system partition..."
+# Read back from the device, not from the kernel's cache of what was just written.
+blockdev --flushbufs "$SYS" 2>/dev/null
+GOT="$(head -c "$IMG_BYTES" "$SYS" | sha256sum | cut -d' ' -f1)"
+if [ "$GOT" != "$IMG_SHA256" ]; then
+    ui_print " "
+    ui_print "ERROR: the written system does not match the image."
+    ui_print "  expected $IMG_SHA256"
+    ui_print "  got      $GOT"
+    ui_print "Recovery and data were NOT touched."
+    ui_print "Do not reboot: install this zip again now."
+    exit 1
+fi
+ui_print "System verified (SHA-256 matches)."
+set_progress 1
+progress 0.10
+
+# --- 3. recovery_ramdisk -----------------------------------------------------------------------
+ui_print " "
+ui_print "Writing the new recovery to $REC..."
+unzip -p "$ZIP" recovery.img | dd of="$REC" bs=1048576 2>/dev/null
+sync
+blockdev --flushbufs "$REC" 2>/dev/null
+GOT="$(head -c "$REC_BYTES" "$REC" | sha256sum | cut -d' ' -f1)"
+if [ "$GOT" != "$REC_SHA256" ]; then
+    ui_print " "
+    ui_print "ERROR: the written recovery does not match the image."
+    ui_print "  expected $REC_SHA256"
+    ui_print "  got      $GOT"
+    ui_print "Pixel Experience is on system, but NOTHING was"
+    ui_print "erased and the erase step was not scheduled."
+    ui_print "Do not reboot. Install this zip again now (this"
+    ui_print "recovery is still running from memory)."
+    ui_print "If it fails again: from a computer in fastboot"
+    ui_print "(Volume Down + USB), run"
+    ui_print "  fastboot flash recovery_ramdisk <recovery image>"
+    ui_print "with the recovery image from the release, or"
+    ui_print "your ExperienceTWRP / stock recovery image."
+    ui_print "Then boot recovery and use Format Data."
+    exit 1
+fi
+ui_print "Recovery verified (SHA-256 matches)."
+set_progress 0.5
+
+# --- 4. the erase, run by the new recovery -----------------------------------------------------
+ui_print " "
+ui_print "Scheduling the erase (Format Data) for the new recovery..."
+# The erase-failed script first (see ERASE CHECK at the top): printed lines, then an invalid
+# "format" value, the one way to make TWRP's script runner stop with an error.
+printf '%s\n' \
+    'print ERASE FAILED: Format Data did not remove the old data.' \
+    'print Pixel Experience was NOT started on it.' \
+    'print Choose Back, then Factory data reset (Format Data),' \
+    'print then Reboot system now.' \
+    'format stop-erase-failed' > "$ORS_FAILED"
+printf 'format data\n%s\nwipe cache\nreboot system\n' "$ORS_CHECK" > "$ORS.tmp" && mv -f "$ORS.tmp" "$ORS"
+chmod 0644 "$ORS" "$ORS_FAILED" 2>/dev/null
+sync
+if [ "$(cat "$ORS" 2>/dev/null)" != "$(printf 'format data\n%s\nwipe cache\nreboot system' "$ORS_CHECK")" ] \
+    || [ "$(tail -n 1 "$ORS_FAILED" 2>/dev/null)" != "format stop-erase-failed" ]; then
+    ui_print " "
+    ui_print "ERROR: could not write $ORS."
+    ui_print "System and recovery are written and verified."
+    ui_print "Reboot > Recovery, then use Format Data"
+    ui_print "(factory data reset) in the new recovery, then"
+    ui_print "Reboot system. Do not start Android before that."
+    exit 1
+fi
+[ "$CACHE_MOUNTED_HERE" = 1 ] && umount "$CACHE_DIR" 2>/dev/null
+sync
+set_progress 1
+ui_print "Done. Restarting into the new recovery: it erases"
+ui_print "the phone and then starts Pixel Experience."
+ui_print "(The first start takes several minutes.)"
+
+# --- 5. reboot to recovery, as TWRP's own Reboot > Recovery button does ------------------------
+setprop sys.powerctl reboot,recovery
+sleep 30
+# Still running: the restart did not happen. Exit non-zero on purpose. With exit 0, a TWRP that
+# ran this zip from an OpenRecoveryScript (the updater's "install <zip>") would reboot straight
+# to SYSTEM when the script ends, and Pixel Experience would start on the old, unerased data.
+# A failed install keeps TWRP on screen instead.
+ui_print " "
+ui_print "NOTE: system and the new recovery ARE written"
+ui_print "and verified, and the erase is scheduled. Only"
+ui_print "the automatic restart did not happen, so TWRP"
+ui_print "reports this install as failed on purpose."
+ui_print "Restart into RECOVERY yourself, NOT system:"
+ui_print "  in TWRP: Reboot > Recovery;"
+ui_print "  in the new recovery: Advanced options >"
+ui_print "  Reboot recovery (or Reboot recovery on the"
+ui_print "  result screen)."
+ui_print "The new recovery then erases the phone and"
+ui_print "starts Pixel Experience."
+exit 1

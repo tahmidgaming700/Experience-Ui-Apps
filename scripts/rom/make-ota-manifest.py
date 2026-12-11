@@ -30,6 +30,10 @@ channel ("recovery_zip": {url, sha256, size}), which Experience Settings install
       --repack-manifest repack-manifest.json --variant arm64_bgS --target gsi \
       [--changelog TEXT] [--boot-tested] --out experience-ui-11-gsi.json
 
+--pure-pe-build (opt-in, the JKM-LX2 personal pure Pixel Experience 12.1 build) accepts that
+build's number, EXP2.1.0.<YYYYMMDDHHMM>.pe (it carries no Experience UI build type); every other
+build keeps the EXP<x.y.z>.<id>.<user|userdebug|eng> rule.
+
 Both the "stable" and "beta" channels point at the build (a final release is also the
 newest beta).
 """
@@ -43,6 +47,7 @@ import sys
 
 SDK = {"11": 30, "12": 32}
 BUILD_NUMBER = re.compile(r"^EXP\d+\.\d+\.\d+\.\d{12}\.(user|userdebug|eng)$")
+PURE_PE_BUILD_NUMBER = re.compile(r"^EXP\d+\.\d+\.\d+\.\d{12}\.pe$")
 
 
 def sha256(path):
@@ -75,6 +80,8 @@ def main():
     ap.add_argument("--base-manifest", help="current manifest whose other channels are kept unchanged")
     ap.add_argument("--recovery-zip", help="the same build as a TWRP-installable zip (adds recovery_zip)")
     ap.add_argument("--recovery-zip-url", help="HTTPS download URL of --recovery-zip")
+    ap.add_argument("--pure-pe-build", action="store_true",
+                    help="the build is the pure Pixel Experience personal build (build number EXP<x.y.z>.<id>.pe)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
@@ -104,7 +111,7 @@ def main():
             sys.exit(f"recovery zip URL file name != {os.path.basename(a.recovery_zip)}")
     rm = json.load(open(a.repack_manifest))
     bn = rm.get("build_number", "")
-    if not BUILD_NUMBER.match(bn):
+    if not (PURE_PE_BUILD_NUMBER if a.pure_pe_build else BUILD_NUMBER).match(bn):
         sys.exit(f"repack manifest has no valid build_number: {bn!r}")
     # A TV image (repack-tv-gsi.py writes variant "tv") must never be offered through a
     # phone manifest, nor a phone image through the TV one.
