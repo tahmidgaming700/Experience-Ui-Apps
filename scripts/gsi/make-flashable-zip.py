@@ -23,6 +23,11 @@ IMPORTANT, and printed in the bundled README:
 --update-binary scripts/gsi/devices/jkm-lx2/update-binary-pe-pure) also stores IMG as recovery.img
 (before system.img) and fills @RECOVERY_BYTES@ and @RECOVERY_SHA256@ in the installer. Without it
 the zip is exactly as before, and an installer that names @RECOVERY_ placeholders is refused.
+
+--kernel-image IMG (opt-in, used only by the JKM-LX2 personal PixelOS 14 build with --update-binary
+scripts/gsi/devices/jkm-lx2/update-binary-pixelos14) likewise stores IMG as kernel.img (before
+system.img) and fills @KERNEL_BYTES@ and @KERNEL_SHA256@; without it an installer that names
+@KERNEL_ placeholders is refused.
 """
 import argparse
 import hashlib
@@ -304,6 +309,8 @@ def main():
     ap.add_argument("--readme", help="README template replacing the generic one ({name} is filled in)")
     ap.add_argument("--recovery-image", help="also package this recovery image as recovery.img and fill "
                     "@RECOVERY_BYTES@ / @RECOVERY_SHA256@ (opt-in; needs --update-binary)")
+    ap.add_argument("--kernel-image", help="also package this kernel boot image as kernel.img and fill "
+                    "@KERNEL_BYTES@ / @KERNEL_SHA256@ (opt-in; needs --update-binary)")
     ap.add_argument("--title", default="Experience UI 1.0.3 (Android 11 GSI)")
     ap.add_argument("--profile", choices=sorted(PROFILES), default="lineage18",
                     help="generic installer texts: lineage18 (1.0.3, Android 11, default) or pe12 (2.0, Android 12)")
@@ -335,6 +342,18 @@ def main():
             sys.exit(f"{a.recovery_image} is not an Android boot image (no ANDROID! magic)")
         update_binary = (update_binary.replace("@RECOVERY_BYTES@", str(len(rec)))
                          .replace("@RECOVERY_SHA256@", hashlib.sha256(rec).hexdigest()))
+    if a.kernel_image:
+        if not a.update_binary or "@KERNEL_SHA256@" not in update_binary:
+            sys.exit("--kernel-image needs an --update-binary that checks @KERNEL_SHA256@")
+        with open(a.kernel_image, "rb") as f:
+            kern = f.read()
+        if kern[:8] != b"ANDROID!":
+            sys.exit(f"{a.kernel_image} is not an Android boot image (no ANDROID! magic)")
+        update_binary = (update_binary.replace("@KERNEL_BYTES@", str(len(kern)))
+                         .replace("@KERNEL_SHA256@", hashlib.sha256(kern).hexdigest()))
+    if "@" + "KERNEL_" in update_binary:
+        sys.exit("unfilled @KERNEL_ placeholder in " + (a.update_binary or "the generic installer")
+                 + " (pass --kernel-image)")
     if "@" + "RECOVERY_" in update_binary:
         sys.exit("unfilled @RECOVERY_ placeholder in " + (a.update_binary or "the generic installer")
                  + " (pass --recovery-image)")
@@ -353,6 +372,8 @@ def main():
             z.write(a.manifest, "experience-build-info.json")
         if a.recovery_image:
             z.write(a.recovery_image, "recovery.img")
+        if a.kernel_image:
+            z.write(a.kernel_image, "kernel.img")
         # The payload last, stored at a predictable name for the installer and fastboot.
         z.write(a.image, "system.img")
 

@@ -16,6 +16,10 @@ channel_args=()
 [[ -n "$only_channel" ]] && channel_args=(--channel "$only_channel")
 name="$(basename "$manifest")"
 repo="${GITHUB_REPOSITORY:?}"
+# pixel-experience-*.json is schema 2 (a list of builds per channel, read by Experience Updater);
+# every other manifest is schema 1 (Experience Settings). Both checkers take the same arguments.
+checker=scripts/rom/check-ota-manifest.py
+[[ "$name" == pixel-experience-*.json ]] && checker=scripts/rom/check-pe-manifest.py
 
 if ! gh release view ota >/dev/null 2>&1; then
   gh release create ota --prerelease --latest=false --target "$GITHUB_SHA" \
@@ -31,7 +35,7 @@ for t in 1 2 3 4 5; do gh release upload ota "$manifest" --clobber && break; ech
 # point at an asset whose size and SHA-256 match.
 url="https://github.com/$repo/releases/download/ota/$name"
 for t in 1 2 3 4 5 6; do
-  if python3 -I scripts/rom/check-ota-manifest.py "$url" --expect-build-number "$build_number" \
+  if python3 -I "$checker" "$url" --expect-build-number "$build_number" \
        --release-api "https://api.github.com/repos/$repo/releases/tags/$dl_tag" "${channel_args[@]}"; then
     echo "OTA manifest live: $url"
     exit 0

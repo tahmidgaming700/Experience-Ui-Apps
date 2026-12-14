@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Describe an unmodified Pixel Experience 12.1 base image for the pure JKM-LX2 build.
+"""Describe an unmodified Pixel Experience base image for the pure JKM-LX2 builds.
 
 The JKM-LX2 personal build ("pe12-pure") is ponces' Pixel Experience 12.1 slim GSI as released,
 with nothing from Experience UI added: no Experience apps (not even Experience Settings), no
@@ -16,6 +16,16 @@ build numbers as strings: EXP2.1.0.<id>.pe.
 
   pe-pure-base-manifest.py --image pe.img --base-file PixelExperience_...img.xz \
       --base-sha256 <sha256 of --base-file> --build-id 202612111700 --out base-manifest.json
+
+--profile pe13-pure (opt-in; the default stays pe12-pure) describes ponces' Pixel Experience 13
+slim GSI (v2023.09.14) for the JKM-LX2 Pixel Experience 13 build
+(.github/workflows/jkm-lx2-personal-pe13.yml): Android 13 / SDK 33 is required instead of 12L /
+SDK 32, and the build number is PE13.<build id> (the Pixel Experience updater manifest
+pixel-experience-jkm-lx2.json, not the Experience UI manifests).
+
+--profile pixelos14-pure (opt-in) describes MisterZtr's PixelOS 14 slim GSI (PixelOS_gsi
+v2024.08.24) for the JKM-LX2 PixelOS 14 build (.github/workflows/jkm-lx2-personal-pixelos14.yml):
+Android 14 / SDK 34, build number PX14.<build id>, edition "PixelOS (pure)".
 """
 import argparse
 import json
@@ -27,6 +37,19 @@ import sys
 PROFILE = "pe12-pure"
 VERSION = "2.1"
 BUILD_PREFIX = "EXP2.1.0"
+# Per profile: required Android release / SDK, version, build number pattern, default label.
+PROFILES = {
+    "pe12-pure": {"release": "12", "sdk": "32", "version": VERSION, "build_number": BUILD_PREFIX + ".{id}.pe",
+                  "label": "ponces' Pixel Experience 12.1 slim GSI (treble_build_pe v416, arm64 A/B, 2022-11-17), "
+                           "unmodified", "what": "Android 12L (SDK 32)"},
+    "pe13-pure": {"release": "13", "sdk": "33", "version": "13", "build_number": "PE13.{id}",
+                  "label": "ponces' Pixel Experience 13 slim GSI (treble_build_pe v2023.09.14, arm64 A/B, "
+                           "2023-09-14), unmodified", "what": "Android 13 (SDK 33)"},
+    "pixelos14-pure": {"release": "14", "sdk": "34", "version": "14", "build_number": "PX14.{id}",
+                       "label": "MisterZtr's PixelOS 14 slim GSI (PixelOS_gsi v2024.08.24, treble_arm64_bN_slim, "
+                                "2024-08-24), unmodified", "what": "Android 14 (SDK 34)",
+                       "edition": "PixelOS (pure)"},
+}
 PROP_FILES = ("/system/build.prop", "/system/system_ext/etc/build.prop", "/system/product/etc/build.prop")
 
 
@@ -50,8 +73,10 @@ def main():
     ap.add_argument("--image", required=True, help="the raw base system image (read only)")
     ap.add_argument("--base-file", required=True, help="name of the downloaded base file (e.g. the .img.xz)")
     ap.add_argument("--base-sha256", required=True, help="SHA-256 of --base-file as verified after download")
-    ap.add_argument("--base-label", default="ponces' Pixel Experience 12.1 slim GSI (treble_build_pe v416, "
-                                             "arm64 A/B, 2022-11-17), unmodified")
+    ap.add_argument("--profile", choices=sorted(PROFILES), default=PROFILE,
+                    help="pe12-pure (default): Pixel Experience 12.1; pe13-pure: Pixel Experience 13; "
+                         "pixelos14-pure: PixelOS 14")
+    ap.add_argument("--base-label", help="description of the base (default: the profile's)")
     ap.add_argument("--build-id", required=True, help="UTC timestamp YYYYMMDDHHMM")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
@@ -60,11 +85,12 @@ def main():
     if not re.fullmatch(r"[0-9a-f]{64}", a.base_sha256):
         sys.exit("--base-sha256 must be 64 lower-case hex digits")
 
+    prof = PROFILES[a.profile]
     props = {}
     for p in PROP_FILES:
         props.update(parse_props(cat(a.image, p)))
-    if props.get("ro.build.version.sdk") != "32" or props.get("ro.build.version.release") != "12":
-        sys.exit(f"not an Android 12L (SDK 32) image: sdk {props.get('ro.build.version.sdk')!r}")
+    if props.get("ro.build.version.sdk") != prof["sdk"] or props.get("ro.build.version.release") != prof["release"]:
+        sys.exit(f"not an {prof['what']} image: sdk {props.get('ro.build.version.sdk')!r}")
     exp = sorted(k for k in props if k.startswith("ro.experience."))
     if exp:
         sys.exit("the base image already has Experience properties (" + ", ".join(exp[:5]) + "); "
@@ -75,18 +101,18 @@ def main():
         sys.exit("the base image has no fingerprint or security patch level")
 
     manifest = {
-        "build_number": f"{BUILD_PREFIX}.{a.build_id}.pe",
+        "build_number": prof["build_number"].format(id=a.build_id),
         "build_id": a.build_id,
-        "edition": "Pixel Experience (pure)",
+        "edition": prof.get("edition", "Pixel Experience (pure)"),
         "base_image": os.path.basename(a.base_file),
         "base_image_sha256": a.base_sha256,
-        "base_description": a.base_label,
+        "base_description": a.base_label or prof["label"],
         "removed": [],
         "installed_apps": {},
         "overlays": [],
         "image_bytes": os.path.getsize(a.image),
-        "profile": PROFILE,
-        "version": VERSION,
+        "profile": a.profile,
+        "version": prof["version"],
         "android_version": props.get("ro.build.version.release", ""),
         "sdk": int(props["ro.build.version.sdk"]),
         "base_fingerprint": fp,

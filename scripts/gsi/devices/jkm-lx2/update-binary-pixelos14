@@ -1,0 +1,437 @@
+#!/sbin/sh
+# shellcheck shell=sh
+#
+# PixelOS 14 (Android 14), personal build for the Huawei Y9 2019 (JKM-LX2).
+# TWRP installer. Args: $1 = recovery API version, $2 = command pipe fd, $3 = zip path.
+#
+# WRITES TWO PARTITIONS: system (PixelOS 14, EROFS) and kernel (Iceows' patched Kirin 710
+# EMUI 9.1 kernel, SELinux permissive; Android 14 does not start on the stock kernel). The
+# recovery boots with the SAME kernel partition, so if this kernel does not start, neither
+# Android nor the recovery starts, and the only way back is fastboot with the backup this
+# installer saves first (see the end of this file). It never wipes or formats anything and never
+# writes recovery_ramdisk, vbmeta, vendor, userdata, cache or Huawei's eRecovery partitions. On
+# the microSD card it only ADDS the kernel backup files. Data is kept, but Android 14 on this
+# phone may still need a factory reset (see below). Not tried on a phone.
+#
+# What it does, in this order:
+#   1. checks, before anything is written: TWRP reports the device jkm (JKM-LX*); the vendor is
+#      the stock EMUI 9.1 vendor (VNDK 28, same rule and fallback as update-binary-pe13); the
+#      system and kernel partitions exist and are large enough (the kernel partition 16-64 MiB:
+#      25,165,824 bytes on this phone) and the kernel partition holds an Android boot image
+#      (ANDROID! at offset 0, or at 4096 after Huawei's header); it says whether that is the
+#      stock JKM-LX2 9.1.0.373 kernel, this Iceows kernel or an unknown one; the microSD card is
+#      mounted and has room for the backup; system.img and kernel.img in the zip have the expected sizes, kernel.img starts
+#      with the Android boot image magic, and the whole of each, read out of the zip, matches
+#      its SHA-256 (dry run). It also reads the installed system's Android version (read-only
+#      mount) to say what the upgrade does;
+#   2. BACKS UP the whole current kernel partition to the microSD card:
+#      Download/ExperienceUpdates/backup-kernel-<stock|iceows|unknown>-<UTC date>.img (never over
+#      an existing file), with .img.sha256 and a short restore note (.txt), syncs, drops the page
+#      cache and checks the copy read back from the card against the partition. Nothing is
+#      written to the phone until this backup verifies. The fastboot restore steps name the
+#      stock backup: this one, or on a reinstall over the Iceows kernel the earlier
+#      backup-kernel-stock-*.img on the card (checked against the stock SHA-256);
+#   3. writes system.img to the system partition (streamed from the zip), flushes the buffers
+#      (blockdev --flushbufs) and verifies the partition against the SHA-256. If that fails it
+#      stops: the kernel is not touched yet, so the recovery still works and the zip can be
+#      installed again;
+#   4. writes kernel.img to the kernel partition (skipped if the partition already holds exactly
+#      this image), flushes and verifies it; on a mismatch it writes it once more; if it still
+#      does not verify, it writes the backup back, verifies that, and stops with an error;
+#   5. ends WITHOUT rebooting: the owner taps "Reboot system now". (A TWRP that runs this zip
+#      from an OpenRecoveryScript reboots to system by itself after a successful install.)
+# It sends progress/set_progress lines so the recovery's progress bar moves.
+#
+# The EXP_TEST_* variables exist only for the off-device test (tests/rom/test_pixelos14.py),
+# which runs this script against files instead of block devices. TWRP never sets them, so on the
+# phone every path below is the real one.
+OUTFD="$2"
+ZIP="$3"
+IMG_BYTES=@IMAGE_BYTES@
+IMG_SHA256=@IMAGE_SHA256@
+KERNEL_BYTES=@KERNEL_BYTES@
+KERNEL_SHA256=@KERNEL_SHA256@
+
+BYNAME_DIRS="${EXP_TEST_BYNAME_DIRS:-/dev/block/by-name /dev/block/bootdevice/by-name}"
+VENDOR_DIR="${EXP_TEST_VENDOR_DIR:-/vendor}"
+TMP_DIR="${EXP_TEST_TMP_DIR:-/tmp}"
+SD_DIR="${EXP_TEST_SD_DIR:-/external_sd}"
+MOUNTS="${EXP_TEST_MOUNTS:-/proc/mounts}"
+DROP_CACHES="${EXP_TEST_DROP_CACHES:-/proc/sys/vm/drop_caches}"
+BK_DIR="$SD_DIR/Download/ExperienceUpdates"
+# The whole kernel partition (25,165,824 bytes) as shipped in JKM-LGRP2-OVS 9.1.0.373 (the KERNEL
+# item of UPDATE.APP; scripts/gsi/check-kernel-image.py STOCK_KERNEL_SHA256).
+STOCK_KERNEL_SHA256="${EXP_TEST_STOCK_KERNEL_SHA256:-67af454fe8402a9bed93adde38a8e60cdfda3020170cb2121655e8449f55bac7}"
+
+ui_print() { echo "ui_print $1" >> "/proc/self/fd/$OUTFD"; echo "ui_print" >> "/proc/self/fd/$OUTFD"; }
+abort()    { ui_print " "; ui_print "ERROR: $1"; exit 1; }
+# Progress for the recovery's bar (TWRP twinstall.cpp: "progress <portion> <seconds>" starts the
+# next portion of the bar, "set_progress <fraction>" fills the current portion). Only display.
+progress()     { echo "progress $1 0" >> "/proc/self/fd/$OUTFD"; }
+set_progress() { echo "set_progress $1" >> "/proc/self/fd/$OUTFD"; }
+
+# The partition node for a GPT name, resolved like the 2.0 installer (empty if none).
+part() {
+    for d in $BYNAME_DIRS; do
+        [ -e "$d/$1" ] && { readlink -f "$d/$1"; return 0; }
+    done
+    return 0
+}
+size_of() {
+    s="$(blockdev --getsize64 "$1" 2>/dev/null)"
+    case "$s" in ''|*[!0-9]*) echo "" ;; *) echo "$s" ;; esac
+}
+zip_size() { unzip -l "$ZIP" "$1" 2>/dev/null | awk -v n="$1" '$NF==n{print $1; exit}'; }
+prop_of() { grep -m1 "^$1=" "$2" 2>/dev/null | cut -d= -f2 | tr -d ' \r'; }
+sha_of() { head -c "$2" "$1" | sha256sum | cut -d' ' -f1; }
+
+# How to get back if the new kernel does not start (printed at the end and on a kernel error).
+# RESTORE_NAME is the stock kernel backup on the card (this run's, or an earlier one when the
+# partition already held the Iceows kernel); empty when there is none.
+restore_help() {
+    ui_print "If the phone does not start Android 14 AND the"
+    ui_print "recovery does not start either (the recovery"
+    ui_print "uses the same kernel), restore the old kernel"
+    ui_print "with a computer:"
+    if [ -n "$RESTORE_NAME" ]; then
+        ui_print "  1. copy $RESTORE_NAME"
+        ui_print "     from the microSD card (folder"
+        ui_print "     Download/ExperienceUpdates) to the computer;"
+    else
+        ui_print "  1. !! no stock kernel backup is on this card:"
+        ui_print "     $BK_NAME holds the kernel"
+        ui_print "     that was installed before this run (not the"
+        ui_print "     stock one). Use the stock backup saved by the"
+        ui_print "     first PixelOS install (backup-kernel-stock-"
+        ui_print "     <date>.img), or this file if you have none;"
+        RESTORE_NAME="$BK_NAME"
+    fi
+    ui_print "  2. phone off, hold Volume Down, plug in USB:"
+    ui_print "     the phone starts in fastboot;"
+    ui_print "  3. fastboot flash kernel $RESTORE_NAME"
+    ui_print "  4. unplug, hold Power + Volume Up: the recovery"
+    ui_print "     starts again. Android 14 does NOT start on the"
+    ui_print "     old kernel: install the Pixel Experience 13"
+    ui_print "     zip from the card (keeps data) to go back."
+}
+
+ui_print " "
+ui_print "============================================"
+ui_print " @TITLE@"
+ui_print " Huawei Y9 2019 (JKM-LX2) - personal build"
+ui_print "============================================"
+ui_print " "
+ui_print "This writes TWO partitions: system (PixelOS 14)"
+ui_print "and kernel (Iceows' Kirin 710 kernel, SELinux"
+ui_print "permissive). The recovery uses the same kernel."
+ui_print "The current kernel is saved to the microSD card"
+ui_print "first. Nothing is wiped: your data is kept, but"
+ui_print "Android 14 may still need a factory reset."
+ui_print "Back up first (photos, files, app data) from"
+ui_print "Android to the microSD card or a computer: this"
+ui_print "TWRP cannot back up the encrypted Data."
+ui_print "Not boot-tested: nobody has run this on a"
+ui_print "phone yet."
+ui_print " "
+progress 0.05
+
+# --- 1. checks: nothing is written until all of them pass ------------------------------------
+DEV="$(getprop ro.product.device 2>/dev/null) $(getprop ro.build.product 2>/dev/null) $(getprop ro.product.model 2>/dev/null)"
+case "$DEV" in
+    *jkm*|*JKM*) ui_print "Device: $DEV" ;;
+    *) abort "this zip is only for the Huawei Y9 2019 (JKM-LX*); the recovery reports '$DEV'. Nothing was written." ;;
+esac
+
+# Vendor must be VNDK 28 (EMUI 9.1 / Android 9): the image keeps only the v28 VNDK snapshot (and
+# the platform's v34). Same rule as update-binary-2.0 and update-binary-pe13.
+VMNT="$TMP_DIR/experience-vendor"
+VMOUNTED=0
+VNDK=""
+VSDK=""
+read_vndk() {
+    for f in "$1/default.prop" "$1/build.prop"; do
+        [ -f "$f" ] || continue
+        v="$(prop_of 'ro\.vndk\.version' "$f")"
+        [ -n "$v" ] && VNDK="$v"
+    done
+}
+read_vsdk() {
+    for f in "$1/default.prop" "$1/build.prop"; do
+        [ -f "$f" ] || continue
+        v="$(prop_of 'ro\.vendor\.build\.version\.sdk' "$f")"
+        [ -n "$v" ] && VSDK="$v"
+    done
+    if [ -z "$VSDK" ] && [ -f "$1/build.prop" ]; then
+        v="$(prop_of 'ro\.build\.version\.sdk' "$1/build.prop")"
+        [ -n "$v" ] && VSDK="$v"
+    fi
+}
+VDEV="$(part vendor)"
+if [ -n "$VDEV" ]; then
+    mkdir -p "$VMNT"
+    if mount -o ro -t ext4 "$VDEV" "$VMNT" 2>/dev/null || mount -o ro "$VDEV" "$VMNT" 2>/dev/null; then
+        VMOUNTED=1
+        read_vndk "$VMNT"
+        read_vsdk "$VMNT"
+    fi
+fi
+[ -n "$VNDK" ] || read_vndk "$VENDOR_DIR"
+[ -n "$VSDK" ] || read_vsdk "$VENDOR_DIR"
+[ "$VMOUNTED" = 1 ] && umount "$VMNT" 2>/dev/null
+if [ -z "$VNDK" ]; then
+    v="$(getprop ro.vndk.version 2>/dev/null | tr -d ' \r')"
+    [ -n "$v" ] && VNDK="$v"
+fi
+ui_print "Vendor VNDK version: ${VNDK:-not set}"
+if [ -z "$VNDK" ] && [ "$VSDK" = "28" ]; then
+    ui_print "Vendor Android SDK: 28 (Android 9) -> VNDK 28"
+    VNDK=28
+fi
+if [ "$VNDK" != "28" ]; then
+    abort "this build needs the stock EMUI 9.1 vendor (VNDK 28); this phone's vendor reports VNDK '${VNDK:-nothing}', SDK '${VSDK:-nothing}'. Nothing was written."
+fi
+
+SYS="$(part system)"
+[ -n "$SYS" ] || abort "no system partition found (by-name/system). Nothing was written."
+SYS_BYTES="$(size_of "$SYS")"
+[ -n "$SYS_BYTES" ] || abort "cannot read the size of $SYS. Nothing was written."
+ui_print "System partition: $SYS ($SYS_BYTES bytes)"
+ui_print "System image:     $IMG_BYTES bytes (EROFS)"
+[ "$SYS_BYTES" -ge "$IMG_BYTES" ] || abort "the system image is larger than the system partition. Nothing was written."
+
+KERN="$(part kernel)"
+[ -n "$KERN" ] || abort "no kernel partition found (by-name/kernel). Nothing was written."
+KERN_BYTES="$(size_of "$KERN")"
+[ -n "$KERN_BYTES" ] || abort "cannot read the size of $KERN. Nothing was written."
+ui_print "Kernel partition: $KERN ($KERN_BYTES bytes)"
+ui_print "Kernel image:     $KERNEL_BYTES bytes"
+if [ "$KERN_BYTES" -lt 16777216 ] || [ "$KERN_BYTES" -gt 67108864 ]; then
+    abort "the kernel partition is $KERN_BYTES bytes; this phone's is 25165824 (24 MiB). Nothing was written."
+fi
+[ "$KERN_BYTES" -ge "$KERNEL_BYTES" ] || abort "the kernel image is larger than the kernel partition. Nothing was written."
+# The partition must hold a boot image now (ANDROID! at 0, or at 4096 after Huawei's header):
+# anything else means by-name/kernel is not what this installer expects.
+if [ "$(head -c 8 "$KERN" 2>/dev/null)" != "ANDROID!" ] && [ "$(head -c 4104 "$KERN" 2>/dev/null | tail -c 8)" != "ANDROID!" ]; then
+    abort "$KERN does not hold an Android boot image (no ANDROID! at offset 0 or 4096). Nothing was written."
+fi
+OLD_KSHA="$(sha_of "$KERN" "$KERN_BYTES")"
+CUR_IS_NEW=0
+[ "$(sha_of "$KERN" "$KERNEL_BYTES")" = "$KERNEL_SHA256" ] && CUR_IS_NEW=1
+if [ "$OLD_KSHA" = "$STOCK_KERNEL_SHA256" ]; then
+    KKIND=stock
+    ui_print "Kernel now: the stock JKM-LX2 9.1.0.373 kernel."
+elif [ "$CUR_IS_NEW" = 1 ]; then
+    KKIND=iceows
+    ui_print "Kernel now: this Iceows kernel (installed before)."
+else
+    KKIND=unknown
+    ui_print "!! Kernel now: NOT the stock 9.1.0.373 kernel and"
+    ui_print "!! not this Iceows kernel (SHA-256 ${OLD_KSHA%"${OLD_KSHA#????????????}"}...)."
+    ui_print "!! It is still saved to the card first, but the"
+    ui_print "!! backup is whatever kernel is installed now."
+fi
+
+# What is installed now (informational only; nothing depends on it and nothing is wiped).
+SMNT="$TMP_DIR/experience-system"
+OLD_SDK=""
+mkdir -p "$SMNT"
+if mount -o ro -t ext4 "$SYS" "$SMNT" 2>/dev/null || mount -o ro "$SYS" "$SMNT" 2>/dev/null; then
+    OLD_SDK="$(prop_of 'ro\.build\.version\.sdk' "$SMNT/system/build.prop")"
+    umount "$SMNT" 2>/dev/null
+fi
+case "$OLD_SDK" in
+    34) ui_print "Installed now: Android 14 (API 34). Same Android" ;
+        ui_print "version: apps and data are kept." ;;
+    33) ui_print "Installed now: Android 13 (API 33). Upgrading to"
+        ui_print "Android 14 keeps apps and data; Android upgrades"
+        ui_print "them on the first start (it takes several"
+        ui_print "minutes). With the new kernel the phone may still"
+        ui_print "need a factory reset: see the end." ;;
+    32|31|30|29|28)
+        ui_print "!! Installed now: Android API $OLD_SDK. Only Android"
+        ui_print "!! 13 (Pixel Experience 13) to 14 is a supported"
+        ui_print "!! keep-data upgrade: install Pixel Experience 13"
+        ui_print "!! first. From this version (two or more Android"
+        ui_print "!! versions and a new kernel at once) Android 14"
+        ui_print "!! will most likely not start until you choose"
+        ui_print "!! Factory data reset (erases the phone)." ;;
+    ''|*[!0-9]*) ui_print "Installed now: unknown Android version." ;;
+    *)  ui_print "!! Installed now: Android API $OLD_SDK, NEWER than 14."
+        ui_print "!! Android cannot go back to an older version on"
+        ui_print "!! the same data: after this install, PixelOS 14"
+        ui_print "!! will most likely not start until you choose"
+        ui_print "!! Factory data reset (erases the phone)." ;;
+esac
+ui_print " "
+
+# The microSD card: the kernel backup goes there before anything is written.
+grep -q " $SD_DIR " "$MOUNTS" 2>/dev/null \
+    || abort "the microSD card is not mounted at $SD_DIR. The current kernel must be saved there first. Nothing was written."
+mkdir -p "$BK_DIR" 2>/dev/null
+[ -d "$BK_DIR" ] || abort "cannot create $BK_DIR on the microSD card. Nothing was written."
+FREE_KB="$(df -Pk "$BK_DIR" 2>/dev/null | awk 'NR==2{print $4}')"
+case "$FREE_KB" in ''|*[!0-9]*) abort "cannot read the free space on the microSD card. Nothing was written." ;; esac
+[ "$FREE_KB" -ge $((KERN_BYTES / 1024 + 4096)) ] \
+    || abort "not enough free space on the microSD card for the kernel backup ($KERN_BYTES bytes). Nothing was written."
+
+GOT="$(zip_size system.img)"
+[ "$GOT" = "$IMG_BYTES" ] || abort "system.img in the zip is '$GOT' bytes, expected $IMG_BYTES. Nothing was written."
+GOT="$(zip_size kernel.img)"
+[ "$GOT" = "$KERNEL_BYTES" ] || abort "kernel.img in the zip is '$GOT' bytes, expected $KERNEL_BYTES. Nothing was written."
+[ "$(unzip -p "$ZIP" kernel.img | head -c 8)" = "ANDROID!" ] \
+    || abort "kernel.img in the zip is not an Android boot image. Nothing was written."
+set_progress 1
+progress 0.30
+
+# Dry run: read both images out of the zip and check them, so a recovery whose unzip cannot handle
+# the large (zip64) entry stops here, before any partition is touched.
+ui_print "Checking the images inside the zip (a few minutes)..."
+GOT="$(unzip -p "$ZIP" kernel.img | sha256sum | cut -d' ' -f1)"
+[ "$GOT" = "$KERNEL_SHA256" ] || abort "kernel.img read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
+GOT="$(unzip -p "$ZIP" system.img | sha256sum | cut -d' ' -f1)"
+[ "$GOT" = "$IMG_SHA256" ] || abort "system.img read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
+ui_print "Images OK."
+set_progress 1
+progress 0.05
+
+# --- 2. back up the current kernel to the microSD card ----------------------------------------
+# Named after what it holds, and never written over an existing file (an earlier backup may be
+# the only copy of the stock kernel).
+STAMP="$(date -u +%Y%m%d-%H%M%S 2>/dev/null)"
+[ -n "$STAMP" ] || STAMP="nodate"
+BK_BASE="backup-kernel-$KKIND-$STAMP"
+[ -e "$BK_DIR/$BK_BASE.img" ] && BK_BASE="$BK_BASE-${OLD_KSHA%"${OLD_KSHA#????????????}"}"
+for f in "$BK_DIR/$BK_BASE.img" "$BK_DIR/$BK_BASE.img.sha256" "$BK_DIR/$BK_BASE.txt"; do
+    [ -e "$f" ] && abort "$f already exists on the microSD card; it is not written over. Nothing was written."
+done
+BK_NAME="$BK_BASE.img"
+BK="$BK_DIR/$BK_NAME"
+ui_print "Saving the current kernel to the microSD card:"
+ui_print "  Download/ExperienceUpdates/$BK_NAME"
+dd if="$KERN" of="$BK" bs=1048576 2>/dev/null || abort "copying the kernel to the microSD card failed (card full or failing?). Nothing was written to the phone."
+sync || abort "sync failed after the kernel backup (microSD card failing?). Nothing was written to the phone."
+# Read the copy back from the card, not from the page cache of what was just written.
+{ echo 3 > "$DROP_CACHES"; } 2>/dev/null || ui_print "(could not drop the page cache; the backup check may read cached data)"
+BK_SHA="$(sha_of "$BK" "$KERN_BYTES")"
+BK_SIZE="$(wc -c < "$BK" 2>/dev/null | tr -d ' ')"
+if [ "$BK_SHA" != "$OLD_KSHA" ] || [ "$BK_SIZE" != "$KERN_BYTES" ]; then
+    abort "the kernel backup on the microSD card does not match the kernel partition (card full or failing?). Nothing was written to the phone."
+fi
+echo "$BK_SHA  $BK_NAME" > "$BK.sha256"
+{
+    echo "Kernel partition of this Huawei Y9 2019 (JKM-LX2), saved by the PixelOS 14 installer"
+    echo "before it wrote Iceows' kernel. It held: $KKIND kernel (stock = JKM-LX2 9.1.0.373)."
+    echo "$KERN_BYTES bytes, SHA-256 $BK_SHA."
+    echo "Restore (computer with fastboot; phone off, hold Volume Down, plug in USB):"
+    echo "  fastboot flash kernel $BK_NAME"
+    echo "Keep this file. The recovery uses the same kernel partition."
+} > "$BK_DIR/$BK_BASE.txt"
+sync || abort "sync failed after the kernel backup (microSD card failing?). Nothing was written to the phone."
+ui_print "Kernel backup verified (SHA-256 $BK_SHA)."
+# The file to restore with fastboot: the stock kernel. On a reinstall over the Iceows kernel this
+# run's backup is the Iceows kernel, so the earliest stock backup on the card is named instead
+# (only if it still matches the stock SHA-256).
+RESTORE_NAME=""
+if [ "$KKIND" = stock ]; then
+    RESTORE_NAME="$BK_NAME"
+else
+    for f in "$BK_DIR"/backup-kernel-stock-*.img; do
+        [ -f "$f" ] || continue
+        if [ "$(sha_of "$f" "$KERN_BYTES")" = "$STOCK_KERNEL_SHA256" ]; then
+            RESTORE_NAME="${f##*/}"
+            break
+        fi
+    done
+    [ "$KKIND" = unknown ] && [ -z "$RESTORE_NAME" ] && RESTORE_NAME="$BK_NAME"
+fi
+[ -n "$RESTORE_NAME" ] && ui_print "Stock kernel backup for fastboot: $RESTORE_NAME"
+[ "$CUR_IS_NEW" = 1 ] && ui_print "The kernel partition already holds this kernel."
+set_progress 1
+progress 0.40
+
+# --- 3. system --------------------------------------------------------------------------------
+# conv=notrunc: on the phone these are block devices (nothing to truncate); it keeps the
+# off-device test, which uses regular files, faithful to that.
+for m in /system_root /system /mnt/system "$SMNT"; do umount "$m" 2>/dev/null; done
+ui_print " "
+ui_print "Writing PixelOS 14 to $SYS (a few minutes)..."
+ui_print "Do not turn the phone off."
+unzip -p "$ZIP" system.img | dd of="$SYS" bs=4194304 conv=notrunc 2>/dev/null
+sync
+set_progress 0.7
+ui_print "Verifying the written system partition..."
+# Read back from the device, not from the kernel's cache of what was just written.
+blockdev --flushbufs "$SYS" 2>/dev/null
+GOT="$(sha_of "$SYS" "$IMG_BYTES")"
+if [ "$GOT" != "$IMG_SHA256" ]; then
+    ui_print " "
+    ui_print "ERROR: the written system does not match the image."
+    ui_print "  expected $IMG_SHA256"
+    ui_print "  got      $GOT"
+    ui_print "The kernel was NOT changed, so this recovery"
+    ui_print "still works. Data was not touched."
+    ui_print "Do not reboot: install this zip again now."
+    exit 1
+fi
+ui_print "System verified (SHA-256 matches)."
+set_progress 1
+progress 0.20
+
+# --- 4. kernel --------------------------------------------------------------------------------
+if [ "$CUR_IS_NEW" = 1 ]; then
+    ui_print "Kernel: already this image, not written again."
+else
+    ui_print "Writing the Iceows kernel to $KERN..."
+    KOK=0
+    for attempt in 1 2; do
+        unzip -p "$ZIP" kernel.img | dd of="$KERN" bs=1048576 conv=notrunc 2>/dev/null
+        sync
+        blockdev --flushbufs "$KERN" 2>/dev/null
+        if [ "$(sha_of "$KERN" "$KERNEL_BYTES")" = "$KERNEL_SHA256" ]; then
+            KOK=1
+            break
+        fi
+        ui_print "Kernel write $attempt did not verify."
+    done
+    if [ "$KOK" != 1 ]; then
+        ui_print " "
+        ui_print "ERROR: the kernel partition does not verify."
+        ui_print "Writing the saved kernel back..."
+        dd if="$BK" of="$KERN" bs=1048576 conv=notrunc 2>/dev/null
+        sync
+        blockdev --flushbufs "$KERN" 2>/dev/null
+        if [ "$(sha_of "$KERN" "$KERN_BYTES")" = "$BK_SHA" ]; then
+            ui_print "The old kernel is back (verified). The system"
+            ui_print "partition already has PixelOS 14, which does"
+            ui_print "not start on the old kernel: install the zip"
+            ui_print "again, or the Pixel Experience 13 zip to go"
+            ui_print "back. Data was not touched."
+        else
+            ui_print "!! The old kernel could not be written back."
+            ui_print "!! Do NOT reboot into Android. Try installing"
+            ui_print "!! this zip again now. If the phone restarts,"
+            ui_print "!! use fastboot:"
+            restore_help
+        fi
+        exit 1
+    fi
+    ui_print "Kernel verified (SHA-256 matches)."
+fi
+set_progress 1
+
+# --- 5. done: no reboot from here ---------------------------------------------------------------
+ui_print " "
+ui_print "Done. Nothing was wiped; recovery_ramdisk and"
+ui_print "vbmeta were not changed. Tap Reboot system now."
+ui_print "The first start of Android 14 takes several"
+ui_print "minutes (apps are optimized again)."
+ui_print " "
+ui_print "If Android 14 keeps restarting or stays on the"
+ui_print "boot animation for more than 15 minutes while the"
+ui_print "recovery still starts (unplug USB, hold Power +"
+ui_print "Volume Up): choose Factory data reset (ERASES the"
+ui_print "phone), then Reboot system now. The microSD card"
+ui_print "is not erased."
+ui_print " "
+restore_help
+exit 0

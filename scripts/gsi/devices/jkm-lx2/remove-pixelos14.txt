@@ -1,0 +1,42 @@
+# Paths left out of MisterZtr's PixelOS 14 slim GSI (PixelOS_gsi v2024.08.24, unmodified) for the
+# personal PixelOS 14 build of the Huawei Y9 2019 (JKM-LX2). Read by
+# .github/workflows/jkm-lx2-personal-pixelos14.yml and passed to
+# scripts/gsi/make-erofs-system.py --exclude (each path must exist in the base; one path per line,
+# "#" starts a comment). Nothing is added or changed: no Experience apps, overlays, properties or
+# phh-su.
+#
+# Why EROFS and not ext4 (measured 2026-12-14 on the v2024.08.24 slim base, SHA-256
+# 09088b4e...26c9f7, e2fsprogs 1.47.0, ext4-dedup.c, erofs-utils 1.7.1):
+#   * the base is 3,404,390,400 bytes of ext4 (818,014 blocks, 809,812 used, already
+#     deduplicated); the JKM-LX2 system partition is 2,508,193,792 bytes (612,352 blocks);
+#   * as ext4 with the paths below removed and deduplicated again it needs 724,148 blocks:
+#     436.7 MiB MORE than the partition. Leaving out ten more apps (virtualization APEX, CompOS,
+#     Google TTS, Sound Amplifier, Calendar, Assistant resources, Pixel Weather, Device Policy,
+#     Switch Access, Scribe) still needs 652,113 blocks (155 MiB over); fitting with the 48 MiB
+#     floor would also take Android System Intelligence (Live Caption), Private Compute Services
+#     and the offline speech models (~215 MiB more). That is not "the base minus what cannot
+#     work", so ext4 is not used;
+#   * as EROFS (lz4hc level 12, legacy compressed indexes, 4 KiB clusters: the format the EMUI 9.1
+#     kernel's EROFS driver reads; the stock JKM-LX2 system partition is EROFS too) with only the
+#     paths below left out, the image is 1,966,399,488 bytes: 516.7 MiB below the partition size.
+#
+# VNDK snapshots for Android 10, 11, 12/12L and 13 vendors. The JKM-LX2 vendor is EMUI 9.1 =
+# Android 9 = VNDK 28, so only com.android.vndk.v28 (kept) and the platform's own v34 (kept) are
+# used; /system/lib64/vndk-28, vndk-sp-28 (TrebleDroid's copies, kept) are not touched. The
+# installer refuses vendors that are not VNDK 28.
+/system/system_ext/apex/com.android.vndk.v29.apex
+/system/system_ext/apex/com.android.vndk.v30.apex
+/system/system_ext/apex/com.android.vndk.v31.apex
+/system/system_ext/apex/com.android.vndk.v32.apex
+/system/system_ext/apex/com.android.vndk.v33.apex
+
+# Needs hardware support this phone does not have (removed in the 12.1 and 13 personal builds too):
+/system/system_ext/priv-app/TouchGestures                       # screen-off touch gestures (35.9 MiB); needs the LineageOS touch HAL (vendor.lineage.touch), which the EMUI 9.1 vendor does not have
+
+# Kept on purpose (the slim base has no Google app (Search), Maps, Photos, Gmail or YouTube; they
+# can be installed from the Play Store): setup
+# wizards, Play Store / Play services / Google Services Framework, Phone, Messages, Contacts,
+# Camera (Aperture), Calendar, Clock, Calculator, Files, Chrome/WebView, Gboard, Google TTS,
+# Sound Amplifier, Android System Intelligence and Private Compute Services, Safety hub, Digital
+# Wellbeing, face unlock (ParanoidSense), the Android virtualization APEX (unused: Kirin 710 has
+# no protected KVM) and the offline speech models.

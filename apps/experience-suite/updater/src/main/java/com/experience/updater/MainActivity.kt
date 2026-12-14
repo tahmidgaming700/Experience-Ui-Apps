@@ -1,0 +1,82 @@
+package com.experience.updater
+
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import android.util.Log
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.experience.design.ExperienceActivity
+import com.experience.updater.download.DownloadController
+import com.experience.updater.download.Storage
+import com.experience.updater.logic.Source
+import com.experience.updater.system.DeviceInfo
+import com.experience.updater.ui.SystemSummary
+import com.experience.updater.ui.UiActions
+import com.experience.updater.ui.UiState
+import com.experience.updater.ui.UpdaterContent
+
+class MainActivity : ExperienceActivity() {
+    @Composable
+    override fun Content() {
+        val context = LocalContext.current
+        val prefs = remember { Prefs(context) }
+        val gate = remember { DeviceInfo.gate().also { Log.i("ExperienceUpdater", "device gate: ${it.supported} ${it.message}; ${it.evidence}") } }
+        var source by remember { mutableStateOf(prefs.source) }
+        var beta by remember { mutableStateOf(prefs.beta) }
+        var resumed by remember { mutableIntStateOf(0) }
+        var marked by remember { mutableIntStateOf(0) }
+        LifecycleResumeEffect(Unit) { resumed++; onPauseOrDispose { } }
+        val check by UpdaterModel.check.collectAsState()
+        val download by DownloadController.state.collectAsState()
+        val install by UpdaterModel.install.collectAsState()
+        // Re-read on every resume: a card may have been inserted, a permission changed.
+        val env = remember(resumed, check, marked, install) {
+            val installed = UpdaterModel.installed(context)
+            Env(
+                system = SystemSummary(DeviceInfo.androidVersion, DeviceInfo.sdk, DeviceInfo.buildName, DeviceInfo.base, installed.buildNumber),
+                suPath = UpdaterModel.suPath(),
+                sdCard = Storage.hasSdCard(context),
+                notifications = Build.VERSION.SDK_INT < 33 ||
+                    context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
+                pendingBuild = UpdaterModel.pendingBuild(context),
+            )
+        }
+        val state = UiState(gate, env.system, source, beta, check, download, install, env.suPath, env.sdCard, env.notifications, env.pendingBuild)
+        UpdaterContent(
+            state,
+            UiActions(
+                onCheck = { if (gate.supported) UpdaterModel.check(context) },
+                onBeta = { beta = it; prefs.beta = it; UpdaterModel.resetCheck() },
+                onSwitchSource = {
+                    source = if (source == Source.PixelExperience) Source.ExperienceUi else Source.PixelExperience
+                    prefs.source = source
+                    UpdaterModel.check(context)
+                },
+                onDownload = { DownloadController.start(context, it) },
+                onPause = { DownloadController.cancel(context) },
+                onDelete = { DownloadController.delete(context, it) },
+                onInstallRoot = { offer, saved -> UpdaterModel.installWithRoot(context, offer, saved) },
+                onDismissInstall = { UpdaterModel.dismissInstall() },
+                onDismissDownload = { DownloadController.dismiss() },
+                onCancelQueued = { UpdaterModel.cancelQueued(context) },
+                onMarkInstalling = { UpdaterModel.markInstalling(context, it); marked++ },
+                onNotificationSettings = {
+                    runCatching {
+                        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                    }
+                },
+            ),
+        )
+    }
+
+    private data class Env(val system: SystemSummary, val suPath: String?, val sdCard: Boolean, val notifications: Boolean, val pendingBuild: String?)
+}

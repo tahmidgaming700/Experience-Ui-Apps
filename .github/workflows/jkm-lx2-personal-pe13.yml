@@ -1,0 +1,354 @@
+name: JKM-LX2 personal build - Pixel Experience 13 (keeps data)
+
+# A personal build for the owner's Huawei Y9 2019 (JKM-LX2). Not an Experience UI release:
+# published as a PRE-RELEASE (never "latest"), not on the website and never in the Experience UI
+# manifests (experience-ui-*.json are not read or written here). The offer goes only into the
+# Pixel Experience updater manifest pixel-experience-jkm-lx2.json (schema 2, asset of release
+# "ota"), in the channels chosen at dispatch. The repository is public, so the release itself is
+# visible to anyone who looks for it.
+#
+# What it builds (docs/releases/jkm-lx2-personal-pe13.md):
+#   * system.img: ponces' Pixel Experience 13 slim GSI (treble_build_pe v2023.09.14, the last PE 13
+#     build), SHA-256 pinned, with NOTHING added (no Experience apps, overlays, properties or
+#     phh-su). Only what the 2,508,193,792-byte system partition needs is removed
+#     (scripts/gsi/devices/jkm-lx2/remove-pe13.txt: VNDK v29-v32 and the touch gestures app), then
+#     deduplicated and fitted with at least 48 MiB free (fit-device-image.py --pure-base).
+#     verify-system-image.py --base-profile pe13-pure --base-image checks that every other path of
+#     the base is in the image with the same content, type, mode, owner, group and extended
+#     attributes, and that nothing was added;
+#   * one TWRP zip (update-binary-pe13) that checks the device (JKM-LX2) and the vendor (EMUI 9.1,
+#     VNDK 28), verifies the image read from the zip, writes ONLY system, reads it back and stops
+#     without rebooting. Data, recovery and kernel are kept. Installable from the recovery's
+#     "Apply update from SD card".
+# Not boot-tested and not tried on a phone; the manifest says boot_tested false.
+#
+# The manifest entry is written by scripts/rom/make-pe-manifest.py (Experience Updater's manifest
+# writer: --base-manifest <live, or the seed ota/pixel-experience-jkm-lx2.json while none is
+# published> ... --data keep --from-sdk 32,33 --not-from-experience-ui, boot_tested false) and
+# published with scripts/ci/publish-ota.sh, which checks the live URL with
+# scripts/rom/check-pe-manifest.py.
+# Every workflow that rewrites pixel-experience-jkm-lx2.json must use the concurrency group
+# "ota-pixel-experience-jkm-lx2" for that job, so two publishes never overwrite each other.
+#
+# Push only registers the workflow; the jobs run on dispatch.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/jkm-lx2-personal-pe13.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the pre-release and add it to pixel-experience-jkm-lx2.json"
+        type: boolean
+        default: false
+      tag:
+        description: "Release tag (a pre-release; jkm-lx2-personal-pe13 or jkm-lx2-personal-pe13.<suffix>)"
+        default: "jkm-lx2-personal-pe13"
+      channels:
+        description: "Channels of pixel-experience-jkm-lx2.json that offer this build"
+        type: choice
+        options:
+          - "stable and beta"
+          - "beta"
+          - "stable"
+        default: "stable and beta"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jkm-lx2-personal-pe13
+  cancel-in-progress: false
+
+env:
+  PE_URL: https://github.com/ponces/treble_build_pe/releases/download/v2023.09.14/PixelExperience_arm64-ab-slim-13.0-20230914-UNOFFICIAL.img.xz
+  PE_FILE: PixelExperience_arm64-ab-slim-13.0-20230914-UNOFFICIAL.img.xz
+  PE_BYTES: "1055338332"
+  PE_SHA256: 61ad25bcbb451214983284ff88c1fb7289314b36c5d7881fdf2d1ec2d4a03067
+  SECURITY_PATCH: "2023-08-05"
+  PARTITION_BYTES: "2508193792"
+  MIN_FREE_MB: "48"
+  NAME: ExperienceUpdate-jkm-lx2-pe13-personal
+  DOC: docs/releases/jkm-lx2-personal-pe13.md
+  OTA_MANIFEST: pixel-experience-jkm-lx2.json
+  WORK: /mnt/jkm-pe13
+
+jobs:
+  build:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Release tag is this build's own personal tag (jkm-lx2-personal-pe13*)
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          # publish-release.sh deletes every asset of the release that is not in this build's
+          # assets: a reused tag such as "ota" or "experience-ui-2.0-jkm-lx2" would wipe it.
+          [[ "$TAG" =~ ^jkm-lx2-personal-pe13([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-personal-pe13 or jkm-lx2-personal-pe13.<suffix> / -<suffix> (got '$TAG'): another build's release would lose its zip"; exit 1; }
+
+      - uses: actions/checkout@v5
+
+      - name: Tools and workspace
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq e2fsprogs xz-utils libext2fs-dev comerr-dev gcc unzip shellcheck > /dev/null
+          sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
+          df -h /mnt
+
+      - name: Download and verify the Pixel Experience 13 base (size and SHA-256 pinned)
+        run: |
+          set -euo pipefail
+          cd "$WORK"
+          curl -fsSL --retry 5 -o "$PE_FILE" "$PE_URL"
+          test "$(stat -c %s "$PE_FILE")" = "$PE_BYTES"
+          echo "$PE_SHA256  $PE_FILE" | sha256sum -c -
+          xz -dc "$PE_FILE" > pe.img
+          rm -f "$PE_FILE"
+          echo "BUILD_ID=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_ENV"
+          ls -la
+
+      - name: Fit to the JKM-LX2 system partition (pure base, nothing added)
+        run: |
+          set -euo pipefail
+          python3 -I scripts/gsi/pe-pure-base-manifest.py --profile pe13-pure --image "$WORK/pe.img" \
+            --base-file "$PE_FILE" --base-sha256 "$PE_SHA256" --build-id "$BUILD_ID" --out "$WORK/base-manifest.json"
+          remove=()
+          while read -r p _; do
+            [[ -z "$p" || "$p" == \#* ]] && continue
+            remove+=(--remove "$p")
+          done < scripts/gsi/devices/jkm-lx2/remove-pe13.txt
+          python3 -I scripts/gsi/fit-device-image.py --image "$WORK/pe.img" --gsi-manifest "$WORK/base-manifest.json" \
+            --device jkm-lx2 --device-label "Huawei Y9 2019 (JKM-LX2)" --partition-bytes "$PARTITION_BYTES" \
+            --pure-base --dedup --digest-per-dir --min-free-mb "$MIN_FREE_MB" "${remove[@]}" --out "$WORK/out"
+
+      - name: Static image checks (identical to the base except the removals)
+        run: |
+          set -euo pipefail
+          m="$WORK/out/repack-manifest.json"
+          get() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$m" "$1"; }
+          absent=()
+          while read -r p _; do
+            [[ -z "$p" || "$p" == \#* ]] && continue
+            absent+=(--expect-absent "$p")
+          done < scripts/gsi/devices/jkm-lx2/remove-pe13.txt
+          TMPDIR="$WORK" python3 -I scripts/rom/verify-system-image.py "$WORK/out/system.img" --base-profile pe13-pure \
+            --expect-security-patch "$SECURITY_PATCH" --expect-fingerprint "$(get base_fingerprint)" \
+            "${absent[@]}" --base-image "$WORK/pe.img" --report "$WORK/out/verification.json"
+          test "$(get security_patch)" = "$SECURITY_PATCH"
+          test "$(get sdk)" = 33
+          [[ "$(get build_number)" =~ ^PE13\.[0-9]{12}$ ]]
+          test "$(stat -c %s "$WORK/out/system.img")" = "$PARTITION_BYTES"
+          buildprop="$(debugfs -R 'cat /system/build.prop' "$WORK/out/system.img" 2>/dev/null)"
+          grep -q '^ro\.build\.version\.sdk=33$' <<< "$buildprop" || { echo "::error::not Android 13 (SDK 33)"; exit 1; }
+          if grep -n '^ro\.experience\.' <<< "$buildprop"; then
+            echo "::error::Experience properties in the pure image"; exit 1
+          fi
+          e2fsck -fn "$WORK/out/system.img"
+          python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["free_bytes"] >= int(sys.argv[2]) << 20, m["free_bytes"]' "$m" "$MIN_FREE_MB"
+          rm -f "$WORK/pe.img"
+
+      - name: Build the TWRP zip (AOSP test key)
+        run: |
+          set -euo pipefail
+          sec="https://raw.githubusercontent.com/LineageOS/android_build/lineage-18.1/target/product/security"
+          mkdir -p "$WORK/keys"
+          curl -fsSL "$sec/testkey.pk8" -o "$WORK/keys/testkey.pk8"
+          curl -fsSL "$sec/testkey.x509.pem" -o "$WORK/keys/testkey.x509.pem"
+          openssl pkcs8 -inform DER -in "$WORK/keys/testkey.pk8" -out "$WORK/keys/testkey.key" -nocrypt
+          openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
+            -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
+          python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
+            --out "$WORK/zip" --name "$NAME" --title "Pixel Experience 13 (keeps data)" \
+            --update-binary scripts/gsi/devices/jkm-lx2/update-binary-pe13 \
+            --readme scripts/gsi/devices/jkm-lx2/README-pe13.txt \
+            --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
+            --manifest "$WORK/out/repack-manifest.json"
+
+      - name: Check the installer inside the zip
+        run: |
+          set -euo pipefail
+          shellcheck -S warning scripts/gsi/devices/jkm-lx2/update-binary-pe13 scripts/gsi/devices/jkm-lx2/check-installer-pe13.sh
+          bash scripts/gsi/devices/jkm-lx2/check-installer-pe13.sh "$WORK/zip/$NAME.zip" "$WORK/out/system.img" \
+            "$PARTITION_BYTES" | tee "$WORK/installer-check.txt"
+          # The installer run against files instead of partitions (aborts, writes system only, no reboot).
+          python3 -m unittest discover -s tests/rom -p 'test_pe13.py' -v 2>&1 | tee -a "$WORK/installer-check.txt"
+
+      - name: Collect assets
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          cp "$WORK/zip/$NAME.zip" "$WORK/zip/$NAME.zip.sha256" "$WORK/out/repack-manifest.json" \
+            "$WORK/out/verification.json" "$WORK/installer-check.txt" assets/
+          cp "$DOC" assets/jkm-lx2-personal-pe13.md
+          # The image's own build.prop: make-pe-manifest.py reads ro.system.build.date.utc from it,
+          # which lets Experience Updater recognise the installed build.
+          debugfs -R "dump /system/build.prop assets/system-build.prop" "$WORK/out/system.img"
+          grep -q '^ro\.system\.build\.date\.utc=[0-9]' assets/system-build.prop
+          ( cd assets && sha256sum "$NAME.zip" repack-manifest.json verification.json installer-check.txt system-build.prop > SHA256SUMS )
+          ls -la assets
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jkm-lx2-personal-pe13-${{ github.run_id }}
+          path: assets/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    # Shared with every workflow that rewrites pixel-experience-jkm-lx2.json.
+    concurrency:
+      group: ota-pixel-experience-jkm-lx2
+      cancel-in-progress: false
+    env:
+      TAG: ${{ inputs.tag }}
+      OFFER_CHANNELS: ${{ inputs.channels }}
+    steps:
+      - name: Release tag is this build's own personal tag (jkm-lx2-personal-pe13*)
+        run: |
+          [[ "$TAG" =~ ^jkm-lx2-personal-pe13([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-personal-pe13 or jkm-lx2-personal-pe13.<suffix> / -<suffix> (got '$TAG'): another build's release would lose its zip"; exit 1; }
+
+      - uses: actions/checkout@v5
+
+      - name: The manifest writer is there
+        run: |
+          test -f scripts/rom/make-pe-manifest.py || { echo "::error::scripts/rom/make-pe-manifest.py is missing (the Pixel Experience updater's manifest writer)"; exit 1; }
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: jkm-lx2-personal-pe13-${{ github.run_id }}
+          path: assets
+
+      - name: Release notes and changelog
+        run: |
+          set -euo pipefail
+          python3 -I - "$DOC" <<'PY'
+          import json, os, sys
+          doc = open(sys.argv[1]).read()
+          m = json.load(open("assets/repack-manifest.json"))
+          v = json.load(open("assets/verification.json"))
+          # The changelog the updater shows: between the markers in the release doc.
+          start, end = "<!-- changelog -->", "<!-- /changelog -->"
+          log = doc[doc.index(start) + len(start):doc.index(end)].strip()
+          log = " ".join(line.strip() for line in log.splitlines() if line.strip())
+          first = "Pixel Experience 13 (Android 13). Keeps your data - back up first."
+          assert log.startswith(first), log[:120]
+          assert "PixelPropsUtils" in log and "not boot-tested" in log.lower(), log
+          open("changelog.txt", "w").write(log + "\n")
+          reasons = {}
+          for line in open("scripts/gsi/devices/jkm-lx2/remove-pe13.txt"):
+              s = line.strip()
+              if s.startswith("/"):
+                  path, _, why = s.partition("#")
+                  reasons[path.strip()] = why.strip()
+          vndk = "VNDK snapshot for Android 10-12L vendors; this phone's EMUI 9.1 vendor is VNDK 28 (kept, with vndk.current)"
+          notes = doc.replace(start, "").replace(end, "").rstrip() + "\n\n## This build\n\n"
+          notes += f"- Build number (for the updater only; not written into the image): `{m['build_number']}`\n"
+          notes += f"- Base: `{m['base_image']}` (SHA-256 `{m['base_image_sha256']}`), unmodified except the removals below\n"
+          notes += f"- Fingerprint (the base's, unchanged): `{m['base_fingerprint']}`; security patch `{m['security_patch']}`\n"
+          notes += f"- system.img: {m['image_bytes']:,} bytes = the JKM-LX2 system partition; {m['free_bytes'] / 2**20:.1f} MiB free; SHA-256 `{m['image_sha256']}`\n"
+          notes += "- Removed to fit this phone:\n"
+          for r in m.get("removed_for_device", []):
+              notes += f"  - `{r['path']}` ({r['bytes'] / 2**20:.1f} MiB): {reasons.get(r['path']) or vndk}\n"
+          hooks = v.get("info", {}).get("base_identity_hooks") or {}
+          if hooks.get("present"):
+              notes += ("- Identity the Pixel Experience base reports to some Google apps (PixelPropsUtils; "
+                        "upstream, not added or changed by this build): "
+                        + (", ".join(f"`{f}`" for f in hooks["spoofed_fingerprints"]) or "see verification.json") + "\n")
+          ok = sum(1 for c in v.get("checks", []) if c["ok"])
+          notes += f"- Static image checks: {ok}/{len(v.get('checks', []))} passed (verification.json), including every kept path identical to the base (content, type, mode, owner, group, SELinux label and other extended attributes)\n"
+          notes += "- **Not boot-tested. Not tried on a phone.**\n"
+          notes += "\n### Checksums\n\n```\n" + open("assets/SHA256SUMS").read().strip() + "\n```\n"
+          notes += "\n---\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n"
+          open("release-notes.md", "w").write(notes)
+          print(log)
+          PY
+
+      - name: Publish the pre-release (never latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="Personal build for the owner's Huawei Y9 2019 (JKM-LX2): Pixel Experience 13 - keeps data - not boot-tested (pre-release)"
+          # publish-release.sh deletes every asset of an existing release that is not in this build:
+          # never let it remove another build's zip (manifest entries may point at it).
+          err="$(mktemp)"
+          if zips="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name | select(endswith(".zip"))' 2>"$err")"; then
+            other="$(grep -vxF "$NAME.zip" <<< "$zips" || true)"
+            [[ -z "$other" ]] || { echo "::error::release $TAG already holds another zip ($other); refusing to replace it"; exit 1; }
+          elif ! grep -q 'HTTP 404' "$err"; then
+            cat "$err"; echo "::error::cannot read release $TAG"; exit 1
+          fi
+          bash scripts/ci/publish-release.sh "$TAG" "$title" release-notes.md assets true false
+
+      - name: Add it to pixel-experience-jkm-lx2.json (only the chosen channels)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip="assets/$NAME.zip"
+          bn="$(python3 -I -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
+          [[ "$bn" =~ ^PE13\.[0-9]{12}$ ]] || { echo "::error::unexpected build number $bn"; exit 1; }
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$NAME.zip"
+          case "$OFFER_CHANNELS" in
+            "stable and beta") channels=stable,beta; only=() ;;
+            beta|stable) channels="$OFFER_CHANNELS"; only=("$OFFER_CHANNELS") ;;
+            *) echo "::error::unknown channels '$OFFER_CHANNELS'"; exit 1 ;;
+          esac
+          # The base: the live manifest, or (only while none is published) the repository's seed
+          # ota/pixel-experience-jkm-lx2.json, which lists Pixel Experience 12.1. Never an empty
+          # manifest: any GitHub error other than a confirmed 404 of the ota release fails here.
+          bash scripts/ci/pe-manifest-base.sh "$OTA_MANIFEST" live
+          base=(--base-manifest "live/$OTA_MANIFEST")
+          # boot_tested stays false: make-pe-manifest.py writes true only with --boot-tested.
+          python3 -I scripts/rom/make-pe-manifest.py --file "$zip" --url "$url" --channels "$channels" \
+            --version "Pixel Experience 13" --android-version 13 --sdk 33 --build-number "$bn" \
+            --changelog "$(cat changelog.txt)" --data keep --from-sdk 32,33 --not-from-experience-ui --build-prop assets/system-build.prop \
+            --extra-flash "The zip does not restart the phone: when the recovery says Done, tap Reboot system now. If Android 13 then keeps restarting: recovery > Factory data reset (erases the phone) > Reboot system now." \
+            "${base[@]}" --out "$OTA_MANIFEST"
+          # Only the chosen channels changed: the other channel, and every build of another Android
+          # version in the chosen ones, are kept as they were.
+          python3 -I - "live/$OTA_MANIFEST" "$OTA_MANIFEST" "$bn" "$channels" <<'PY'
+          import json, sys
+          live_p, new_p, bn, chans = sys.argv[1:]
+          chans = chans.split(",")
+          new = json.load(open(new_p))
+          live = json.load(open(live_p))
+          assert {k: v for k, v in new.items() if k != "channels"} == {k: v for k, v in live.items() if k != "channels"}, "root changed"
+          for name, builds in live.get("channels", {}).items():
+              if name not in chans:
+                  assert new["channels"].get(name) == builds, f"channel {name} changed"
+              else:
+                  others = [b for b in builds if b.get("sdk") != 33]
+                  assert all(b in new["channels"][name] for b in others), f"{name}: another Android version's build was dropped"
+          for ch in chans:
+              mine = [b for b in new["channels"][ch] if b["build_number"] == bn]
+              assert len(mine) == 1, ch
+              b = mine[0]
+              assert b["boot_tested"] is False and b["data"] == "keep" and b["sdk"] == 33, b
+              # Pure Pixel Experience 12L/13 only: never a keep-data upgrade of Experience UI 2.0.
+              assert b["requires"] == {"from_sdk": [32, 33], "experience_ui": False}, b["requires"]
+              assert b["changelog"].startswith("Pixel Experience 13 (Android 13). Keeps your data - back up first."), b["changelog"][:80]
+          print(new_p, "channels", chans, "->", bn)
+          PY
+          # Upload to the ota release and check the public URL end to end (check-pe-manifest.py:
+          # the updater's rules, the build number, and the zip as an asset of the release with the
+          # same size and SHA-256).
+          bash scripts/ci/publish-ota.sh "$OTA_MANIFEST" "$bn" "$TAG" "${only[@]}"
+
+      - name: After a failure here
+        if: ${{ failure() }}
+        run: |
+          # The release keeps one zip name, so a republish replaces $NAME.zip before the manifest
+          # is rewritten. Until the manifest step succeeds, the live entry may describe the previous
+          # zip: its size and SHA-256 no longer match, so the updater and the installer refuse that
+          # download (nothing wrong is installed), but the build cannot be downloaded.
+          echo "::error::If the pre-release was already published, pixel-experience-jkm-lx2.json may still describe the previous $NAME.zip. Re-run the failed jobs of this run (same tag and channels) so the manifest matches the release again."

@@ -31,6 +31,12 @@ the image with identical content, type, mode, owner, group and extended attribut
 label, capabilities), except the paths given with --expect-absent (the device removals), and the
 image must have no path the base does not have.
 
+--base-profile pe13-pure (opt-in) is the same check set for the JKM-LX2 personal Pixel
+Experience 13 image (ponces' PE 13 slim GSI v2023.09.14, fit-device-image.py --pure-base,
+scripts/gsi/devices/jkm-lx2/remove-pe13.txt): Android 13 / SDK 33, PE 13's own app names
+(SettingsGoogle, SystemUIGoogle, Aperture, PrebuiltGmsCoreSc, ...), VNDK v28 + vndk.current (both
+the /system/apex .apex and the /system/system_ext/apex directory) kept and v29-v32 removed.
+
 Requires debugfs (e2fsprogs). Exit status is non-zero if any check fails.
 """
 import argparse
@@ -319,9 +325,37 @@ def inode_meta(image, paths, tmpdir):
     return meta
 
 
+# The JKM-LX2 personal Pixel Experience 13 build (--base-profile pe13-pure). Paths are absolute.
+PE13_PURE = {
+    "release": "13",
+    "sdk": "33",
+    "label": "pure Pixel Experience 13",
+    "kept": ["PixelSetupWizard", "SetupWizardPrebuilt", "CalendarGooglePrebuilt", "PrebuiltDeskClockGoogle",
+             "CalculatorGooglePrebuilt", "Aperture", "FilesPrebuilt", "GoogleDialer", "PrebuiltBugle",
+             "GoogleContacts", "Phonesky", "PrebuiltGmsCoreSc", "GoogleServicesFramework", "NexusLauncherRelease",
+             "SettingsGoogle", "SystemUIGoogle", "talkback", "LatinIMEGooglePrebuilt", "WebViewGoogle",
+             "DevicePersonalizationPrebuiltPixel2020", "SafetyHubPrebuilt", "WellbeingPrebuilt", "FaceUnlockService"],
+    "vndk_kept": ["/system/system_ext/apex/com.android.vndk.v28", "/system/system_ext/apex/com.android.vndk.v28.apex",
+                  "/system/system_ext/apex/com.android.vndk.current", "/system/apex/com.android.vndk.current.apex"],
+    "vndk_removed": [f"/system/system_ext/apex/com.android.vndk.v{v}{x}" for v in (29, 30, 31, 32) for x in ("", ".apex")],
+}
+
+
+def pure_profile(name):
+    """The release/SDK/app/VNDK expectations of a pure Pixel Experience profile."""
+    if name == "pe13-pure":
+        return PE13_PURE
+    apex = "/system/system_ext/apex"
+    return {"release": PE12["release"], "sdk": PE12["sdk"], "label": "pure Pixel Experience 12.1",
+            "kept": PE12_PURE["kept"],
+            "vndk_kept": [f"{apex}/{n}" for n in PE12_PURE["vndk_kept"]],
+            "vndk_removed": [f"{apex}/{n}" for n in PE12_PURE["vndk_removed"]]}
+
+
 def verify_pe12_pure(a):
-    """--base-profile pe12-pure: returns the exit status."""
+    """--base-profile pe12-pure / pe13-pure: returns the exit status."""
     import hashlib
+    prof = pure_profile(a.base_profile)
     if shutil.which("debugfs") is None:
         return "debugfs (e2fsprogs) is required"
     rep = Report()
@@ -334,7 +368,7 @@ def verify_pe12_pure(a):
             f.seek(1024)
             sb = f.read(1024)
         if magic == SPARSE_MAGIC:
-            return "pe12-pure expects the raw fitted image (not Android sparse)"
+            return f"{a.base_profile} expects the raw fitted image (not Android sparse)"
         rep.info["format"] = "raw"
         ext4 = struct.unpack_from("<H", sb, 56)[0] == EXT4_MAGIC
         rep.check("ext4 superblock", ext4)
@@ -360,8 +394,9 @@ def verify_pe12_pure(a):
             "ro.product.system.brand", "ro.adb.secure", "ro.debuggable", "ro.control_privapp_permissions",
             "org.pixelexperience.build_type")}
         rep.info["properties"] = info
-        rep.check("Android 12", info["ro.build.version.release"] == PE12["release"], info["ro.build.version.release"])
-        rep.check("SDK 32", info["ro.build.version.sdk"] == PE12["sdk"], info["ro.build.version.sdk"])
+        rep.check(f"Android {prof['release']}", info["ro.build.version.release"] == prof["release"],
+                  info["ro.build.version.release"])
+        rep.check(f"SDK {prof['sdk']}", info["ro.build.version.sdk"] == prof["sdk"], info["ro.build.version.sdk"])
         abilist = info["ro.system.product.cpu.abilist"] or info["ro.product.cpu.abilist"]
         rep.check("arm64 ABI first", abilist.startswith("arm64-v8a"), abilist)
         rep.check("security patch level recorded",
@@ -398,13 +433,14 @@ def verify_pe12_pure(a):
             rep.check(f"no su: {p} absent", not exists(raw, p))
 
         # --- what PE ships and this build keeps ---
-        for m in PE12_PURE["kept"]:
+        for m in prof["kept"]:
             rep.check(f"Pixel Experience app {m} kept", any(exists(raw, f"{d}/{m}") for d in APP_DIRS))
-        apex = "/system/system_ext/apex"
-        for n in PE12_PURE["vndk_kept"]:
-            rep.check(f"VNDK kept: {n}", exists(raw, f"{apex}/{n}"))
-        for n in PE12_PURE["vndk_removed"]:
-            rep.check(f"VNDK removed: {n}", not exists(raw, f"{apex}/{n}"))
+        for n in prof["vndk_kept"]:
+            rep.check(f"VNDK kept: {os.path.basename(n)}" if a.base_profile == "pe12-pure" else f"VNDK kept: {n}",
+                      exists(raw, n))
+        for n in prof["vndk_removed"]:
+            rep.check(f"VNDK removed: {os.path.basename(n)}" if a.base_profile == "pe12-pure" else f"VNDK removed: {n}",
+                      not exists(raw, n))
         for p in a.expect_present:
             rep.check(f"present {p}", exists(raw, p))
         for p in a.expect_absent:
@@ -455,8 +491,8 @@ def verify_pe12_pure(a):
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     result = {"image": os.path.basename(a.image), "ok": rep.ok, "info": rep.info, "checks": rep.checks,
-              "base_profile": "pe12-pure",
-              "note": "Static image validation (pure Pixel Experience 12.1 for the JKM-LX2); not a boot test."}
+              "base_profile": a.base_profile,
+              "note": f"Static image validation ({prof['label']} for the JKM-LX2); not a boot test."}
     if a.report:
         with open(a.report, "w") as f:
             json.dump(result, f, indent=2)
@@ -477,16 +513,17 @@ def main():
     ap.add_argument("--expect-channel", help="expected ro.experience.release.channel")
     ap.add_argument("--expect-ota-manifest", help="expected ro.experience.updater.uri")
     ap.add_argument("--aapt2", help="aapt2 path: enables the privileged-permission allowlist check")
-    ap.add_argument("--base-profile", choices=["lineage18", "pe12", "pe12-pure"], default="lineage18",
-                    help="lineage18: Experience UI 1.0.3 (Android 11); pe12: Experience UI 2.0 (Pixel Experience 12.1)")
+    ap.add_argument("--base-profile", choices=["lineage18", "pe12", "pe12-pure", "pe13-pure"], default="lineage18",
+                    help="lineage18: Experience UI 1.0.3 (Android 11); pe12: Experience UI 2.0 (Pixel Experience 12.1); "
+                         "pe12-pure / pe13-pure: the JKM-LX2 personal pure Pixel Experience 12.1 / 13 images")
     ap.add_argument("--expect-security-patch", help="expected ro.build.version.security_patch (the base's)")
     ap.add_argument("--expect-fingerprint", help="expected ro.build.fingerprint (the base's)")
     ap.add_argument("--expect-present", action="append", default=[], help="path that must exist (repeatable)")
     ap.add_argument("--expect-absent", action="append", default=[], help="path that must not exist (repeatable)")
-    ap.add_argument("--base-image", help="pe12-pure: the unmodified base image; every path must match it "
+    ap.add_argument("--base-image", help="pe12-pure / pe13-pure: the unmodified base image; every path must match it "
                                          "except --expect-absent (opt-in, slow: digests both images)")
     a = ap.parse_args()
-    if a.base_profile == "pe12-pure":
+    if a.base_profile in ("pe12-pure", "pe13-pure"):
         sys.exit(verify_pe12_pure(a))
     pe12 = a.base_profile == "pe12"
     if a.profile == "tv":

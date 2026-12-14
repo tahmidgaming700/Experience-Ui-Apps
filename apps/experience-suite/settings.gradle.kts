@@ -33,3 +33,10 @@ experienceApps.filter { file(it).isDirectory }.forEach { include(":$it") }
 // The TV GSI pipeline (scripts/gsi/repack-tv.sh) picks these up by name.
 val experienceTvApps = listOf("tvlauncher")
 experienceTvApps.filter { file(it).isDirectory }.forEach { include(":$it") }
+
+// Standalone apps that are never part of any ROM image (not in experienceApps, so they are not
+// cross-checked against Android.bp / collect-app-prebuilts.sh): Experience Updater is a normal
+// user app installed by hand on the owner's JKM-LX2 (Pixel Experience 12.1 / 13, Android 14).
+// Released by .github/workflows/experience-updater-release.yml.
+val experienceStandaloneApps = listOf("updater")
+experienceStandaloneApps.filter { file(it).isDirectory }.forEach { include(":$it") }

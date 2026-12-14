@@ -1,0 +1,230 @@
+name: Experience Updater release (standalone updater app for the JKM-LX2)
+
+# Builds Experience Updater (apps/experience-suite/updater, package com.experience.updater): a
+# normal user app for the owner's Huawei Y9 2019 (JKM-LX2) that checks the Pixel Experience
+# (pixel-experience-jkm-lx2.json) or Experience UI manifests of the `ota` release, downloads a
+# build to the microSD card and shows the recovery steps. It needs no root and no system
+# privileges, and is not part of any ROM image.
+#
+# The job runs the updater's unit tests (Robolectric), lint and the release build, signs the APK
+# and, when dispatched with publish, publishes a PRE-RELEASE (never "latest") with
+# ExperienceUpdater-<version>.apk, SHA256SUMS and the release notes.
+#
+# Signing (why it isn't the throwaway key of experience-ui-apps-release.yml): Android only
+# installs an update over an app signed with the same key. A key generated per run would force an
+# uninstall before every update, and a keystore committed to this public repository (or attached
+# to a release) would let anyone sign an "update" that installs over the real app and inherits its
+# data and any root grant. So:
+#   * with the repository secrets EXPERIENCE_UPDATER_KEYSTORE_B64 (base64 of a PKCS#12 or JKS
+#     keystore), EXPERIENCE_UPDATER_KEYSTORE_PASSWORD, EXPERIENCE_UPDATER_KEY_ALIAS and
+#     EXPERIENCE_UPDATER_KEY_PASSWORD (optional; defaults to the store password) the APK is signed
+#     with that stable key, and every later version installs over it;
+#   * without any of them, the run generates a ONE-OFF key, says so in the release notes with the
+#     certificate's SHA-256, and a later version (signed with another key) must be installed after
+#     uninstalling this one. Publishing with a one-off key needs the dispatch input
+#     allow_one_off_key; without it a publish run fails instead of shipping an APK later versions
+#     cannot update;
+#   * only SOME of the three required secrets set (a typo, a forgotten alias) always fails;
+#   * a re-publish of a tag whose released APK is signed with another certificate fails (it would
+#     replace the published APK with one that cannot update it, at the same versionCode).
+# Nothing secret is ever written to the repository or a release.
+#
+# The tag must be experience-updater-$VERSION, and the built APK must report versionName $VERSION.
+#
+# Push only registers the workflow; the job runs on dispatch.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/experience-updater-release.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the GitHub pre-release"
+        type: boolean
+        default: false
+      tag:
+        description: "Release tag (experience-updater-<versionName>)"
+        type: string
+        default: experience-updater-1.0
+      allow_one_off_key:
+        description: "Publish even without the stable signing key (one-off key; later versions need an uninstall)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: experience-updater-release
+  cancel-in-progress: false
+
+env:
+  VERSION: "1.0"
+  APK: ExperienceUpdater-1.0.apk
+  NOTES: docs/releases/experience-updater-1.0.md
+
+jobs:
+  build:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag }}
+      PUBLISH: ${{ inputs.publish }}
+      ALLOW_ONE_OFF_KEY: ${{ inputs.allow_one_off_key }}
+    steps:
+      - name: Tag and signing configuration
+        env:
+          KS_B64: ${{ secrets.EXPERIENCE_UPDATER_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.EXPERIENCE_UPDATER_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.EXPERIENCE_UPDATER_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          # The tag comes from the dispatch form: only ever used quoted, from the environment.
+          [[ "$TAG" =~ ^experience-updater-[0-9]+(\.[0-9]+)*$ ]] || { echo "::error::tag must look like experience-updater-1.0 (got '$TAG')"; exit 1; }
+          [[ "$TAG" == "experience-updater-$VERSION" ]] || { echo "::error::tag $TAG does not match VERSION $VERSION (bump VERSION, APK and NOTES with versionName/versionCode)"; exit 1; }
+          n=0
+          for v in KS_B64 KS_PASS KS_ALIAS; do [[ -n "${!v:-}" ]] && n=$((n + 1)); done
+          if [[ $n != 0 && $n != 3 ]]; then
+            echo "::error::only $n of EXPERIENCE_UPDATER_KEYSTORE_B64, EXPERIENCE_UPDATER_KEYSTORE_PASSWORD and EXPERIENCE_UPDATER_KEY_ALIAS are set: set all three (or none)"
+            exit 1
+          fi
+          if [[ $n == 0 && "$PUBLISH" == true && "$ALLOW_ONE_OFF_KEY" != true ]]; then
+            echo "::error::no updater signing secrets: publishing would ship a one-off key that later versions cannot update. Set the secrets, or dispatch again with allow_one_off_key."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
+
+      - name: Maven Central mirror for Gradle
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/central-mirror.gradle <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          beforeSettings { s ->
+              s.pluginManagement.repositories { maven { url mirror } }
+              s.dependencyResolutionManagement.repositories { maven { url mirror } }
+          }
+          GRADLE
+
+      - name: Robolectric runtime (Android 11)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/robolectric"
+          for v in 11-robolectric-6757853-i7 15-robolectric-12650502-i7; do
+            j=android-all-instrumented-$v.jar
+            p="org/robolectric/android-all-instrumented/$v/$j"
+            curl -fL --max-time 600 --retry 3 --retry-delay 10 -o "$RUNNER_TEMP/robolectric/$j" \
+              "https://maven-central.storage-download.googleapis.com/maven2/$p" \
+              || curl -fL --max-time 600 --retry 3 --retry-delay 30 -o "$RUNNER_TEMP/robolectric/$j" "https://repo1.maven.org/maven2/$p"
+          done
+
+      - name: Manifest writer tests
+        run: python3 -m unittest discover -s tests/rom -p 'test_pe_manifest.py' -v
+
+      - name: Test, lint and build the updater
+        working-directory: apps/experience-suite
+        env:
+          EXPERIENCE_PREVIEW_DIR: ${{ runner.temp }}/previews
+        run: |
+          ./gradlew --no-daemon --console=plain "-Probolectric.dependency.dir=$RUNNER_TEMP/robolectric" \
+            :updater:testDebugUnitTest :updater:lintDebug :updater:assembleRelease
+
+      - name: Sign
+        env:
+          KS_B64: ${{ secrets.EXPERIENCE_UPDATER_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.EXPERIENCE_UPDATER_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.EXPERIENCE_UPDATER_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.EXPERIENCE_UPDATER_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          ks="$RUNNER_TEMP/updater.keystore"
+          # All three or none (checked in the first step).
+          if [[ -n "${KS_B64:-}" && -n "${KS_PASS:-}" && -n "${KS_ALIAS:-}" ]]; then
+            printf '%s' "$KS_B64" | base64 -d > "$ks"
+            pass="$KS_PASS" alias="$KS_ALIAS" keypass="${KEY_PASS:-$KS_PASS}"
+            mode=stable
+          else
+            echo "::warning::EXPERIENCE_UPDATER_KEYSTORE_* secrets are not set: signing with a one-off key. A later version will have to be installed after uninstalling this one."
+            pass="$(openssl rand -hex 24)" alias=updater keypass="$pass"
+            keytool -genkeypair -keystore "$ks" -storetype PKCS12 -storepass "$pass" -keypass "$pass" \
+              -alias updater -keyalg RSA -keysize 3072 -validity 10000 \
+              -dname "CN=Experience Updater (one-off key), O=Experience" >/dev/null 2>&1
+            mode=one-off
+          fi
+          mkdir -p out
+          in=apps/experience-suite/updater/build/outputs/apk/release/updater-release-unsigned.apk
+          "$BT/zipalign" -p -f 4 "$in" out/aligned.apk
+          "$BT/apksigner" sign --v4-signing-enabled false --ks "$ks" --ks-pass "pass:$pass" \
+            --ks-key-alias "$alias" --key-pass "pass:$keypass" --out "out/$APK" out/aligned.apk
+          rm -f out/aligned.apk "$ks"
+          cert="$("$BT/apksigner" verify --print-certs "out/$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)"
+          [[ -n "$cert" ]] || { echo "::error::no signing certificate"; exit 1; }
+          badging="$("$BT/aapt2" dump badging "out/$APK")"
+          grep -E "^package:|sdkVersion|targetSdkVersion" <<< "$badging"
+          grep -q "^package: name='com.experience.updater' .*versionName='$VERSION'" <<< "$badging" \
+            || { echo "::error::the APK's versionName is not $VERSION (updater/build.gradle.kts)"; exit 1; }
+          ( cd out && sha256sum "$APK" > SHA256SUMS && cat SHA256SUMS )
+          {
+            cat "$NOTES"
+            echo
+            echo "## Signing of this build"
+            echo
+            echo "Signing certificate SHA-256: \`$cert\`"
+            echo
+            if [[ $mode == stable ]]; then
+              echo "Signed with the updater's stable key (repository secret). Later versions signed with the same key install over this one."
+            else
+              echo "**Signed with a one-off key** (the repository has no updater signing secret yet). A later version will be signed with a different key, so Android will refuse to install it over this one: **uninstall Experience Updater first** (you only lose its settings: source, beta switch and its install record). Downloads on the microSD card stay."
+            fi
+          } > release-notes.md
+          echo "SIGN_MODE=$mode" >> "$GITHUB_ENV"
+          echo "SIGN_CERT=$cert" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experience-updater
+          path: |
+            out/
+            release-notes.md
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experience-updater-previews
+          path: ${{ runner.temp }}/previews/
+          if-no-files-found: ignore
+
+      - name: Publish pre-release
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A re-publish must keep the certificate of the APK already released under this tag:
+          # replacing it with one signed by another key (same versionCode) breaks updates.
+          err="$(mktemp)" prev="$(mktemp -d)"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > /dev/null 2>"$err"; then
+            if gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$APK" -D "$prev" 2>/dev/null; then
+              old="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$prev/$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)"
+              [[ "$old" == "$SIGN_CERT" ]] || { echo "::error::$TAG already has $APK signed by certificate $old; this build is signed by $SIGN_CERT. Refusing to replace it."; exit 1; }
+            fi
+          elif ! grep -q 'HTTP 404' "$err"; then
+            cat "$err"; echo "::error::cannot read release $TAG"; exit 1
+          fi
+          bash scripts/ci/publish-release.sh "$TAG" "Experience Updater $VERSION (Huawei Y9 2019 JKM-LX2) - pre-release" \
+            release-notes.md out true false

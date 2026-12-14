@@ -1,0 +1,231 @@
+#!/sbin/sh
+# shellcheck shell=sh
+#
+# Pixel Experience 13 (Android 13), personal build for the Huawei Y9 2019 (JKM-LX2).
+# TWRP installer. Args: $1 = recovery API version, $2 = command pipe fd, $3 = zip path.
+#
+# KEEPS YOUR DATA: it writes ONLY the system partition. It never wipes or formats anything and
+# never writes the recovery, kernel/boot, vbmeta, vendor, userdata, cache, Huawei's eRecovery
+# partitions or the microSD card. Upgrading the pure Pixel Experience 12.1 build (Android 12L)
+# to 13 keeps apps and data (Android upgrades its data on the first start); this has not been
+# tried on a phone.
+#
+# What it does, in this order:
+#   1. checks, before anything is written: TWRP reports the device jkm (JKM-LX*); the vendor is
+#      the stock EMUI 9.1 vendor (VNDK 28, same rule and fallback as update-binary-2.0 and
+#      update-binary-pe-pure); the system partition exists and is large enough; system.img in
+#      the zip has the expected size, and the whole of it, read out of the zip, matches its
+#      SHA-256 (dry run). It also reads the installed system's Android version (read-only mount)
+#      to say what the upgrade does; that is informational only;
+#   2. writes system.img to the system partition (streamed from the zip: TWRP's /tmp is RAM);
+#   3. flushes the kernel's buffers (blockdev --flushbufs) and verifies the written partition
+#      against the image's SHA-256, reading the device, not the cache of what was just written;
+#   4. ends WITHOUT rebooting: the owner taps "Reboot system now". (A TWRP that runs this zip
+#      from an OpenRecoveryScript reboots to system by itself after a successful install, which
+#      is what a data-keeping update wants.)
+# It sends progress/set_progress lines so the recovery's progress bar moves.
+#
+# If a check fails, it stops before writing anything. If the written system does not verify,
+# nothing else was touched and the zip can be installed again right away.
+#
+# The EXP_TEST_* variables exist only for the off-device test (tests/rom/test_pe13.py), which
+# runs this script against files instead of block devices. TWRP never sets them, so on the phone
+# every path below is the real one.
+OUTFD="$2"
+ZIP="$3"
+IMG_BYTES=@IMAGE_BYTES@
+IMG_SHA256=@IMAGE_SHA256@
+
+BYNAME_DIRS="${EXP_TEST_BYNAME_DIRS:-/dev/block/by-name /dev/block/bootdevice/by-name}"
+VENDOR_DIR="${EXP_TEST_VENDOR_DIR:-/vendor}"
+TMP_DIR="${EXP_TEST_TMP_DIR:-/tmp}"
+
+ui_print() { echo "ui_print $1" >> "/proc/self/fd/$OUTFD"; echo "ui_print" >> "/proc/self/fd/$OUTFD"; }
+abort()    { ui_print " "; ui_print "ERROR: $1"; exit 1; }
+# Progress for the recovery's bar (TWRP twinstall.cpp: "progress <portion> <seconds>" starts the
+# next portion of the bar, "set_progress <fraction>" fills the current portion). Only display.
+progress()     { echo "progress $1 0" >> "/proc/self/fd/$OUTFD"; }
+set_progress() { echo "set_progress $1" >> "/proc/self/fd/$OUTFD"; }
+
+# The partition node for a GPT name, resolved like the 2.0 installer (empty if none).
+part() {
+    for d in $BYNAME_DIRS; do
+        [ -e "$d/$1" ] && { readlink -f "$d/$1"; return 0; }
+    done
+    return 0
+}
+size_of() {
+    s="$(blockdev --getsize64 "$1" 2>/dev/null)"
+    case "$s" in ''|*[!0-9]*) echo "" ;; *) echo "$s" ;; esac
+}
+zip_size() { unzip -l "$ZIP" "$1" 2>/dev/null | awk -v n="$1" '$NF==n{print $1; exit}'; }
+prop_of() { grep -m1 "^$1=" "$2" 2>/dev/null | cut -d= -f2 | tr -d ' \r'; }
+
+ui_print " "
+ui_print "============================================"
+ui_print " @TITLE@"
+ui_print " Huawei Y9 2019 (JKM-LX2) - personal build"
+ui_print "============================================"
+ui_print " "
+ui_print "Your data is kept: this writes ONLY the system"
+ui_print "partition and wipes nothing. Recovery, kernel"
+ui_print "and data are not touched."
+ui_print "Back up first anyway (photos, files, app data)"
+ui_print "from Android to the microSD card or a computer:"
+ui_print "this TWRP cannot back up the encrypted Data."
+ui_print "Not boot-tested: nobody has run this on a"
+ui_print "phone yet."
+ui_print " "
+progress 0.05
+
+# --- 1. checks: nothing is written until all of them pass ------------------------------------
+DEV="$(getprop ro.product.device 2>/dev/null) $(getprop ro.build.product 2>/dev/null) $(getprop ro.product.model 2>/dev/null)"
+case "$DEV" in
+    *jkm*|*JKM*) ui_print "Device: $DEV" ;;
+    *) abort "this zip is only for the Huawei Y9 2019 (JKM-LX*); the recovery reports '$DEV'. Nothing was written." ;;
+esac
+
+# Vendor must be VNDK 28 (EMUI 9.1 / Android 9): the image keeps only the v28 VNDK (and
+# vndk.current). Same rule as update-binary-2.0: ro.vndk.version from the vendor partition
+# (mounted read-only here; default.prop first, build.prop wins), then TWRP's own getprop; without
+# ro.vndk.version anywhere, the vendor's own SDK 28 (Android 9) is accepted as VNDK 28.
+VMNT="$TMP_DIR/experience-vendor"
+VMOUNTED=0
+VNDK=""
+VSDK=""
+read_vndk() {
+    for f in "$1/default.prop" "$1/build.prop"; do
+        [ -f "$f" ] || continue
+        v="$(prop_of 'ro\.vndk\.version' "$f")"
+        [ -n "$v" ] && VNDK="$v"
+    done
+}
+read_vsdk() {
+    for f in "$1/default.prop" "$1/build.prop"; do
+        [ -f "$f" ] || continue
+        v="$(prop_of 'ro\.vendor\.build\.version\.sdk' "$f")"
+        [ -n "$v" ] && VSDK="$v"
+    done
+    if [ -z "$VSDK" ] && [ -f "$1/build.prop" ]; then
+        v="$(prop_of 'ro\.build\.version\.sdk' "$1/build.prop")"
+        [ -n "$v" ] && VSDK="$v"
+    fi
+}
+VDEV="$(part vendor)"
+if [ -n "$VDEV" ]; then
+    mkdir -p "$VMNT"
+    if mount -o ro -t ext4 "$VDEV" "$VMNT" 2>/dev/null || mount -o ro "$VDEV" "$VMNT" 2>/dev/null; then
+        VMOUNTED=1
+        read_vndk "$VMNT"
+        read_vsdk "$VMNT"
+    fi
+fi
+[ -n "$VNDK" ] || read_vndk "$VENDOR_DIR"
+[ -n "$VSDK" ] || read_vsdk "$VENDOR_DIR"
+[ "$VMOUNTED" = 1 ] && umount "$VMNT" 2>/dev/null
+if [ -z "$VNDK" ]; then
+    v="$(getprop ro.vndk.version 2>/dev/null | tr -d ' \r')"
+    [ -n "$v" ] && VNDK="$v"
+fi
+ui_print "Vendor VNDK version: ${VNDK:-not set}"
+if [ -z "$VNDK" ] && [ "$VSDK" = "28" ]; then
+    ui_print "Vendor Android SDK: 28 (Android 9) -> VNDK 28"
+    VNDK=28
+fi
+if [ "$VNDK" != "28" ]; then
+    abort "this build needs the stock EMUI 9.1 vendor (VNDK 28); this phone's vendor reports VNDK '${VNDK:-nothing}', SDK '${VSDK:-nothing}'. Nothing was written."
+fi
+
+SYS="$(part system)"
+[ -n "$SYS" ] || abort "no system partition found (by-name/system). Nothing was written."
+SYS_BYTES="$(size_of "$SYS")"
+[ -n "$SYS_BYTES" ] || abort "cannot read the size of $SYS. Nothing was written."
+ui_print "System partition: $SYS ($SYS_BYTES bytes)"
+ui_print "System image:     $IMG_BYTES bytes"
+[ "$SYS_BYTES" -ge "$IMG_BYTES" ] || abort "the system image is larger than the system partition. Nothing was written."
+
+# What is installed now (informational only; nothing depends on it and nothing is wiped).
+SMNT="$TMP_DIR/experience-system"
+OLD_SDK=""
+mkdir -p "$SMNT"
+if mount -o ro -t ext4 "$SYS" "$SMNT" 2>/dev/null || mount -o ro "$SYS" "$SMNT" 2>/dev/null; then
+    OLD_SDK="$(prop_of 'ro\.build\.version\.sdk' "$SMNT/system/build.prop")"
+    umount "$SMNT" 2>/dev/null
+fi
+case "$OLD_SDK" in
+    33) ui_print "Installed now: Android 13 (API 33). Same Android" ;
+        ui_print "version: apps and data are kept." ;;
+    32) ui_print "Installed now: Android 12L (API 32). Upgrading to"
+        ui_print "Android 13: apps and data are kept and upgraded on"
+        ui_print "the first start (it takes several minutes)." ;;
+    31|30|29|28)
+        ui_print "!! Installed now: Android API $OLD_SDK. Only Android"
+        ui_print "!! 12L (Pixel Experience 12.1) to 13 is a supported"
+        ui_print "!! keep-data upgrade. From this version Android 13"
+        ui_print "!! will most likely not start until you choose"
+        ui_print "!! Factory data reset (erases the phone)." ;;
+    ''|*[!0-9]*) ui_print "Installed now: unknown Android version." ;;
+    *)  ui_print "!! Installed now: Android API $OLD_SDK, NEWER than 13."
+        ui_print "!! Android cannot go back to an older version on"
+        ui_print "!! the same data: after this install, Pixel"
+        ui_print "!! Experience 13 will most likely not start until"
+        ui_print "!! you choose Factory data reset (erases the phone)." ;;
+esac
+ui_print " "
+
+GOT="$(zip_size system.img)"
+[ "$GOT" = "$IMG_BYTES" ] || abort "system.img in the zip is '$GOT' bytes, expected $IMG_BYTES. Nothing was written."
+set_progress 1
+progress 0.35
+
+# Dry run: read the whole image out of the zip and check it, so a recovery whose unzip cannot
+# handle the 2.5 GB (zip64) entry stops here, before the partition is touched.
+ui_print "Checking the system image inside the zip (a few minutes)..."
+GOT="$(unzip -p "$ZIP" system.img | sha256sum | cut -d' ' -f1)"
+[ "$GOT" = "$IMG_SHA256" ] || abort "system.img read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
+ui_print "Image OK. Writing now; do not turn the phone off."
+set_progress 1
+progress 0.40
+
+# --- 2. system --------------------------------------------------------------------------------
+# conv=notrunc: on the phone this is a block device (nothing to truncate); it keeps the off-device
+# test, which uses a regular file, faithful to that (a write past the image would show).
+for m in /system_root /system /mnt/system "$SMNT"; do umount "$m" 2>/dev/null; done
+ui_print " "
+ui_print "Writing Pixel Experience 13 to $SYS (a few minutes)..."
+unzip -p "$ZIP" system.img | dd of="$SYS" bs=4194304 conv=notrunc 2>/dev/null
+sync
+set_progress 1
+progress 0.20
+
+# --- 3. verify --------------------------------------------------------------------------------
+ui_print "Verifying the written system partition..."
+# Read back from the device, not from the kernel's cache of what was just written.
+blockdev --flushbufs "$SYS" 2>/dev/null
+GOT="$(head -c "$IMG_BYTES" "$SYS" | sha256sum | cut -d' ' -f1)"
+if [ "$GOT" != "$IMG_SHA256" ]; then
+    ui_print " "
+    ui_print "ERROR: the written system does not match the image."
+    ui_print "  expected $IMG_SHA256"
+    ui_print "  got      $GOT"
+    ui_print "Recovery, kernel and data were NOT touched."
+    ui_print "Do not reboot: install this zip again now."
+    exit 1
+fi
+ui_print "System verified (SHA-256 matches)."
+set_progress 1
+
+# --- 4. done: no reboot from here ---------------------------------------------------------------
+ui_print " "
+ui_print "Done. Data was kept; recovery, kernel and vbmeta"
+ui_print "were not changed. Tap Reboot system now."
+ui_print "The first start of Android 13 takes several"
+ui_print "minutes (apps are optimized again)."
+ui_print " "
+ui_print "If it keeps restarting or stays on the boot"
+ui_print "animation for more than 15 minutes: unplug USB,"
+ui_print "hold Power + Volume Up to start the recovery,"
+ui_print "choose Factory data reset (ERASES the phone),"
+ui_print "then Reboot system now. The microSD card is not"
+ui_print "erased."
+exit 0

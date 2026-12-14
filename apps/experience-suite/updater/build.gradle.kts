@@ -1,0 +1,47 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+/*
+ * Experience Updater: a standalone, ordinary user app (no system or privileged permissions, no
+ * platform signature) for the owner's Huawei Y9 2019 (JKM-LX2). It is not part of any ROM image.
+ *
+ * minSdk 30 is fixed (not the experience.minSdk property used by the ROM apps): the app needs the
+ * Android 11 storage APIs (StorageVolume.getDirectory / getMediaStoreVolumeName,
+ * MediaStore.getExternalVolumeNames) to save updates on the microSD card. It installs on Pixel
+ * Experience 12.1 (API 32), 13 (33) and Android 14 (34). targetSdk stays 30 like every other
+ * Experience module (set in the root build.gradle.kts).
+ *
+ * Own version numbers: the updater is released on its own (experience-updater-<version>).
+ */
+android {
+    namespace = "com.experience.updater"
+    defaultConfig {
+        applicationId = "com.experience.updater"
+        minSdk = 30
+        versionCode = 1
+        versionName = "1.0"
+    }
+}
+
+dependencies {
+    implementation(project(":core-design"))
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    // Robolectric native-graphics screenshots of the main screen (previews).
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
+}
+
+// CI: Robolectric's own Maven download is unreliable on runners, so the workflow fetches
+// android-all with curl and passes the directory here (offline mode), as for :settings.
+providers.gradleProperty("robolectric.dependency.dir").orNull?.let { dir ->
+    tasks.withType<Test>().configureEach {
+        systemProperty("robolectric.offline", "true")
+        systemProperty("robolectric.dependency.dir", dir)
+        testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    }
+}

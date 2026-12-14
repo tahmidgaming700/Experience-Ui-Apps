@@ -1,0 +1,63 @@
+{
+  "schema_version": 2,
+  "product": "Pixel Experience",
+  "device": "jkm-lx2",
+  "device_label": "Huawei Y9 2019 (JKM-LX2)",
+  "note": "Seed of the live manifest https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/pixel-experience-jkm-lx2.json, read by Experience Updater. Builds are added with scripts/rom/make-pe-manifest.py --base-manifest <live file> and checked with scripts/rom/check-pe-manifest.py. system_build_date_utc 1668678761 is ro.system.build.date.utc of the Pixel Experience 12.1 base (ponces v416).",
+  "channels": {
+    "stable": [
+      {
+        "version": "Pixel Experience 12.1",
+        "android_version": "12",
+        "sdk": 32,
+        "build_number": "EXP2.1.0.202612111755.pe",
+        "date": "2026-12-11",
+        "url": "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/jkm-lx2-personal-pe12.1/ExperienceUpdate-jkm-lx2-pe12.1-personal.zip",
+        "size": 1227039817,
+        "sha256": "80fa39b4c35f9c8887b55a00fc4eb159a117adcc4965bbf8f2d4e17fe01a9c1d",
+        "changelog": "ERASES THE WHOLE PHONE: internal storage, apps and accounts (the microSD card is kept). Pure Pixel Experience 12.1 (Android 12L, security patch 2022-11-05, end of life upstream) with no Experience apps and no root, plus the stock-style recovery. Not boot-tested and not tried on a phone. Needs the stock EMUI 9.1 vendor. Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream) and is a userdebug build with USB debugging on without authorization. Release notes: https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/tag/jkm-lx2-personal-pe12.1",
+        "boot_tested": false,
+        "data": "erase",
+        "requires": {
+          "from_sdk": [
+            28,
+            30,
+            32
+          ]
+        },
+        "system_build_date_utc": 1668678761,
+        "self_erasing": true,
+        "extra_flash": [
+          "This zip restarts the phone into the new recovery by itself, which erases the phone and starts Pixel Experience. Only if it stops in the recovery menu ('Installation failed.'), choose Factory data reset, then Reboot system now."
+        ]
+      }
+    ],
+    "beta": [
+      {
+        "version": "Pixel Experience 12.1",
+        "android_version": "12",
+        "sdk": 32,
+        "build_number": "EXP2.1.0.202612111755.pe",
+        "date": "2026-12-11",
+        "url": "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/jkm-lx2-personal-pe12.1/ExperienceUpdate-jkm-lx2-pe12.1-personal.zip",
+        "size": 1227039817,
+        "sha256": "80fa39b4c35f9c8887b55a00fc4eb159a117adcc4965bbf8f2d4e17fe01a9c1d",
+        "changelog": "ERASES THE WHOLE PHONE: internal storage, apps and accounts (the microSD card is kept). Pure Pixel Experience 12.1 (Android 12L, security patch 2022-11-05, end of life upstream) with no Experience apps and no root, plus the stock-style recovery. Not boot-tested and not tried on a phone. Needs the stock EMUI 9.1 vendor. Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream) and is a userdebug build with USB debugging on without authorization. Release notes: https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/tag/jkm-lx2-personal-pe12.1",
+        "boot_tested": false,
+        "data": "erase",
+        "requires": {
+          "from_sdk": [
+            28,
+            30,
+            32
+          ]
+        },
+        "system_build_date_utc": 1668678761,
+        "self_erasing": true,
+        "extra_flash": [
+          "This zip restarts the phone into the new recovery by itself, which erases the phone and starts Pixel Experience. Only if it stops in the recovery menu ('Installation failed.'), choose Factory data reset, then Reboot system now."
+        ]
+      }
+    ]
+  }
+}

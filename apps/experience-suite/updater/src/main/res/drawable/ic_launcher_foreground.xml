@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 108dp adaptive icon foreground: a circular arrow around a download arrow. Inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5" android:strokeLineCap="round"
+        android:pathData="M72,54a18,18 0,1 1,-6.2 -13.6" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M64,34l10,-1l-1,10z" />
+    <path android:fillColor="#FFDDF3EC" android:pathData="M51.5,42h5v12h6l-8.5,9l-8.5,-9h6z" />
+</vector>
