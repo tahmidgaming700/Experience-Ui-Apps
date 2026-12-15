@@ -27,8 +27,10 @@ name: JKM-LX2 personal build - PixelOS 14 (keeps data, replaces the kernel)
 # Not boot-tested and not tried on a phone; the manifest says boot_tested false.
 #
 # The manifest entry is written by scripts/rom/make-pe-manifest.py (--base-manifest <live> ...
-# --data keep --from-sdk 33,34 --not-from-experience-ui, boot_tested false) and published with
-# scripts/ci/publish-ota.sh.
+# --data keep --from-sdk 33,34 --not-from-experience-ui, boot_tested false) and checked BEFORE the
+# pre-release is published, then uploaded with scripts/ci/publish-ota.sh. Nothing is published
+# unless every build check passed; if the release job fails on a first publish of the tag, it
+# removes the new pre-release again and restores the previous manifest.
 # Every workflow that rewrites pixel-experience-jkm-lx2.json must use the concurrency group
 # "ota-pixel-experience-jkm-lx2" for that job, so two publishes never overwrite each other.
 #
@@ -103,13 +105,34 @@ jobs:
 
       - name: Tools and workspace
         run: |
+          set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq e2fsprogs erofs-utils xz-utils unzip shellcheck > /dev/null
-          mkfs.erofs --help 2>&1 | head -1 || true
-          sudo modprobe erofs || true
+          # erofsfuse: the fallback mount for the comparison below if the runner kernel has no erofs.
+          sudo apt-get install -y -qq e2fsprogs erofs-utils erofsfuse xz-utils unzip shellcheck > /dev/null
+          # The documented flags (-E legacy-compress,^xattr-name-filter, --exclude-path) need
+          # erofs-utils 1.7; the expected SHA-256 below was made with 1.7.1 (ubuntu-24.04's).
+          v="$(dpkg-query -W -f='${Version}' erofs-utils)"
+          echo "erofs-utils $v"
+          dpkg --compare-versions "$v" ge 1.7 || { echo "::error::erofs-utils $v is older than 1.7 (needs ^xattr-name-filter)"; exit 1; }
+          [[ "$v" == 1.7.1-* ]] || echo "::warning::erofs-utils $v, not 1.7.1: the image may differ from the local build (the checks still apply)"
+          if ! sudo modprobe erofs; then
+            if ! { sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe erofs; }; then
+              echo "::notice::no erofs kernel module on this runner; the comparison will mount with erofsfuse"
+            fi
+          fi
           sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
           mkdir -p "$WORK/base" "$WORK/emnt" "$WORK/out"
-          df -h /mnt
+          # Peak use is about 7 GiB (base 3.4 GB + EROFS image 2.0 GB + zip 1.6 GB + its copy in assets/);
+          # ask for 12 GiB. If $WORK's disk has less, remove preinstalled SDKs this build never uses
+          # (they free space only when $WORK is on the root disk).
+          free_gib() { df -BG --output=avail "$WORK" | tail -1 | tr -dc 0-9; }
+          echo "free on $WORK: $(free_gib) GiB"
+          if (( $(free_gib) < 12 )); then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+            echo "free on $WORK after removing unused SDKs: $(free_gib) GiB"
+          fi
+          (( $(free_gib) >= 12 )) || { echo "::error::only $(free_gib) GiB free on $WORK; the build needs about 12 GiB"; exit 1; }
+          df -h / /mnt "$WORK"
 
       - name: Download and verify the PixelOS 14 base and the kernel (sizes and SHA-256 pinned)
         run: |
@@ -168,8 +191,18 @@ jobs:
           for k in sys.argv[2:]: v = v[k]
           print(v)' "$m" "$@"; }
           # A mount, not an extraction: fsck.erofs does not extract SELinux labels and other xattrs.
-          sudo mount -t erofs -o ro,loop "$WORK/out/system.img" "$WORK/emnt" \
-            || { echo "::error::cannot mount the EROFS image on the runner (erofs module?); the xattr comparison needs a mount"; exit 1; }
+          # The kernel's erofs driver first; else erofsfuse (erofs-utils' FUSE mount, which serves
+          # the xattrs too). Root-only either way: files are read through sudo below.
+          if sudo mount -t erofs -o ro,loop "$WORK/out/system.img" "$WORK/emnt"; then
+            echo "EROFS image mounted with the kernel driver"
+          elif sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"; then
+            echo "::notice::the runner kernel cannot mount EROFS; mounted with erofsfuse"
+          else
+            echo "::error::cannot mount the EROFS image (no kernel erofs driver and erofsfuse failed); the xattr comparison needs a mount"; exit 1
+          fi
+          if ! sudo mountpoint -q "$WORK/emnt" || ! sudo test -f "$WORK/emnt/system/build.prop"; then
+            echo "::error::the EROFS mount shows no system/build.prop"; exit 1
+          fi
           sudo python3 -I scripts/gsi/make-erofs-system.py compare --base "$WORK/base" --image-dir "$WORK/emnt" \
             "${excl[@]}" --expect-release 14 --expect-sdk 34 --expect-security-patch "$SECURITY_PATCH" \
             --expect-present /system/system_ext/apex/com.android.vndk.v28.apex \
@@ -177,7 +210,8 @@ jobs:
             --report "$WORK/out/verification.json"
           sudo chown "$(id -u):$(id -g)" "$WORK/out/verification.json"
           # The image's own build.prop: make-pe-manifest.py reads ro.system.build.date.utc from it.
-          cp "$WORK/emnt/system/build.prop" "$WORK/out/system-build.prop"
+          sudo cp "$WORK/emnt/system/build.prop" "$WORK/out/system-build.prop"
+          sudo chown "$(id -u):$(id -g)" "$WORK/out/system-build.prop"
           grep -q '^ro\.build\.version\.sdk=34$' "$WORK/out/system-build.prop" || { echo "::error::not Android 14 (SDK 34)"; exit 1; }
           grep -q '^ro\.system\.build\.date\.utc=[0-9]' "$WORK/out/system-build.prop"
           if grep -n '^ro\.experience\.' "$WORK/out/system-build.prop"; then
@@ -185,14 +219,16 @@ jobs:
           fi
           # Disclosure: PixelOS's own identity hooks (upstream; not added or changed here).
           hooks="$WORK/out/identity-hooks.txt"
-          unzip -p "$WORK/emnt/system/framework/framework.jar" 'classes*.dex' > "$WORK/fw.dex"
+          sudo cp "$WORK/emnt/system/framework/framework.jar" "$WORK/framework.jar"
+          sudo chown "$(id -u):$(id -g)" "$WORK/framework.jar"
+          unzip -p "$WORK/framework.jar" 'classes*.dex' > "$WORK/fw.dex"
           {
             echo "Upstream PixelOS identity code found in /system/framework/framework.jar (not added or changed by this build):"
             grep -aoE 'com/android/internal/util/PropImitationHooks|isCallerSafetyNet|persist\.sys\.pihooks\.[a-z_.]+' "$WORK/fw.dex" | sort -u || true
             echo "Device fingerprints in it:"
             grep -aoE 'google/[a-z_]+/[a-z_]+:[0-9]+/[A-Z0-9.]+/[0-9]+:user/release-keys' "$WORK/fw.dex" | sort -u || true
           } > "$hooks"
-          rm -f "$WORK/fw.dex"
+          rm -f "$WORK/fw.dex" "$WORK/framework.jar"
           cat "$hooks"
           grep -q PropImitationHooks "$hooks" || { echo "::error::PropImitationHooks not found: the release doc's disclosure would be wrong; check the base"; exit 1; }
           sudo umount "$WORK/emnt" "$WORK/base"
@@ -340,24 +376,9 @@ jobs:
           print(log)
           PY
 
-      - name: Publish the pre-release (never latest)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          title="Personal build for the owner's Huawei Y9 2019 (JKM-LX2): PixelOS 14 + Iceows kernel - keeps data - not boot-tested (pre-release)"
-          # publish-release.sh deletes every asset of an existing release that is not in this build:
-          # never let it remove another build's zip (manifest entries may point at it).
-          err="$(mktemp)"
-          if zips="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name | select(endswith(".zip"))' 2>"$err")"; then
-            other="$(grep -vxF "$NAME.zip" <<< "$zips" || true)"
-            [[ -z "$other" ]] || { echo "::error::release $TAG already holds another zip ($other); refusing to replace it"; exit 1; }
-          elif ! grep -q 'HTTP 404' "$err"; then
-            cat "$err"; echo "::error::cannot read release $TAG"; exit 1
-          fi
-          bash scripts/ci/publish-release.sh "$TAG" "$title" release-notes.md assets true false
-
-      - name: Add it to pixel-experience-jkm-lx2.json (only the chosen channels)
+      # Written and checked BEFORE anything is published: a failure here leaves no release and no
+      # manifest change.
+      - name: Write pixel-experience-jkm-lx2.json (only the chosen channels; not uploaded yet)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -374,7 +395,9 @@ jobs:
           # The base: the live manifest, or (only while none is published) the repository's seed
           # ota/pixel-experience-jkm-lx2.json, which lists Pixel Experience 12.1. Never an empty
           # manifest: any GitHub error other than a confirmed 404 of the ota release fails here.
-          bash scripts/ci/pe-manifest-base.sh "$OTA_MANIFEST" live
+          bash scripts/ci/pe-manifest-base.sh "$OTA_MANIFEST" live | tee base.log
+          # Whether a live manifest was there (the rollback below restores it, or else removes ours).
+          if grep -q '^base: the live ' base.log; then echo "LIVE_MANIFEST_EXISTED=1" >> "$GITHUB_ENV"; else echo "LIVE_MANIFEST_EXISTED=0" >> "$GITHUB_ENV"; fi
           base=(--base-manifest "live/$OTA_MANIFEST")
           # Installs from Android 13 (Pixel Experience 13) and from Android 14 (an installed PixelOS
           # 14 is then recognised and later PixelOS 14 builds are offered as updates); never from
@@ -413,16 +436,94 @@ jobs:
               assert any("fastboot flash kernel" in s for s in b.get("extra_flash", [])), b.get("extra_flash")
           print(new_p, "channels", chans, "->", bn)
           PY
-          # Upload to the ota release and check the public URL end to end (check-pe-manifest.py:
-          # the updater's rules, the build number, and the zip as an asset of the release with the
-          # same size and SHA-256).
-          bash scripts/ci/publish-ota.sh "$OTA_MANIFEST" "$bn" "$TAG" "${only[@]}"
+          echo "PX_BN=$bn" >> "$GITHUB_ENV"
+          echo "PX_ONLY=${only[*]}" >> "$GITHUB_ENV"
 
-      - name: After a failure here
-        if: ${{ failure() }}
+      - name: Publish the pre-release (never latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # The release keeps one zip name, so a republish replaces $NAME.zip before the manifest
-          # is rewritten. Until the manifest step succeeds, the live entry may describe the previous
-          # zip: its size and SHA-256 no longer match, so the updater and the installer refuse that
-          # download (nothing wrong is installed), but the build cannot be downloaded.
-          echo "::error::If the pre-release was already published, pixel-experience-jkm-lx2.json may still describe the previous $NAME.zip. Re-run the failed jobs of this run (same tag and channels) so the manifest matches the release again."
+          set -euo pipefail
+          title="Personal build for the owner's Huawei Y9 2019 (JKM-LX2): PixelOS 14 + Iceows kernel - keeps data - not boot-tested (pre-release)"
+          # publish-release.sh deletes every asset of an existing release that is not in this build:
+          # never let it remove another build's zip (manifest entries may point at it).
+          err="$(mktemp)"
+          if zips="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name | select(endswith(".zip"))' 2>"$err")"; then
+            other="$(grep -vxF "$NAME.zip" <<< "$zips" || true)"
+            [[ -z "$other" ]] || { echo "::error::release $TAG already holds another zip ($other); refusing to replace it"; exit 1; }
+            echo "RELEASE_IS_NEW=0" >> "$GITHUB_ENV"
+          elif grep -q 'HTTP 404' "$err"; then
+            # A new release: a failure from here on removes it again (step "Roll back").
+            echo "RELEASE_IS_NEW=1" >> "$GITHUB_ENV"
+          else
+            cat "$err"; echo "::error::cannot read release $TAG"; exit 1
+          fi
+          bash scripts/ci/publish-release.sh "$TAG" "$title" release-notes.md assets true false
+
+      - name: Upload pixel-experience-jkm-lx2.json to the ota release and check it end to end
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          read -r -a only <<< "$PX_ONLY"
+          echo "MANIFEST_UPLOAD_STARTED=1" >> "$GITHUB_ENV"
+          # check-pe-manifest.py through the public URL: the updater's rules, the build number, and
+          # the zip as an asset of the release with the same size and SHA-256.
+          bash scripts/ci/publish-ota.sh "$OTA_MANIFEST" "$PX_BN" "$TAG" "${only[@]}"
+
+      - name: Point the tag at this build's commit
+        # A republish over an existing tag replaces the zip but publish-release.sh never moves the
+        # tag, so the tag's source archives would still hold the previous installer. Not fatal: the
+        # release and the manifest are already consistent here.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          cur="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)"
+          if [[ "$cur" == "$GITHUB_SHA" ]]; then
+            echo "$TAG already points at $GITHUB_SHA"
+          elif gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true > /dev/null; then
+            echo "moved $TAG from ${cur:-?} to $GITHUB_SHA"
+          else
+            echo "::warning::could not move $TAG to $GITHUB_SHA: its source archives hold the commit ${cur:-?}, not this build's installer"
+          fi
+
+      - name: Roll back after a failure (a new release is removed and the manifest restored)
+        if: ${{ failure() || cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "${RELEASE_IS_NEW:-}" == 1 ]]; then
+            # First publish of this tag: leave no release and no manifest change behind. The release
+            # is removed only once the manifest is known not to point at it (restored, removed, or
+            # never uploaded): a live manifest naming a deleted zip would be worse than a release
+            # left in place.
+            restored=1
+            if [[ "${MANIFEST_UPLOAD_STARTED:-}" == 1 ]]; then
+              restored=0
+              if [[ "${LIVE_MANIFEST_EXISTED:-}" == 1 ]]; then
+                gh release upload ota "live/$OTA_MANIFEST" --clobber && { restored=1; echo "restored the previous $OTA_MANIFEST"; } \
+                  || echo "::error::could not restore the previous $OTA_MANIFEST on the ota release: upload live/$OTA_MANIFEST of this run by hand"
+              else
+                gh release delete-asset ota "$OTA_MANIFEST" -y && restored=1 \
+                  || echo "::error::could not remove $OTA_MANIFEST from the ota release"
+              fi
+            fi
+            if [[ "$restored" != 1 ]]; then
+              echo "::error::The new pre-release $TAG was KEPT because $OTA_MANIFEST could not be put back and may point at its zip. Fix $OTA_MANIFEST on the ota release by hand first, then delete $TAG (gh release delete $TAG --cleanup-tag) if it should not stay."
+              exit 0
+            fi
+            if gh release view "$TAG" > /dev/null 2>&1; then
+              gh release delete "$TAG" --cleanup-tag -y && echo "removed the new pre-release $TAG" \
+                || echo "::error::could not remove the new pre-release $TAG: delete it by hand"
+            fi
+            echo "::error::Nothing was published (the new pre-release was removed; the manifest is as before). Fix the failure and dispatch again."
+          elif [[ "${RELEASE_IS_NEW:-}" != 0 ]]; then
+            echo "::error::Nothing was published (the failure came before the release step). Fix it and dispatch again."
+          else
+            # A republish over an existing release: the release keeps one zip name, so $NAME.zip may
+            # already be the new one while the manifest still describes the previous zip (its size
+            # and SHA-256 no longer match, so the updater and the installer refuse that download:
+            # nothing wrong is installed, but the build cannot be downloaded).
+            echo "::error::If the pre-release was already updated, pixel-experience-jkm-lx2.json may still describe the previous $NAME.zip. Re-run the failed jobs of this run (same tag and channels) so the manifest matches the release again."
+          fi

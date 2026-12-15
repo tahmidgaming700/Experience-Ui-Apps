@@ -43,7 +43,15 @@ What it is
 
 What the installer does
   1. Checks, before writing anything: the recovery reports a JKM device (any Y9 2019 / Enjoy 9
-     Plus variant; it cannot tell the JKM-LX2 apart); the vendor is the stock EMUI 9.1 vendor
+     Plus variant; it cannot tell the JKM-LX2 apart), or only the chip, kirin710 (some JKM-LX2
+     recoveries and systems report nothing else; Jackman counts as a JKM). With only kirin710
+     it warns and lets the next checks decide: no other Huawei/Honor model (JSN-L21,
+     MAR-LX1A, ...) in the recovery's or the vendor's properties, the system partition must be
+     exactly the JKM-LX2's 2,508,193,792 bytes (not known to be unique to it), and the kernel
+     partition must hold the stock JKM-LX2 9.1.0.373 kernel or this
+     Iceows kernel; with any other kernel it stops (nothing identifies the phone, and a JKM
+     kernel on another Kirin 710 phone would leave neither Android nor the recovery
+     starting). The vendor is the stock EMUI 9.1 vendor
      (VNDK 28); the system and kernel partitions exist and are large enough, and the kernel
      partition holds an Android boot image; the microSD card is mounted and has room;
      system.img and kernel.img in the zip have the right sizes and, read in full out of the zip,

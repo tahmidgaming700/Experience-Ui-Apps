@@ -44,6 +44,7 @@ WORKFLOW = os.path.join(REPO, ".github", "workflows", "jkm-lx2-personal-pe13.yml
 DOC = os.path.join(REPO, "docs", "releases", "jkm-lx2-personal-pe13.md")
 PE_SHA256 = "61ad25bcbb451214983284ff88c1fb7289314b36c5d7881fdf2d1ec2d4a03067"
 FIRST_LINE = "Pixel Experience 13 (Android 13). Keeps your data - back up first."
+JKM_SYSTEM_BYTES = 2508193792
 
 
 def fill(template, sys_bytes, sys_sha, title="Pixel Experience 13 (keeps data)"):
@@ -87,6 +88,12 @@ class InstallerMockRunTest(unittest.TestCase):
             # What the (mock) read-only mount of the current system shows.
             touch(os.path.join(sb.tmp, "experience-system"), "/system/build.prop",
                   f"ro.build.version.release=x\nro.build.version.sdk={old_sdk}\n")
+        # The device tree the installer reads with only kirin710 reported: empty unless a test
+        # writes into sb.dt (never the host's /proc/device-tree).
+        sb.dt = os.path.join(root, "device-tree")
+        os.makedirs(sb.dt)
+        run = sb.run
+        sb.run = lambda z, props=None, env=None: run(z, props=props, env=dict({"EXP_TEST_DT_DIR": sb.dt}, **(env or {})))
         return sb
 
     def assert_nothing_written(self, sb, before, calls):
@@ -179,6 +186,77 @@ class InstallerMockRunTest(unittest.TestCase):
                 self.assertEqual(rc, 1, out)
                 self.assertIn("Nothing was written", out)
                 self.assert_nothing_written(sb, before, calls)
+
+    def test_kirin710_only_recovery(self):
+        # The owner's phone reports only the chip (kirin710, as in the recovery's
+        # TARGET_OTA_ASSERT_DEVICE) and no JKM name: accepted with a warning, and then only with
+        # exactly the JKM-LX2's system partition size; the vendor check still applies.
+        soc = {"ro.product.device": "kirin710", "ro.build.product": "kirin710", "ro.product.model": "kirin710"}
+        jkm_size = {"MOCK_SIZE_system": str(JKM_SYSTEM_BYTES)}
+        sb = self.sandbox(old_sdk=32)
+        rc, out, calls = sb.run(self.zip, props=soc, env=jkm_size)
+        self.assertEqual(rc, 0, out)
+        for want in ("Device: kirin710 kirin710 kirin710", "!! The recovery reports only the Kirin 710 chip,",
+                     f"!! {JKM_SYSTEM_BYTES} bytes).", "System partition size is the JKM-LX2's: accepted.",
+                     "System verified (SHA-256 matches).", "Tap Reboot system now.",
+                     "Vendor identity: none", "Device tree: not readable",
+                     "!! Nothing on this phone names the JKM. Only", "!! phone only; it is not known to be unique."):
+            self.assertIn(want, out)
+        self.assertNotIn("ERROR", out)
+        with open(sb.block("system"), "rb") as f:
+            self.assertEqual(f.read(self.SYS_BYTES), self.sys_img)
+        # A JKM name in the device tree (or the vendor) is shown as confirmation; the size check
+        # still applies (see the failing cases below).
+        sb = self.sandbox(vendor_props="ro.vndk.version=28\nro.product.vendor.device=kirin710\n")
+        with open(os.path.join(sb.dt, "hisi,boardname"), "wb") as f:
+            f.write(b"Jackman_LX2_VN1\0")
+        rc, out, _ = sb.run(self.zip, props=soc, env=jkm_size)
+        self.assertEqual(rc, 0, out)
+        for want in ("Vendor identity: kirin710", "Device tree: hisi,boardname=Jackman_LX2_VN1 ",
+                     "The vendor or the device tree names the JKM."):
+            self.assertIn(want, out)
+        self.assertNotIn("Nothing on this phone names the JKM", out)
+        # A recovery that reports Jackman (in the recovery's TARGET_OTA_ASSERT_DEVICE): the normal path.
+        sb = self.sandbox()
+        rc, out, _ = sb.run(self.zip, props={"ro.product.device": "Jackman", "ro.build.product": "", "ro.product.model": ""})
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Device: Jackman", out)
+        self.assertNotIn("Kirin 710 chip", out)
+        # Mixed: the model names the JKM-LX2 -> the normal path, no warning.
+        sb = self.sandbox()
+        rc, out, _ = sb.run(self.zip, props=dict(soc, **{"ro.product.model": "JKM-LX2"}))
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("Kirin 710 chip", out)
+        # A recovery that reports jkm keeps the old rule (partition at least the image).
+        sb = self.sandbox()
+        rc, out, _ = sb.run(self.zip, env={"MOCK_SIZE_system": str(JKM_SYSTEM_BYTES + 4096)})
+        self.assertEqual(rc, 0, out)
+        cases = {
+            "kirin710, other system size": dict(env={"MOCK_SIZE_system": str(JKM_SYSTEM_BYTES + 4096)}),
+            "kirin710, small system partition": dict(env={}),
+            "kirin710, vendor VNDK 29": dict(sb=dict(vendor_props="ro.vndk.version=29\n"), env=jkm_size),
+            "kirin710, no vendor props": dict(sb=dict(vendor_props=""), env=jkm_size),
+            "Kirin710, other system size": dict(props={"ro.product.device": "", "ro.build.product": "",
+                                                       "ro.product.model": "Kirin710"}, env={}),
+            # Another model named next to kirin710 (a generic Kirin 710 recovery on an Honor 8X or a
+            # P30 lite), even with the JKM-LX2 system partition size.
+            "kirin710 + JSN-L21": dict(props=dict(soc, **{"ro.product.model": "JSN-L21"}), env=jkm_size),
+            "kirin710 + MAR-LX1A": dict(props=dict(soc, **{"ro.product.model": "MAR-LX1A"}), env=jkm_size),
+            "kirin710 + HWMAR device": dict(props=dict(soc, **{"ro.product.device": "HWMAR"}), env=jkm_size),
+            "kirin710, vendor names HRY-LX1MEB": dict(sb=dict(vendor_props="ro.vndk.version=28\nro.product.vendor.model=HRY-LX1MEB\n"),
+                                                    env=jkm_size),
+            "kirin710, vendor device HWJSN-H": dict(sb=dict(vendor_props="ro.vndk.version=28\nro.product.vendor.device=HWJSN-H\n"),
+                                                  env=jkm_size),
+        }
+        for what, c in cases.items():
+            with self.subTest(what):
+                sb = self.sandbox(**c.get("sb", {}))
+                before = sb.digests()
+                rc, out, calls = sb.run(self.zip, props=c.get("props", soc), env=c["env"])
+                self.assertEqual(rc, 1, out)
+                self.assertIn("Nothing was written", out)
+                self.assert_nothing_written(sb, before, calls)
+                self.assertFalse(any(c2.startswith("dd ") or "unzip" in c2 for c2 in calls), calls)
 
     def test_bad_zip_aborts_with_nothing_written(self):
         zips = {
@@ -323,6 +401,8 @@ class ZipAndCheckTest(unittest.TestCase):
         with open(UB) as f:
             good = f.read()
         verified = 'ui_print "System verified (SHA-256 matches)."'
+        soc_block = good[good.index('if [ "$SOC_ONLY" = 1 ] && [ "$SYS_BYTES"'):]
+        soc_block = soc_block[:soc_block.index("\nfi\n") + 4]
         tampered = {
             "second dd": good.replace(verified, 'dd if=/dev/zero of=/dev/block/by-name/misc bs=1 count=1\n' + verified),
             "writes recovery": good.replace(verified, 'R="$(part recovery_ramdisk)"\n' + verified),
@@ -337,7 +417,21 @@ class ZipAndCheckTest(unittest.TestCase):
             "truncating write": good.replace('bs=4194304 conv=notrunc', 'bs=4194304'),
             "no read-back": good.replace('GOT="$(head -c "$IMG_BYTES" "$SYS" | sha256sum | cut -d\' \' -f1)"', 'GOT="$IMG_SHA256"'),
             "no dry run": good.replace('GOT="$(unzip -p "$ZIP" system.img | sha256sum | cut -d\' \' -f1)"', 'GOT="$IMG_SHA256"'),
-            "any device": good.replace("*jkm*|*JKM*)", "*)"),
+            "any device": good.replace("*jkm*|*JKM*|*Jackman*|*jackman*|*JACKMAN*)", "*)"),
+            "kirin710 other model warns only": good.replace(
+                '    abort "the recovery reports only \'kirin710\' and this phone names another model',
+                '    ui_print "the recovery reports only \'kirin710\' and this phone names another model'),
+            "kirin710 other model not checked": good.replace('    OTHER="$(other_model "$DEV")"', '    OTHER=""'),
+            "kirin710 vendor not checked": good.replace('    [ -n "$OTHER" ] || OTHER="$(other_model "$VIDENT")"', '    :'),
+            "other_model matches nothing": good.replace(
+                '[A-Z][A-Z][A-Z]-[A-Z]*[0-9]*|HW[A-Z][A-Z][A-Z]|HW[A-Z][A-Z][A-Z]-[A-Z]*) set +f;', 'NEVER) set +f;'),
+            "kirin710 any size": good.replace('if [ "$SOC_ONLY" = 1 ] && [ "$SYS_BYTES" != "$JKM_SYSTEM_BYTES" ]; then',
+                                              'if [ "$SOC_ONLY" = 2 ] && [ "$SYS_BYTES" != "$JKM_SYSTEM_BYTES" ]; then'),
+            "kirin710 warns only": good.replace('    abort "the recovery reports only', '    ui_print "the recovery reports only'),
+            "kirin710 other size": good.replace("JKM_SYSTEM_BYTES=2508193792", "JKM_SYSTEM_BYTES=2508197888"),
+            "any SoC": good.replace("*kirin710*|*Kirin710*|*KIRIN710*)", "*kirin*)"),
+            "kirin710 check after the dry run": good.replace(soc_block, "").replace(
+                'ui_print "Image OK.', soc_block + 'ui_print "Image OK.'),
             "any vendor": good.replace('if [ "$VNDK" != "28" ]; then', 'if [ "$VNDK" = "none" ]; then'),
             "no backup warning": good.replace("Back up first", "Go ahead"),
             "ends with error": good.rstrip("\n").rsplit("\n", 1)[0] + "\nexit 1\n",
@@ -584,10 +678,18 @@ class WorkflowAndDocTest(unittest.TestCase):
                      'bash scripts/ci/pe-manifest-base.sh "$OTA_MANIFEST" live',
                      'assert b["requires"] == {"from_sdk": [32, 33], "experience_ui": False}, b["requires"]',
                      '"stable and beta") channels=stable,beta; only=() ;;',
-                     'bash scripts/ci/publish-ota.sh "$OTA_MANIFEST" "$bn" "$TAG" "${only[@]}"',
+                     'bash scripts/ci/publish-ota.sh "$OTA_MANIFEST" "$PE_BN" "$TAG" "${only[@]}"',
                      'assert b["boot_tested"] is False and b["data"] == "keep" and b["sdk"] == 33, b',
                      'debugfs -R "dump /system/build.prop assets/system-build.prop"'):
             self.assertIn(want, self.text)
+        # A republish over the existing tag: the manifest is written and checked before the zip
+        # is replaced, and uploaded after; the PE 12.1 (and any other Android version's) entries
+        # are kept (the check above), only the sdk 33 entry is replaced (make-pe-manifest.py).
+        write = self.text.index("- name: Write pixel-experience-jkm-lx2.json")
+        publish = self.text.index("bash scripts/ci/publish-release.sh")
+        upload = self.text.index("bash scripts/ci/publish-ota.sh")
+        self.assertTrue(write < publish < upload)
+        self.assertIn('others = [b for b in builds if b.get("sdk") != 33]', self.text)
         code = "\n".join(l for l in self.text.splitlines() if not l.lstrip().startswith("#"))
         self.assertNotIn("experience-ui-1", code)    # never reads or writes experience-ui-1x-*.json
         self.assertNotIn("make-ota-manifest.py", code)

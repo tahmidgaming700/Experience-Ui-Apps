@@ -272,24 +272,9 @@ jobs:
           print(log)
           PY
 
-      - name: Publish the pre-release (never latest)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          title="Personal build for the owner's Huawei Y9 2019 (JKM-LX2): Pixel Experience 13 - keeps data - not boot-tested (pre-release)"
-          # publish-release.sh deletes every asset of an existing release that is not in this build:
-          # never let it remove another build's zip (manifest entries may point at it).
-          err="$(mktemp)"
-          if zips="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name | select(endswith(".zip"))' 2>"$err")"; then
-            other="$(grep -vxF "$NAME.zip" <<< "$zips" || true)"
-            [[ -z "$other" ]] || { echo "::error::release $TAG already holds another zip ($other); refusing to replace it"; exit 1; }
-          elif ! grep -q 'HTTP 404' "$err"; then
-            cat "$err"; echo "::error::cannot read release $TAG"; exit 1
-          fi
-          bash scripts/ci/publish-release.sh "$TAG" "$title" release-notes.md assets true false
-
-      - name: Add it to pixel-experience-jkm-lx2.json (only the chosen channels)
+      # Written and checked BEFORE the pre-release is published or updated: on a republish over the
+      # existing tag, a manifest problem then stops the run before the zip is replaced.
+      - name: Write pixel-experience-jkm-lx2.json (only the chosen channels; not uploaded yet)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -339,10 +324,52 @@ jobs:
               assert b["changelog"].startswith("Pixel Experience 13 (Android 13). Keeps your data - back up first."), b["changelog"][:80]
           print(new_p, "channels", chans, "->", bn)
           PY
-          # Upload to the ota release and check the public URL end to end (check-pe-manifest.py:
-          # the updater's rules, the build number, and the zip as an asset of the release with the
-          # same size and SHA-256).
-          bash scripts/ci/publish-ota.sh "$OTA_MANIFEST" "$bn" "$TAG" "${only[@]}"
+          echo "PE_BN=$bn" >> "$GITHUB_ENV"
+          echo "PE_ONLY=${only[*]}" >> "$GITHUB_ENV"
+
+      - name: Publish the pre-release (never latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="Personal build for the owner's Huawei Y9 2019 (JKM-LX2): Pixel Experience 13 - keeps data - not boot-tested (pre-release)"
+          # publish-release.sh deletes every asset of an existing release that is not in this build:
+          # never let it remove another build's zip (manifest entries may point at it).
+          err="$(mktemp)"
+          if zips="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name | select(endswith(".zip"))' 2>"$err")"; then
+            other="$(grep -vxF "$NAME.zip" <<< "$zips" || true)"
+            [[ -z "$other" ]] || { echo "::error::release $TAG already holds another zip ($other); refusing to replace it"; exit 1; }
+          elif ! grep -q 'HTTP 404' "$err"; then
+            cat "$err"; echo "::error::cannot read release $TAG"; exit 1
+          fi
+          bash scripts/ci/publish-release.sh "$TAG" "$title" release-notes.md assets true false
+
+      - name: Upload pixel-experience-jkm-lx2.json to the ota release and check it end to end
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          read -r -a only <<< "$PE_ONLY"
+          # check-pe-manifest.py through the public URL: the updater's rules, the build number, and
+          # the zip as an asset of the release with the same size and SHA-256.
+          bash scripts/ci/publish-ota.sh "$OTA_MANIFEST" "$PE_BN" "$TAG" "${only[@]}"
+
+      - name: Point the tag at this build's commit
+        # A republish over an existing tag replaces the zip but publish-release.sh never moves the
+        # tag, so the tag's source archives would still hold the previous installer. Not fatal: the
+        # release and the manifest are already consistent here.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          cur="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)"
+          if [[ "$cur" == "$GITHUB_SHA" ]]; then
+            echo "$TAG already points at $GITHUB_SHA"
+          elif gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true > /dev/null; then
+            echo "moved $TAG from ${cur:-?} to $GITHUB_SHA"
+          else
+            echo "::warning::could not move $TAG to $GITHUB_SHA: its source archives hold the commit ${cur:-?}, not this build's installer"
+          fi
 
       - name: After a failure here
         if: ${{ failure() }}

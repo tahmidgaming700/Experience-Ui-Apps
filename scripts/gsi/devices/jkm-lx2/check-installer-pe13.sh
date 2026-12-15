@@ -11,7 +11,8 @@
 # eRecovery, vbmeta, kernel/boot, userdata, cache, no microSD); it mounts vendor and the old
 # system read-only only; it formats, wipes or deletes nothing, writes no OpenRecoveryScript and
 # never reboots or changes a property; it flushes the buffers and reads the system back; it
-# checks the device and the VNDK 28 vendor and says that data is kept; and the size and SHA-256
+# checks the device (jkm, or only kirin710 with a warning and then exactly the JKM-LX2 system
+# partition size) and the VNDK 28 vendor and says that data is kept; and the size and SHA-256
 # in it match the image, which matches the zip's entry. The zip holds only the installer, its
 # README, the build record and system.img (no recovery.img).
 set -euo pipefail
@@ -68,8 +69,30 @@ read_line="$(grep -n 'GOT="$(head -c "$IMG_BYTES" "$SYS" | sha256sum' "$code" | 
 [[ "$(tail -n 1 "$code")" == "exit 0" ]] || fail "does not end with exit 0"
 
 # Device and vendor checks, and the texts.
-grep -q '\*jkm\*|\*JKM\*) ui_print "Device: $DEV" ;;' "$code" || fail "device check"
+grep -q '\*jkm\*|\*JKM\*|\*Jackman\*|\*jackman\*|\*JACKMAN\*) ui_print "Device: $DEV" ;;' "$code" || fail "device check"
 grep -q '\*) abort "this zip is only for the Huawei Y9 2019' "$code" || fail "device refusal"
+# A recovery that reports only the chip (kirin710, as in TARGET_OTA_ASSERT_DEVICE) is accepted
+# with a warning, and then only with exactly the JKM-LX2's system partition size, checked before
+# the dry run and the write.
+grep -qx 'JKM_SYSTEM_BYTES=2508193792' "$code" || fail "JKM-LX2 system partition size constant"
+grep -qx '    \*kirin710\*|\*Kirin710\*|\*KIRIN710\*)' "$code" || fail "kirin710 device branch"
+grep -qx '        SOC_ONLY=1' "$code" || fail "kirin710 branch does not set SOC_ONLY"
+grep -q 'The recovery reports only the Kirin 710 chip' "$code" || fail "kirin710 warning"
+soc_line="$(grep -nx 'if \[ "$SOC_ONLY" = 1 \] && \[ "$SYS_BYTES" != "$JKM_SYSTEM_BYTES" \]; then' "$code" | cut -d: -f1)"
+[[ -n "$soc_line" ]] || fail "kirin710: no exact system partition size check"
+sed -n "$((soc_line + 1))p" "$code" | grep -q '^    abort "the recovery reports only' || fail "kirin710 size check does not abort"
+sz_line="$(grep -n 'SYS_BYTES="$(size_of "$SYS")"' "$code" | cut -d: -f1)"
+(( sz_line < soc_line && soc_line < dry_line )) || fail "order: system size read < kirin710 size check < dry run"
+# With only kirin710: another Huawei/Honor model code in the recovery's or the vendor's
+# properties stops it, before the dry run and the write.
+grep -qx 'other_model() {' "$code" || fail "kirin710: no other_model()"
+grep -qF '[A-Z][A-Z][A-Z]-[A-Z]*[0-9]*|HW[A-Z][A-Z][A-Z]|HW[A-Z][A-Z][A-Z]-[A-Z]*) set +f; echo "$w"; return 0 ;;' "$code" || fail "kirin710: other_model() patterns"
+grep -qxF '    OTHER="$(other_model "$DEV")"' "$code" || fail "kirin710: recovery properties not checked for another model"
+grep -qxF '    [ -n "$OTHER" ] || OTHER="$(other_model "$VIDENT")"' "$code" || fail "kirin710: vendor properties not checked for another model"
+other_line="$(grep -nxF 'if [ "$SOC_ONLY" = 1 ] && [ -n "$OTHER" ]; then' "$code" | cut -d: -f1)"
+[[ -n "$other_line" ]] || fail "kirin710: no other-model refusal"
+sed -n "$((other_line + 1))p" "$code" | grep -q '^    abort "the recovery reports only' || fail "kirin710 other-model check does not abort"
+(( other_line < dry_line )) || fail "order: kirin710 other-model check < dry run"
 grep -q '\[ "$VNDK" != "28" \]' "$code" || fail "VNDK 28 check"
 grep -q 'if \[ -z "$VNDK" \] && \[ "$VSDK" = "28" \]; then' "$code" || fail "VNDK fallback"
 grep -q 'Your data is kept' "$code" || fail "data-kept notice"

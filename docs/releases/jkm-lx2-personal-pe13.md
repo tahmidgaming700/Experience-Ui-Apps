@@ -27,7 +27,18 @@ Needs the stock EMUI 9.1 vendor.
 > - **Made for the JKM-LX2 with the stock EMUI 9.1 vendor** (VNDK 28). Before writing anything
 >   the installer checks that the recovery reports a JKM device (any Huawei Y9 2019 / Enjoy 9
 >   Plus variant: it cannot tell the JKM-LX2 from the other JKM models) and that the vendor is
->   VNDK 28, and refuses anything else; the system partition size check is the other guard.
+>   VNDK 28, and refuses anything else; the system partition size check is the other guard. A
+>   recovery that reports **only the chip, `kirin710`** (as the owner's phone does; the
+>   recovery's own `TARGET_OTA_ASSERT_DEVICE` lists `kirin710` too) is accepted with a warning,
+>   and then only if neither the recovery's nor the vendor's properties name another Huawei/Honor
+>   model (such as `JSN-L21` or `MAR-LX1A`) and the system partition is **exactly** the JKM-LX2's
+>   2,508,193,792 bytes. That size was measured on the owner's phone only: **it is not verified
+>   that other Kirin 710 phones (Honor 8X, P30 lite, Mate 20 lite, nova 3i, ...) have another
+>   layout**, so on such a phone with a generic Kirin 710 recovery that names no model, the size
+>   and VNDK 28 checks may not stop it. The installer also shows any JKM name it finds in the
+>   vendor or the device tree (`/proc/device-tree/hisi,product_name`, `hisi,boardname`, `model`)
+>   and says plainly when it finds none. A recovery that reports `Jackman` counts as a JKM.
+>   Install this zip only on the Huawei Y9 2019 (JKM-LX2).
 > - **The supported keep-data path is 12L to 13** (Pixel Experience 12.1 to this build). From an
 >   older Android version the installer warns that a Factory data reset will most likely be
 >   needed. Experience Updater does not offer this build to a phone running Experience UI 2.0
@@ -152,8 +163,14 @@ Experience 12.1 personal build, or ExperienceTWRP).
 
 What the installer does, in order:
 
-1. **checks**, before writing anything: the recovery reports the device `jkm` (JKM-LX*); the
-   vendor is VNDK 28 (or, without `ro.vndk.version`, says Android 9 / SDK 28); `system` exists
+1. **checks**, before writing anything: the recovery reports the device `jkm` (JKM-LX*,
+   `Jackman`), or only the chip `kirin710` in `ro.product.device` / `ro.build.product` /
+   `ro.product.model` (then it prints a warning that the recovery reports only the Kirin 710 and
+   that the vendor and partition checks decide; it stops if the recovery's or the vendor's
+   identity properties name another Huawei/Honor model code; it shows the vendor's identity and
+   any JKM name in the device tree, or says that nothing names the JKM; and the `system`
+   partition must be exactly the JKM-LX2's 2,508,193,792 bytes, a size not verified to be unique
+   to the JKM-LX2); the vendor is VNDK 28 (or, without `ro.vndk.version`, says Android 9 / SDK 28); `system` exists
    and is large enough; `system.img` in the zip has the expected size and, read in full out of the
    zip, the expected SHA-256. Any failure stops here with **nothing written**. It also mounts the
    current system read-only to say which Android version is being upgraded (information only);
@@ -204,10 +221,14 @@ partitions (it aborts with nothing written on a wrong device, vendor, size or ch
 `pixel-experience-jkm-lx2.json` (`scripts/rom/make-pe-manifest.py`, `boot_tested: false`,
 `data: keep`, `requires: {from_sdk: [32, 33], experience_ui: false}`: offered by Experience
 Updater to phones running pure Pixel Experience on Android 12L or 13, API 32 or 33, never to
-Experience UI) and checks the published manifest end to end (`scripts/ci/publish-ota.sh`,
+Experience UI; Experience Updater 1.1 also accepts a phone that reports only the Kirin 710 and no
+JKM model, as the owner's JKM-LX2 does on this GSI, with a notice that the builds are only for
+the Huawei Y9 2019, where 1.0 refused it) and checks the published manifest end to end (`scripts/ci/publish-ota.sh`,
 `check-pe-manifest.py`). The manifest is rewritten from the live one; while none is published yet
 it starts from the repository's seed `ota/pixel-experience-jkm-lx2.json` (Pixel Experience 12.1 in
 both channels), never from an empty file (`scripts/ci/pe-manifest-base.sh`). The release keeps one
-zip name, so a republish replaces the zip before the manifest is rewritten: if the release job
-fails after publishing, re-run it so the manifest matches the zip again (until then the updater
+zip name, so a republish over the same tag (`jkm-lx2-personal-pe13`) replaces the zip and this
+build's Android 13 entry in place, keeping the Pixel Experience 12.1 entries and any other
+Android version's. The new manifest is written and checked before the zip is replaced and
+uploaded after it: if the release job fails after the zip was replaced, re-run it so the manifest matches the zip again (until then the updater
 and the installer refuse the mismatching download; nothing wrong is installed).

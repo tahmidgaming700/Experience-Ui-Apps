@@ -30,7 +30,8 @@ MAKE = os.path.join(ROM, "make-pe-manifest.py")
 CHECK = os.path.join(ROM, "check-pe-manifest.py")
 SEED = os.path.join(REPO, "ota", "pixel-experience-jkm-lx2.json")
 WORKFLOW = os.path.join(REPO, ".github", "workflows", "experience-updater-release.yml")
-DOC = os.path.join(REPO, "docs", "releases", "experience-updater-1.0.md")
+DOC = os.path.join(REPO, "docs", "releases", "experience-updater-1.1.md")
+DOC_1_0 = os.path.join(REPO, "docs", "releases", "experience-updater-1.0.md")
 DL = "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download"
 
 
@@ -293,12 +294,20 @@ class UpdaterRelease(unittest.TestCase):
     def test_workflow(self):
         w = open(WORKFLOW).read()
         self.assertIn("workflow_dispatch", w)
-        self.assertRegex(w, r"default: experience-updater-1\.0")
+        self.assertRegex(w, r"default: experience-updater-1\.1")
+        self.assertIn('VERSION: "1.1"', w)
         self.assertIn(":updater:testDebugUnitTest", w)
         self.assertIn(":updater:assembleRelease", w)
-        self.assertIn("ExperienceUpdater-1.0.apk", w)
+        self.assertIn("ExperienceUpdater-1.1.apk", w)
         self.assertIn("SHA256SUMS", w)
-        self.assertIn("docs/releases/experience-updater-1.0.md", w)
+        self.assertIn("docs/releases/experience-updater-1.1.md", w)
+        self.assertNotIn("experience-updater-1.0", w)
+        # The workflow's VERSION is the APK's versionName (checked again with aapt2 on the APK).
+        g = open(os.path.join(REPO, "apps", "experience-suite", "updater", "build.gradle.kts")).read()
+        version = re.search(r'^  VERSION: "([^"]+)"$', w, re.M).group(1)
+        self.assertIn(f'versionName = "{version}"', g)
+        self.assertIn("versionCode = 2", g)
+        self.assertTrue(os.path.exists(os.path.join(REPO, "docs", "releases", f"experience-updater-{version}.md")))
         # Publishing only by hand, always a pre-release, never "latest".
         self.assertRegex(w, r"if: \$\{\{ github.event_name == 'workflow_dispatch' && inputs.publish \}\}")
         self.assertIn("release-notes.md out true false", w)
@@ -313,7 +322,22 @@ class UpdaterRelease(unittest.TestCase):
 
     def test_release_notes(self):
         d = open(DOC).read()
-        self.assertIn("ExperienceUpdater-1.0.apk", d)
+        self.assertIn("ExperienceUpdater-1.1.apk", d)
+        # 1.0 was signed with a one-off key: it must be uninstalled first, whatever key signs 1.1.
+        self.assertIn("Uninstall Experience Updater 1.0 before installing 1.1", d)
+        # The notes never claim a key for 1.1: the workflow appends "Signing of this build".
+        self.assertNotIn("1.0 and 1.1 are each signed with a one-off key", d)
+        self.assertIn("Signing of this build", d)
+        # 1.1 accepts a phone that reports only the Kirin 710, with a warning about other Kirin 710 phones,
+        # labelled as the JKM-LX2 (kirin710 is the code name of the Bangladeshi / global variant).
+        self.assertIn("Huawei Y9 2019 (JKM-LX2, Kirin 710)", d)
+        self.assertNotIn("model not reported", d)
+        self.assertIn("The device tree names another model", d)
+        for phone in ("Honor 8X", "P30 lite", "Mate 20 lite", "nova 3i"):
+            self.assertIn(phone, d)
+        self.assertIn("microSD", d)
+        # 1.0's notes stay as history.
+        self.assertIn("ExperienceUpdater-1.0.apk", open(DOC_1_0).read())
         self.assertIn("PixelPropsUtils", d)
         self.assertIn("not been tested on a phone", d)
         self.assertIn("pixel-experience-jkm-lx2.json", d)

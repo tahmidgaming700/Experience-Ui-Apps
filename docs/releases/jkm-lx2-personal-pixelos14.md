@@ -109,7 +109,7 @@ the bytes each held are in `repack-manifest.json`, `removed_for_device`):
 
 - **VNDK v29, v30, v31, v32 and v33** (333.6 MiB): the libraries Android 10-13 vendors need. This
   phone's vendor is EMUI 9.1 = Android 9 = **VNDK 28**, which is **kept** (the
-  `com.android.vndk.v28` APEX and TrebleDroid's `/system/lib64/vndk-28` copies), as is the
+  `com.android.vndk.v28` APEX and TrebleDroid's `/system/lib64/vndk-28` and `vndk-sp-28` links to it), as is the
   platform's own v34.
 - **The screen-off touch gestures app** (`TouchGestures`, 35.9 MiB): it needs the LineageOS
   touch HAL, which EMUI's vendor does not have.
@@ -202,7 +202,18 @@ LineageOS, not a Pixel-style system.
 `update-binary-pixelos14`, in this order; nothing is written until every check has passed:
 
 1. Checks the device (a JKM model: the recovery's properties cannot tell the JKM-LX2 from the
-   other Y9 2019 / Enjoy 9 Plus variants), the vendor (stock EMUI 9.1, VNDK 28), the system and
+   other Y9 2019 / Enjoy 9 Plus variants; or only the chip, `kirin710`, as the owner's phone
+   reports and as the recovery's own `TARGET_OTA_ASSERT_DEVICE` allows: then it warns that the
+   recovery reports only the Kirin 710 and that the following checks decide, stops if the
+   recovery's or the vendor's identity properties name another Huawei/Honor model code (such as
+   `JSN-L21` or `MAR-LX1A`), shows any JKM name in the vendor or the device tree, and requires the
+   `system` partition to be **exactly** the JKM-LX2's 2,508,193,792 bytes (measured on the
+   owner's phone only, not verified to be unique to it) **and** the kernel
+   partition to hold the stock JKM-LX2 9.1.0.373 kernel or this Iceows kernel. A recovery that
+   reports `Jackman` counts as a JKM. With only
+   `kirin710` and an unknown kernel it **stops**, nothing written: nothing then identifies the
+   phone as a JKM-LX2, and a JKM kernel on another Kirin 710 phone would leave neither Android
+   nor the recovery starting), the vendor (stock EMUI 9.1, VNDK 28), the system and
    kernel partitions (sizes; the kernel partition must be 16-64 MiB: 24 MiB on this phone, and
    must hold an Android boot image now, at offset 0 or after Huawei's 4096-byte header), that the
    microSD card is mounted with room for the backup, and both images in the zip: sizes, boot
@@ -247,9 +258,16 @@ from the community guide's fastboot procedure, which is one more untested step.
 Experience Updater offers it to phones running pure Pixel Experience 13 (Android 13) and to
 PixelOS 14 itself, for later builds (`requires: {from_sdk: [33, 34], experience_ui: false}`):
 from Pixel Experience 12.1, install Pixel Experience 13 first. It is never offered to Experience UI.
+Use Experience Updater 1.1 or newer: on the owner's JKM-LX2 the GSI reports only the Kirin 710
+and no JKM model, which 1.0 refused; 1.1 accepts it with a notice that the builds are only for
+the Huawei Y9 2019 (JKM-LX2), never for other Kirin 710 phones.
 The manifest is rewritten from the live one (or, while none is published, from the repository's
-seed `ota/pixel-experience-jkm-lx2.json`; never from an empty file). If the release job fails
-after the zip was published, re-run it so the manifest matches the zip again.
+seed `ota/pixel-experience-jkm-lx2.json`; never from an empty file), and the new manifest is
+written and checked before the pre-release is published. Nothing is published unless every build
+check passed. If the release job fails on the first publish of the tag, it removes the new
+pre-release again and restores the previous manifest (no release, no manifest change); if a
+republish over an existing release fails after the zip was replaced, re-run it so the manifest
+matches the zip again.
 
 ## If Android 14 does not start but the recovery does
 

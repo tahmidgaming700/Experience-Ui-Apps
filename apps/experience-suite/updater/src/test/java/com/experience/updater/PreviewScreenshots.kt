@@ -106,6 +106,20 @@ class PreviewScreenshots {
         }
     }
 
+    /** 1.1: the phone reports only the Kirin 710 (no JKM name): accepted with a notice. */
+    @Test fun kirin710OnlyNotice() {
+        val r = Selection.evaluate(pe, "beta", Installed(32, false, null, Fixtures.PE121_DATE))
+        val gate = DeviceGate.evaluate(
+            mapOf("ro.product.vendor.device" to "kirin710", "ro.product.board" to "kirin710", "ro.hardware" to "kirin710"), "kirin710",
+        )
+        assertTrue(gate.supported && gate.notice != null)
+        render("updater_kirin710_notice", heightScale = 2) {
+            ExperienceTheme(darkTheme = true) {
+                UpdaterContent(state(CheckState.Done(r, 0L)).copy(gate = gate), UiActions())
+            }
+        }
+    }
+
     /** The root install was queued but the system did not restart. */
     @Test fun queuedInstall() {
         val r = Selection.evaluate(pe, "beta", Installed(32, false, null, Fixtures.PE121_DATE)) as CheckResult.Available

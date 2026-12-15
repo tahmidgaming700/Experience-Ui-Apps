@@ -115,7 +115,7 @@ fun UpdaterContent(state: UiState, actions: UiActions) {
                 } else {
                 state.gate.notice?.let { notice ->
                     Notice(
-                        Icons.Outlined.Info, "Not reported as a JKM-LX2",
+                        Icons.Outlined.Info, state.gate.noticeTitle,
                         notice + (if (state.gate.evidence.isNotEmpty()) "\n\nReported: " + state.gate.evidence.joinToString(", ") else ""),
                     )
                     Spacer(Modifier.height(20.dp))

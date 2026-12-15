@@ -14,7 +14,11 @@
 # phone may still need a factory reset (see below). Not tried on a phone.
 #
 # What it does, in this order:
-#   1. checks, before anything is written: TWRP reports the device jkm (JKM-LX*); the vendor is
+#   1. checks, before anything is written: TWRP reports the device jkm (JKM-LX*, Jackman), or
+#      only the chip kirin710 (then, with a warning: no other Huawei/Honor model code in the
+#      recovery's or the vendor's properties, the system partition exactly the JKM-LX2's
+#      2,508,193,792 bytes AND the kernel partition holding the stock JKM-LX2 9.1.0.373 kernel
+#      or this Iceows kernel, else it stops); the vendor is
 #      the stock EMUI 9.1 vendor (VNDK 28, same rule and fallback as update-binary-pe13); the
 #      system and kernel partitions exist and are large enough (the kernel partition 16-64 MiB:
 #      25,165,824 bytes on this phone) and the kernel partition holds an Android boot image
@@ -55,6 +59,7 @@ KERNEL_SHA256=@KERNEL_SHA256@
 BYNAME_DIRS="${EXP_TEST_BYNAME_DIRS:-/dev/block/by-name /dev/block/bootdevice/by-name}"
 VENDOR_DIR="${EXP_TEST_VENDOR_DIR:-/vendor}"
 TMP_DIR="${EXP_TEST_TMP_DIR:-/tmp}"
+DT_DIR="${EXP_TEST_DT_DIR:-/proc/device-tree}"
 SD_DIR="${EXP_TEST_SD_DIR:-/external_sd}"
 MOUNTS="${EXP_TEST_MOUNTS:-/proc/mounts}"
 DROP_CACHES="${EXP_TEST_DROP_CACHES:-/proc/sys/vm/drop_caches}"
@@ -83,6 +88,22 @@ size_of() {
 }
 zip_size() { unzip -l "$ZIP" "$1" 2>/dev/null | awk -v n="$1" '$NF==n{print $1; exit}'; }
 prop_of() { grep -m1 "^$1=" "$2" 2>/dev/null | cut -d= -f2 | tr -d ' \r'; }
+
+# With only kirin710 reported (see the device check): the first word of $1 that is a Huawei/Honor
+# model or device code other than the JKM's (JSN-L21, MAR-LX1A, INE-LX1r, HRY-LX1MEB, HWMAR,
+# HWJSN-H...); nothing if there is none. The three-letter prefix is upper case as Huawei writes
+# it, so recovery and GSI names (kirin710, AOSP-ARM64, twrp) never match.
+other_model() {
+    set -f
+    for w in $1; do
+        case "$w" in
+            *[Jj][Kk][Mm]*|*[Jj][Aa][Cc][Kk][Mm][Aa][Nn]*) ;;
+            [A-Z][A-Z][A-Z]-[A-Z]*[0-9]*|HW[A-Z][A-Z][A-Z]|HW[A-Z][A-Z][A-Z]-[A-Z]*) set +f; echo "$w"; return 0 ;;
+        esac
+    done
+    set +f
+    return 0
+}
 sha_of() { head -c "$2" "$1" | sha256sum | cut -d' ' -f1; }
 
 # How to get back if the new kernel does not start (printed at the end and on a kernel error).
@@ -136,9 +157,27 @@ ui_print " "
 progress 0.05
 
 # --- 1. checks: nothing is written until all of them pass ------------------------------------
+# The device: jkm / JKM-LX* / Jackman in the recovery's properties, or only the chip, kirin710
+# (the recovery's TARGET_OTA_ASSERT_DEVICE also accepts it: some JKM-LX2 recoveries and GSIs
+# report just the SoC). With only kirin710, the checks below decide: no other Huawei/Honor model
+# code in the recovery's or the vendor's properties, the vendor, the exact JKM-LX2 system
+# partition size (JKM_SYSTEM_BYTES; not verified to be unique to it) and the kernel partition
+# must hold the stock JKM-LX2 9.1.0.373 kernel or this Iceows kernel (a JKM kernel is never
+# written over an unidentified kernel of an unidentified Kirin 710 phone).
+JKM_SYSTEM_BYTES=2508193792
 DEV="$(getprop ro.product.device 2>/dev/null) $(getprop ro.build.product 2>/dev/null) $(getprop ro.product.model 2>/dev/null)"
+SOC_ONLY=0
 case "$DEV" in
-    *jkm*|*JKM*) ui_print "Device: $DEV" ;;
+    *jkm*|*JKM*|*Jackman*|*jackman*|*JACKMAN*) ui_print "Device: $DEV" ;;
+    *kirin710*|*Kirin710*|*KIRIN710*)
+        SOC_ONLY=1
+        ui_print "Device: $DEV"
+        ui_print "!! The recovery reports only the Kirin 710 chip,"
+        ui_print "!! not the JKM-LX2 model. The vendor and"
+        ui_print "!! partition checks below decide: the system"
+        ui_print "!! partition must be exactly the JKM-LX2's"
+        ui_print "!! $JKM_SYSTEM_BYTES bytes and the kernel must be the"
+        ui_print "!! stock JKM-LX2 kernel or this Iceows kernel." ;;
     *) abort "this zip is only for the Huawei Y9 2019 (JKM-LX*); the recovery reports '$DEV'. Nothing was written." ;;
 esac
 
@@ -166,6 +205,19 @@ read_vsdk() {
         [ -n "$v" ] && VSDK="$v"
     fi
 }
+# The vendor's identity properties (the same keys the updater reads on the vendor side); used
+# only when the recovery reports only kirin710.
+VIDENT=""
+read_ident() {
+    for f in "$1/default.prop" "$1/build.prop" "$1/odm/etc/build.prop"; do
+        [ -f "$f" ] || continue
+        for k in 'ro\.product\.vendor\.model' 'ro\.product\.vendor\.device' 'ro\.product\.vendor\.name' \
+                 'ro\.product\.vendor\.board' 'ro\.product\.odm\.model' 'ro\.product\.odm\.device' 'ro\.product\.board'; do
+            v="$(prop_of "$k" "$f")"
+            [ -n "$v" ] && VIDENT="$VIDENT $v"
+        done
+    done
+}
 VDEV="$(part vendor)"
 if [ -n "$VDEV" ]; then
     mkdir -p "$VMNT"
@@ -173,10 +225,12 @@ if [ -n "$VDEV" ]; then
         VMOUNTED=1
         read_vndk "$VMNT"
         read_vsdk "$VMNT"
+        read_ident "$VMNT"
     fi
 fi
 [ -n "$VNDK" ] || read_vndk "$VENDOR_DIR"
 [ -n "$VSDK" ] || read_vsdk "$VENDOR_DIR"
+[ -n "$VIDENT" ] || read_ident "$VENDOR_DIR"
 [ "$VMOUNTED" = 1 ] && umount "$VMNT" 2>/dev/null
 if [ -z "$VNDK" ]; then
     v="$(getprop ro.vndk.version 2>/dev/null | tr -d ' \r')"
@@ -191,6 +245,38 @@ if [ "$VNDK" != "28" ]; then
     abort "this build needs the stock EMUI 9.1 vendor (VNDK 28); this phone's vendor reports VNDK '${VNDK:-nothing}', SDK '${VSDK:-nothing}'. Nothing was written."
 fi
 
+# Only kirin710 reported: look for the model where the recovery can (it runs as root), in the
+# vendor's identity properties and the device tree. Another Huawei/Honor model in the recovery's
+# or the vendor's properties stops here. A JKM name in either confirms the phone. The device tree
+# is only positive evidence (what this phone's kernel writes there is not known). With no JKM
+# name anywhere, the exact system partition size and the stock JKM-LX2 / Iceows kernel below
+# decide (the size alone is NOT verified to be unique to the JKM-LX2: measured on one phone only).
+JKM_SEEN=0
+OTHER=""
+if [ "$SOC_ONLY" = 1 ]; then
+    DTIDENT=""
+    for n in hisi,product_name hisi,boardname model; do
+        v="$(head -c 256 "$DT_DIR/$n" 2>/dev/null | tr '\000' ' ' | tr -cd 'A-Za-z0-9 ,._-')"
+        [ -n "$(echo "$v" | tr -d ' ')" ] && DTIDENT="$DTIDENT $n=$v"
+    done
+    OTHER="$(other_model "$DEV")"
+    [ -n "$OTHER" ] || OTHER="$(other_model "$VIDENT")"
+    case "$VIDENT $DTIDENT" in *[Jj][Kk][Mm]*|*[Jj][Aa][Cc][Kk][Mm][Aa][Nn]*) JKM_SEEN=1 ;; esac
+    ui_print "Vendor identity:${VIDENT:- none}"
+    ui_print "Device tree:${DTIDENT:- not readable}"
+fi
+if [ "$SOC_ONLY" = 1 ] && [ -n "$OTHER" ]; then
+    abort "the recovery reports only 'kirin710' and this phone names another model, '$OTHER', not the Huawei Y9 2019 (JKM-LX2). Nothing was written."
+fi
+if [ "$SOC_ONLY" = 1 ] && [ "$JKM_SEEN" = 1 ]; then
+    ui_print "The vendor or the device tree names the JKM."
+elif [ "$SOC_ONLY" = 1 ]; then
+    ui_print "!! Nothing on this phone names the JKM. Only"
+    ui_print "!! the partition checks below decide. The JKM-LX2"
+    ui_print "!! system partition size was measured on one"
+    ui_print "!! phone only; it is not known to be unique."
+fi
+
 SYS="$(part system)"
 [ -n "$SYS" ] || abort "no system partition found (by-name/system). Nothing was written."
 SYS_BYTES="$(size_of "$SYS")"
@@ -198,6 +284,10 @@ SYS_BYTES="$(size_of "$SYS")"
 ui_print "System partition: $SYS ($SYS_BYTES bytes)"
 ui_print "System image:     $IMG_BYTES bytes (EROFS)"
 [ "$SYS_BYTES" -ge "$IMG_BYTES" ] || abort "the system image is larger than the system partition. Nothing was written."
+if [ "$SOC_ONLY" = 1 ] && [ "$SYS_BYTES" != "$JKM_SYSTEM_BYTES" ]; then
+    abort "the recovery reports only 'kirin710' and the system partition is $SYS_BYTES bytes, not the JKM-LX2's $JKM_SYSTEM_BYTES: this does not look like a Huawei Y9 2019 (JKM-LX2). Nothing was written."
+fi
+[ "$SOC_ONLY" = 1 ] && ui_print "System partition size is the JKM-LX2's: accepted."
 
 KERN="$(part kernel)"
 [ -n "$KERN" ] || abort "no kernel partition found (by-name/kernel). Nothing was written."
@@ -227,8 +317,16 @@ else
     KKIND=unknown
     ui_print "!! Kernel now: NOT the stock 9.1.0.373 kernel and"
     ui_print "!! not this Iceows kernel (SHA-256 ${OLD_KSHA%"${OLD_KSHA#????????????}"}...)."
-    ui_print "!! It is still saved to the card first, but the"
-    ui_print "!! backup is whatever kernel is installed now."
+    # (With only kirin710 reported it stops just below instead, so this is not said then.)
+    if [ "$SOC_ONLY" = 0 ]; then
+        ui_print "!! It is still saved to the card first, but the"
+        ui_print "!! backup is whatever kernel is installed now."
+    fi
+fi
+# Only the chip reported AND an unknown kernel: nothing identifies this phone as a JKM-LX2, and
+# writing a JKM kernel to another phone can leave neither Android nor the recovery starting.
+if [ "$SOC_ONLY" = 1 ] && [ "$KKIND" = unknown ]; then
+    abort "the recovery reports only 'kirin710' and the kernel partition holds neither the stock JKM-LX2 9.1.0.373 kernel nor this Iceows kernel, so nothing identifies this phone as a Huawei Y9 2019 (JKM-LX2); writing this kernel would be too risky. Restore the stock JKM-LX2 kernel first, or use a recovery that reports jkm. Nothing was written."
 fi
 
 # What is installed now (informational only; nothing depends on it and nothing is wiped).

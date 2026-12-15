@@ -63,6 +63,141 @@ class DeviceAndPathsTest {
         assertFalse(DeviceGate.evaluate(mapOf("ro.product.vendor.model" to "JKM-LX1", "ro.hardware" to "qcom"), "qcom").supported)
     }
 
+    /** The owner's JKM-LX2 on the PE GSI (1.1): no JKM name anywhere, only the Kirin 710. */
+    private val kirinOnlyGsi = mapOf(
+        "ro.product.model" to "mainline", "ro.product.device" to "phhgsi_arm64_ab", "ro.product.name" to "treble_arm64_bvN",
+        "ro.build.product" to "phhgsi_arm64_ab",
+        "ro.hardware" to "kirin710", "ro.board.platform" to "kirin710",
+    )
+
+    @Test fun kirin710OnlyIsAcceptedWithANotice() {
+        val r = DeviceGate.evaluate(kirinOnlyGsi, "kirin710")
+        assertTrue(r.message, r.supported)
+        // kirin710 is the code name of the Bangladeshi / global JKM-LX2.
+        assertEquals("Huawei Y9 2019 (JKM-LX2, Kirin 710)", r.message)
+        assertEquals(DeviceGate.KIRIN_TITLE, r.noticeTitle)
+        val n = r.notice!!
+        assertTrue(n.contains("reports Kirin 710"))
+        assertTrue(n.contains("JKM is the Chinese variant"))
+        assertTrue(n.contains("only for the Huawei Y9 2019 (JKM-LX2)"))
+        for (phone in listOf("Honor 8X", "P30 lite", "Mate 20 lite", "nova 3i")) assertTrue(phone, n.contains(phone))
+        assertTrue(n.contains("check the phone's partitions and vendor before they write anything"))
+        assertTrue(n.contains("not been tried on any phone"))
+        assertTrue(r.evidence.contains("soc=kirin710"))
+        // Build.HARDWARE alone is enough.
+        assertTrue(DeviceGate.evaluate(emptyMap(), "kirin710").supported)
+        assertTrue(DeviceGate.evaluate(mapOf("ro.board.platform" to "hi6260"), "").supported)
+    }
+
+    @Test fun identityPropertiesThatAreLiterallyKirin710() {
+        // What the owner's phone reports: the vendor/board identity is the chip's name.
+        val props = kirinOnlyGsi + mapOf(
+            "ro.product.vendor.device" to "kirin710", "ro.product.vendor.name" to "kirin710",
+            "ro.product.vendor.model" to "kirin710", "ro.product.board" to "kirin710", "ro.product.odm.device" to "kirin710",
+        )
+        val r = DeviceGate.evaluate(props, "kirin710")
+        assertTrue(r.message, r.supported)
+        assertEquals(DeviceGate.KIRIN_LABEL, r.message)
+        assertTrue(r.evidence.contains("ro.product.vendor.device=kirin710"))
+        assertTrue(r.evidence.contains("ro.product.board=kirin710"))
+        // Identity says kirin710 even when the SoC properties are missing (no Build.HARDWARE).
+        assertTrue(DeviceGate.evaluate(mapOf("ro.product.board" to "Kirin710"), "").supported)
+        // ... but not when the SoC is something else.
+        assertFalse(DeviceGate.evaluate(mapOf("ro.product.board" to "kirin710", "ro.hardware" to "qcom"), "qcom").supported)
+    }
+
+    @Test fun kirin710WithAnotherProductIsRefused() {
+        // Other Kirin 710 phones that name themselves.
+        for ((k, v) in listOf(
+            "ro.product.vendor.model" to "MAR-LX1A", "ro.product.odm.model" to "JSN-L21", "ro.product.model" to "SNE-LX1",
+            "ro.product.vendor.device" to "HWINE", "ro.product.vendor.device" to "HWPOT-H",
+            // Lower-case and multi-letter variant suffixes (nova 3i, Honor 10 Lite, Honor 8X China).
+            "ro.product.model" to "INE-LX1r", "ro.product.vendor.model" to "HRY-LX1MEB", "ro.product.vendor.model" to "JSN-AL00a",
+            "ro.product.odm.model" to "HRY-AL00Ta",
+            // A device code through ro.product.board or an odm key (vendor side).
+            "ro.product.board" to "HWMAR", "ro.product.odm.device" to "HWJSN-H",
+        )) {
+            val r = DeviceGate.evaluate(kirinOnlyGsi + (k to v), "kirin710")
+            assertFalse("$k=$v", r.supported)
+            assertTrue(r.message, r.message.contains(v))
+            assertTrue(r.evidence.contains("$k=$v"))
+        }
+        // GSI names and spoofed Pixels are not "another product".
+        for (v in listOf("AOSP-ARM64", "Pixel 7 Pro", "GA02099", "generic", "phhgsi_arm64_ab", "aosp-arm64", "gsi-ab12", "ABC-DE12abcd")) {
+            assertTrue(v, DeviceGate.evaluate(kirinOnlyGsi + ("ro.product.model" to v), "kirin710").supported)
+        }
+        // A bare device code is only trusted from the vendor side.
+        assertTrue(DeviceGate.evaluate(kirinOnlyGsi + ("ro.product.device" to "HWMAR"), "kirin710").supported)
+    }
+
+    @Test fun deviceTreeEvidence() {
+        // A JKM product in the device tree: a JKM identity, no notice.
+        val dtJkm = DeviceGate.evaluate(kirinOnlyGsi + ("dt:hisi,product_name" to "JKM-LX2"), "kirin710")
+        assertTrue(dtJkm.supported)
+        assertEquals(DeviceGate.LABEL, dtJkm.message)
+        assertNull(dtJkm.notice)
+        assertTrue(dtJkm.evidence.contains("dt:hisi,product_name=JKM-LX2"))
+        assertTrue(DeviceGate.evaluate(kirinOnlyGsi + ("dt:hisi,boardname" to "Jackman_LX2_VN1"), "kirin710").let { it.supported && it.notice == null })
+        // Another JKM model in the device tree: the usual other-JKM notice.
+        val dtLx1 = DeviceGate.evaluate(kirinOnlyGsi + ("dt:hisi,product_name" to "JKM-LX1"), "kirin710")
+        assertTrue(dtLx1.supported)
+        assertEquals(DeviceGate.OTHER_JKM_TITLE, dtLx1.noticeTitle)
+        // Another product in the device tree: never a refusal (what the owner's kernel writes there
+        // is unknown), only a notice and evidence, with or without JKM properties.
+        val dtMar = DeviceGate.evaluate(kirinOnlyGsi + ("dt:hisi,product_name" to "MAR-LX1A"), "kirin710")
+        assertTrue(dtMar.supported)
+        assertEquals(DeviceGate.KIRIN_LABEL, dtMar.message)
+        assertEquals(DeviceGate.DT_OTHER_TITLE, dtMar.noticeTitle)
+        assertTrue(dtMar.notice!!.contains("names MAR-LX1A"))
+        assertTrue(dtMar.notice!!.contains("reports Kirin 710"))
+        assertTrue(dtMar.evidence.contains("dt:hisi,product_name=MAR-LX1A"))
+        for ((k, v) in listOf("dt:hisi,boardname" to "JSN_L21_VN1", "dt:model" to "HRY-LX1MEB", "dt:hisi,product_name" to "INE-LX1r")) {
+            val r = DeviceGate.evaluate(jkmGsi + (k to v), "kirin710")
+            assertTrue("$k=$v", r.supported)
+            assertEquals(DeviceGate.LABEL, r.message)
+            assertEquals(DeviceGate.DT_OTHER_TITLE, r.noticeTitle)
+            assertTrue(r.notice!!.contains(v))
+            assertTrue(r.evidence.contains("$k=$v"))
+        }
+        // ... but it does not make an otherwise refused phone acceptable either.
+        assertFalse(DeviceGate.evaluate(mapOf("dt:hisi,product_name" to "MAR-LX1A", "ro.hardware" to "qcom"), "qcom").supported)
+        assertFalse(DeviceGate.evaluate(kirinOnlyGsi + ("ro.product.vendor.model" to "MAR-LX1A") + ("dt:model" to "JSN-L21"), "kirin710").supported)
+        // Neutral device-tree values change nothing; they are shown as evidence.
+        val dtChip = DeviceGate.evaluate(kirinOnlyGsi + ("dt:model" to "hi6260"), "kirin710")
+        assertTrue(dtChip.supported)
+        assertEquals(DeviceGate.KIRIN_LABEL, dtChip.message)
+        val dtOther = DeviceGate.evaluate(kirinOnlyGsi + ("dt:model" to "Huawei Technologies, Inc."), "kirin710")
+        assertTrue(dtOther.supported)
+        assertTrue(dtOther.evidence.contains("dt:model=Huawei Technologies, Inc."))
+        // The device tree alone does not make another SoC acceptable.
+        assertFalse(DeviceGate.evaluate(mapOf("dt:hisi,product_name" to "JKM-LX2", "ro.hardware" to "qcom"), "qcom").supported)
+    }
+
+    @Test fun deviceTreeFilesAreReadBestEffort() {
+        val root = java.nio.file.Files.createTempDirectory("dt").toFile()
+        try {
+            val a = java.io.File(root, "a").apply { mkdirs() }
+            val b = java.io.File(root, "b").apply { mkdirs() }
+            java.io.File(a, "hisi,product_name").writeBytes("JKM-LX2\u0000".toByteArray())
+            java.io.File(a, "model").writeBytes("\u0000hi6260 \u0000rest".toByteArray())
+            java.io.File(a, "binary").writeBytes(byteArrayOf(0x01, 0x02, 0x41, 0x00))
+            java.io.File(a, "big").writeBytes(ByteArray(300) { 0x41 })
+            java.io.File(b, "hisi,boardname").writeBytes("Jackman_LX2_VN1\u0000".toByteArray())
+            java.io.File(a, "dir").mkdirs()
+            val dirs = listOf(a, b)
+            assertEquals("JKM-LX2", DeviceInfo.deviceTree("hisi,product_name", dirs))
+            assertEquals("hi6260", DeviceInfo.deviceTree("model", dirs))
+            assertEquals("Jackman_LX2_VN1", DeviceInfo.deviceTree("hisi,boardname", dirs))   // second directory
+            assertNull(DeviceInfo.deviceTree("binary", dirs))
+            assertNull(DeviceInfo.deviceTree("big", dirs))
+            assertNull(DeviceInfo.deviceTree("dir", dirs))
+            assertNull(DeviceInfo.deviceTree("missing", dirs))
+            assertNull(DeviceInfo.deviceTree("hisi,product_name", listOf(java.io.File(root, "nowhere"))))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     // ---- recovery paths ----------------------------------------------------------------------
 
     @Test fun mapsTheCardToExternalSd() {

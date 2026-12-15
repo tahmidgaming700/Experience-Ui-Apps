@@ -25,7 +25,13 @@ What it is
     Pixel device identity to some Google apps. This build adds no spoofing of its own.
 
 What the installer does
-  1. Checks, before writing anything: the recovery reports the device jkm (JKM-LX*); the vendor
+  1. Checks, before writing anything: the recovery reports the device jkm (JKM-LX*, Jackman),
+     or only the chip, kirin710 (some JKM-LX2 recoveries and systems report nothing else): then
+     it warns that the recovery names only the Kirin 710 and lets the next checks decide, stops
+     if the recovery or the vendor names another Huawei/Honor model (JSN-L21, MAR-LX1A, ...),
+     shows any JKM name in the vendor or the device tree, and the system partition must be
+     exactly the JKM-LX2's 2,508,193,792 bytes (measured on one phone only: not known to be
+     unique to the JKM-LX2, so install this zip only on a Huawei Y9 2019); the vendor
      is the stock EMUI 9.1 vendor (VNDK 28; without ro.vndk.version, a vendor that says
      Android 9 / SDK 28); the system partition exists and is large enough; system.img in the zip
      has the right size and, read in full out of the zip, matches its SHA-256. Any failure:

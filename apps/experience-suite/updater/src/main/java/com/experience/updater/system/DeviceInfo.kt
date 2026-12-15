@@ -23,7 +23,29 @@ object DeviceInfo {
                 for (k in keys) if (out[k].isNullOrEmpty()) props[k]?.let { out[k] = it }
             }
         }
+        for (k in DeviceGate.DEVICE_TREE_KEYS) deviceTree(k.removePrefix("dt:"))?.let { out[k] = it }
         return out
+    }
+
+    private val DEVICE_TREE_DIRS = listOf(File("/proc/device-tree"), File("/sys/firmware/devicetree/base"))
+
+    /**
+     * Best effort: a device-tree string (/proc/device-tree/<name>, NUL-terminated) when an
+     * ordinary app may read it. SELinux usually denies it; then null, and the gate does without.
+     * Only printable ASCII up to 256 bytes is returned. [dirs] is for the unit test.
+     */
+    internal fun deviceTree(name: String, dirs: List<File> = DEVICE_TREE_DIRS): String? {
+        for (dir in dirs) {
+            val value = try {
+                val f = File(dir, name)
+                if (!f.isFile || !f.canRead() || f.length() > 256) null
+                else String(f.readBytes(), Charsets.UTF_8).split('\u0000').firstOrNull { it.isNotBlank() }?.trim()
+            } catch (_: Exception) {
+                null
+            }
+            if (!value.isNullOrEmpty() && value.all { it.code in 0x20..0x7e }) return value
+        }
+        return null
     }
 
     fun gate(): DeviceGate.Result = DeviceGate.evaluate(gateProps(), Build.HARDWARE ?: "")

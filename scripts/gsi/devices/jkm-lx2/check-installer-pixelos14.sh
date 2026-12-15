@@ -14,7 +14,9 @@
 # or deletes nothing, writes no OpenRecoveryScript and never reboots or changes a property; the
 # order is checks (including a boot image in the kernel partition now) and dry run < backup
 # (named after the kernel it holds, never over an existing file) + sync + page-cache drop + its
-# verification < system write + read-back < kernel write + read-back; it checks the device and the VNDK 28 vendor and prints the fastboot restore
+# verification < system write + read-back < kernel write + read-back; it checks the device (jkm, or
+# only kirin710 with a warning and then exactly the JKM-LX2 system partition size and a stock
+# JKM-LX2 or Iceows kernel, else it stops) and the VNDK 28 vendor and prints the fastboot restore
 # steps; and the sizes and SHA-256 in it match the images, which match the zip's entries. The
 # zip holds only the installer, its README, the build record, kernel.img and system.img.
 set -euo pipefail
@@ -98,7 +100,34 @@ done
 [[ "$(tail -n 1 "$code")" == "exit 0" ]] || fail "does not end with exit 0"
 
 # Device and vendor checks, and the texts.
-grep -q '\*jkm\*|\*JKM\*) ui_print "Device: $DEV" ;;' "$code" || fail "device check"
+grep -q '\*jkm\*|\*JKM\*|\*Jackman\*|\*jackman\*|\*JACKMAN\*) ui_print "Device: $DEV" ;;' "$code" || fail "device check"
+grep -q '\*) abort "this zip is only for the Huawei Y9 2019' "$code" || fail "device refusal"
+# A recovery that reports only the chip (kirin710, as in TARGET_OTA_ASSERT_DEVICE) is accepted
+# with a warning, and then only with exactly the JKM-LX2's system partition size AND a kernel
+# identified as the stock JKM-LX2 one or this Iceows one; both checked before anything is written.
+grep -qx 'JKM_SYSTEM_BYTES=2508193792' "$code" || fail "JKM-LX2 system partition size constant"
+grep -qx '    \*kirin710\*|\*Kirin710\*|\*KIRIN710\*)' "$code" || fail "kirin710 device branch"
+grep -qx '        SOC_ONLY=1' "$code" || fail "kirin710 branch does not set SOC_ONLY"
+grep -q 'The recovery reports only the Kirin 710 chip' "$code" || fail "kirin710 warning"
+l_socsize="$(grep -nxF 'if [ "$SOC_ONLY" = 1 ] && [ "$SYS_BYTES" != "$JKM_SYSTEM_BYTES" ]; then' "$code" | cut -d: -f1)"
+l_sockern="$(grep -nxF 'if [ "$SOC_ONLY" = 1 ] && [ "$KKIND" = unknown ]; then' "$code" | cut -d: -f1)"
+[[ -n "$l_socsize" && -n "$l_sockern" ]] || fail "kirin710: no exact system size check or no unknown-kernel refusal"
+for l in "$l_socsize" "$l_sockern"; do
+  sed -n "$((l + 1))p" "$code" | grep -q '^    abort "the recovery reports only' || fail "kirin710 check at line $l does not abort"
+done
+l_sysbytes="$(line 'SYS_BYTES="$(size_of "$SYS")"')"
+(( l_sysbytes < l_socsize && l_socsize < l_exist && l_kind < l_sockern && l_sockern < l_exist && l_sockern < l_ksha && l_sockern < l_bk )) \
+  || fail "order: kirin710 checks after the size read / kernel identification and before the dry run, the backup and any write"
+# With only kirin710: another Huawei/Honor model code in the recovery's or the vendor's
+# properties stops it, before the dry run, the backup and any write.
+grep -qx 'other_model() {' "$code" || fail "kirin710: no other_model()"
+grep -qF '[A-Z][A-Z][A-Z]-[A-Z]*[0-9]*|HW[A-Z][A-Z][A-Z]|HW[A-Z][A-Z][A-Z]-[A-Z]*) set +f; echo "$w"; return 0 ;;' "$code" || fail "kirin710: other_model() patterns"
+grep -qxF '    OTHER="$(other_model "$DEV")"' "$code" || fail "kirin710: recovery properties not checked for another model"
+grep -qxF '    [ -n "$OTHER" ] || OTHER="$(other_model "$VIDENT")"' "$code" || fail "kirin710: vendor properties not checked for another model"
+l_other="$(grep -nxF 'if [ "$SOC_ONLY" = 1 ] && [ -n "$OTHER" ]; then' "$code" | cut -d: -f1)"
+[[ -n "$l_other" ]] || fail "kirin710: no other-model refusal"
+sed -n "$((l_other + 1))p" "$code" | grep -q '^    abort "the recovery reports only' || fail "kirin710 other-model check does not abort"
+(( l_other < l_exist && l_other < l_ksha && l_other < l_bk )) || fail "order: kirin710 other-model check before the dry run, the backup and any write"
 grep -q '\[ "$VNDK" != "28" \]' "$code" || fail "VNDK 28 check"
 grep -q 'if \[ -z "$VNDK" \] && \[ "$VSDK" = "28" \]; then' "$code" || fail "VNDK fallback"
 grep -q 'grep -q " $SD_DIR " "$MOUNTS"' "$code" || fail "microSD mounted check"
