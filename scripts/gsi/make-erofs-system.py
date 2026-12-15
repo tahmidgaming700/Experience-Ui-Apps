@@ -238,8 +238,13 @@ def cmd_compare(a):
     for rel in excludes:
         if not os.path.lexists(os.path.join(a.base, rel)):
             sys.exit(f"--exclude /{rel}: no such path in the base")
-    base = walk(a.base, excludes)
-    img = walk(a.image_dir)
+    try:
+        base = walk(a.base, excludes)
+        img = walk(a.image_dir)
+    except OSError as exc:
+        detail = f"{exc.errno}: {exc.strerror or exc}" if exc.errno is not None else str(exc)
+        path = f" at {exc.filename}" if exc.filename else ""
+        sys.exit(f"EROFS comparison could not read the mounted image ({detail}{path})")
     leaked = sorted(k for k in img if any(k == e or k.startswith(e + "/") for e in excludes))
     added = sorted(set(img) - set(base))
     missing = sorted(set(base) - set(img))

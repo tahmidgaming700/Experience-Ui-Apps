@@ -173,6 +173,8 @@ jobs:
             "${excl[@]}" --partition-bytes "$PARTITION_BYTES" --min-free-mb "$MIN_FREE_MB" \
             --base-manifest "$WORK/base-manifest.json" --manifest-out "$WORK/out/repack-manifest.json" \
             --device jkm-lx2 --device-label "Huawei Y9 2019 (JKM-LX2)"
+          # Fail before the static mount check if the just-built image is structurally invalid.
+          fsck.erofs "$WORK/out/system.img"
           sudo chown -R "$(id -u):$(id -g)" "$WORK/out"
           got="$(sha256sum "$WORK/out/system.img" | cut -d' ' -f1)"
           if [[ "$got" == "$EXPECTED_IMAGE_SHA256" ]]; then
@@ -193,10 +195,34 @@ jobs:
           # A mount, not an extraction: fsck.erofs does not extract SELinux labels and other xattrs.
           # The kernel's erofs driver first; else erofsfuse (erofs-utils' FUSE mount, which serves
           # the xattrs too). Root-only either way: files are read through sudo below.
+          compare_image() {
+            sudo python3 -I scripts/gsi/make-erofs-system.py compare --base "$WORK/base" --image-dir "$WORK/emnt" \
+              "${excl[@]}" --expect-release 14 --expect-sdk 34 --expect-security-patch "$SECURITY_PATCH" \
+              --expect-present /system/system_ext/apex/com.android.vndk.v28.apex \
+              --expect-present /system/lib64/vndk-28 --expect-present /system/lib64/vndk-sp-28 \
+              --report "$WORK/out/verification.json"
+          }
           if sudo mount -t erofs -o ro,loop "$WORK/out/system.img" "$WORK/emnt"; then
             echo "EROFS image mounted with the kernel driver"
+            set +e
+            compare_image 2>&1 | tee "$WORK/compare.log"
+            rc="${PIPESTATUS[0]}"
+            set -e
+            if [[ "$rc" -ne 0 ]] && grep -Eq 'Errno 117|Structure needs cleaning|EROFS comparison could not read' "$WORK/compare.log"; then
+              echo "::warning::kernel EROFS mount encountered a read error; retrying the static comparison with erofsfuse"
+              sudo umount "$WORK/emnt"
+              if sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"; then
+                echo "::notice::the EROFS image was remounted with erofsfuse"
+                compare_image
+              else
+                echo "::error::cannot remount the EROFS image with erofsfuse after the kernel mount read error"; exit 1
+              fi
+            elif [[ "$rc" -ne 0 ]]; then
+              exit "$rc"
+            fi
           elif sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"; then
             echo "::notice::the runner kernel cannot mount EROFS; mounted with erofsfuse"
+            compare_image
           else
             echo "::error::cannot mount the EROFS image (no kernel erofs driver and erofsfuse failed); the xattr comparison needs a mount"; exit 1
           fi
