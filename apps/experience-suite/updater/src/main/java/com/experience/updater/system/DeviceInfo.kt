@@ -1,0 +1,97 @@
+package com.experience.updater.system
+
+import android.os.Build
+import com.experience.design.system.SystemInfo
+import com.experience.updater.logic.DeviceGate
+import java.io.File
+
+/**
+ * What the running system says about itself. Reads system properties through
+ * [SystemInfo.prop] (android.os.SystemProperties; readable by a normal app for these
+ * properties) and, as a fallback for vendor identity on a GSI, the vendor/odm build.prop files.
+ */
+object DeviceInfo {
+    private val VENDOR_PROP_FILES = listOf("/vendor/build.prop", "/vendor/odm/etc/build.prop", "/odm/etc/build.prop", "/odm/build.prop")
+
+    /** Identity and SoC properties for [DeviceGate]: getprop first, then the vendor/odm files. */
+    fun gateProps(): Map<String, String> {
+        val keys = DeviceGate.IDENTITY_KEYS + DeviceGate.SOC_KEYS
+        val out = keys.associateWith { SystemInfo.prop(it).trim() }.toMutableMap()
+        if (keys.any { out[it].isNullOrEmpty() }) {
+            for (f in VENDOR_PROP_FILES) {
+                val props = readPropFile(File(f))
+                for (k in keys) if (out[k].isNullOrEmpty()) props[k]?.let { out[k] = it }
+            }
+        }
+        for (k in DeviceGate.DEVICE_TREE_KEYS) deviceTree(k.removePrefix("dt:"))?.let { out[k] = it }
+        return out
+    }
+
+    private val DEVICE_TREE_DIRS = listOf(File("/proc/device-tree"), File("/sys/firmware/devicetree/base"))
+
+    /**
+     * Best effort: a device-tree string (/proc/device-tree/<name>, NUL-terminated) when an
+     * ordinary app may read it. SELinux usually denies it; then null, and the gate does without.
+     * Only printable ASCII up to 256 bytes is returned. [dirs] is for the unit test.
+     */
+    internal fun deviceTree(name: String, dirs: List<File> = DEVICE_TREE_DIRS): String? {
+        for (dir in dirs) {
+            val value = try {
+                val f = File(dir, name)
+                if (!f.isFile || !f.canRead() || f.length() > 256) null
+                else String(f.readBytes(), Charsets.UTF_8).split('\u0000').firstOrNull { it.isNotBlank() }?.trim()
+            } catch (_: Exception) {
+                null
+            }
+            if (!value.isNullOrEmpty() && value.all { it.code in 0x20..0x7e }) return value
+        }
+        return null
+    }
+
+    fun gate(): DeviceGate.Result = DeviceGate.evaluate(gateProps(), Build.HARDWARE ?: "")
+
+    private fun readPropFile(f: File): Map<String, String> = runCatching {
+        if (!f.canRead()) return emptyMap()
+        f.readLines().asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
+            .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
+    }.getOrDefault(emptyMap())
+
+    val sdk: Int get() = Build.VERSION.SDK_INT
+    val androidVersion: String get() = Build.VERSION.RELEASE ?: ""
+
+    /** ro.system.build.date.utc (seconds since 1970), falling back to ro.build.date.utc; 0 if unknown. */
+    val systemDateUtc: Long
+        get() = SystemInfo.prop("ro.system.build.date.utc").toLongOrNull()
+            ?: SystemInfo.prop("ro.build.date.utc").toLongOrNull()
+            ?: (Build.TIME / 1000).takeIf { it > 0 } ?: 0L
+
+    val isExperienceUi: Boolean get() = SystemInfo.prop("ro.experience.version").isNotBlank()
+    val experienceBuildNumber: String get() = SystemInfo.prop("ro.experience.build.number")
+
+    /** Shown build name: Experience UI's display version, Pixel Experience's, else ro.build.display.id. */
+    val buildName: String
+        get() = SystemInfo.prop("ro.experience.display.version").ifBlank { null }
+            ?: SystemInfo.prop("org.pixelexperience.version.display").ifBlank { null }
+            ?: Build.DISPLAY ?: ""
+
+    /** The OS the phone runs, e.g. "Experience UI 2.0", "Pixel Experience 12.1". */
+    val base: String
+        get() = baseName(
+            experienceDisplay = SystemInfo.prop("ro.experience.display.version"),
+            experienceVersion = SystemInfo.prop("ro.experience.version"),
+            peDisplay = SystemInfo.prop("org.pixelexperience.version.display"),
+            peVersion = SystemInfo.prop("org.pixelexperience.version"),
+            android = androidVersion,
+        )
+
+    /** Pure part of [base]; unit-tested. */
+    fun baseName(experienceDisplay: String, experienceVersion: String, peDisplay: String, peVersion: String, android: String): String {
+        if (experienceVersion.isNotBlank()) return experienceDisplay.ifBlank { "Experience UI $experienceVersion" }
+        // PixelExperience_treble_arm64_bvN-12.1-20221117-0952-UNOFFICIAL -> 12.1
+        Regex("-(\\d+(?:\\.\\d+)?)-\\d{8}").find(peDisplay)?.let { return "Pixel Experience ${it.groupValues[1]}" }
+        if (peVersion.isNotBlank() || peDisplay.isNotBlank()) return "Pixel Experience"
+        return "Android $android"
+    }
+}

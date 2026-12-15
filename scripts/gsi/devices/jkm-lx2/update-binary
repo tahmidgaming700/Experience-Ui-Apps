@@ -1,0 +1,79 @@
+#!/sbin/sh
+#
+# Experience UI installer for the Huawei Y9 2019 (JKM-LX2), TWRP.
+# Args: $1 = recovery API version, $2 = command pipe fd, $3 = zip path.
+#
+# Writes ONLY the system partition. vbmeta, kernel, ramdisk, recovery and data are not
+# touched (the official vbmeta and the stock kernel stay as they are).
+# Before writing anything it checks the image fits the system partition; it streams the
+# image from the zip (TWRP's /tmp is RAM, too small for it) and then verifies the written
+# partition against the image's SHA-256.
+#
+OUTFD="$2"
+ZIP="$3"
+IMG_BYTES=@IMAGE_BYTES@
+IMG_SHA256=@IMAGE_SHA256@
+
+ui_print() { echo "ui_print $1" >> /proc/self/fd/$OUTFD; echo "ui_print" >> /proc/self/fd/$OUTFD; }
+abort()    { ui_print " "; ui_print "ERROR: $1"; exit 1; }
+
+ui_print " "
+ui_print "============================================"
+ui_print " @TITLE@"
+ui_print " Huawei Y9 2019 (JKM-LX2)"
+ui_print "============================================"
+ui_print " "
+
+DEV="$(getprop ro.product.device 2>/dev/null) $(getprop ro.build.product 2>/dev/null)"
+case "$DEV" in
+    *jkm*|*JKM*) ;;
+    *) ui_print "Note: recovery reports device '$DEV' (expected jkm)."
+       ui_print "Continuing only if the system partition fits the image." ;;
+esac
+
+SYS=""
+for p in /dev/block/by-name/system /dev/block/bootdevice/by-name/system; do
+    [ -e "$p" ] && { SYS="$(readlink -f "$p")"; break; }
+done
+[ -n "$SYS" ] || abort "no system partition found (by-name/system). Nothing was written."
+
+PART_BYTES="$(blockdev --getsize64 "$SYS" 2>/dev/null)"
+case "$PART_BYTES" in ''|*[!0-9]*) abort "cannot read the size of $SYS. Nothing was written." ;; esac
+ui_print "System partition: $SYS ($PART_BYTES bytes)"
+ui_print "Image:            $IMG_BYTES bytes"
+[ "$PART_BYTES" -ge "$IMG_BYTES" ] || abort "the image is larger than the system partition. Nothing was written."
+
+ZIP_BYTES="$(unzip -l "$ZIP" system.img 2>/dev/null | awk '$NF=="system.img"{print $1; exit}')"
+[ "$ZIP_BYTES" = "$IMG_BYTES" ] || abort "system.img in the zip is '$ZIP_BYTES' bytes, expected $IMG_BYTES. Nothing was written."
+
+# Dry run: read the whole image out of the zip and check it, so a recovery whose unzip
+# cannot handle this 2.5 GB (zip64) entry stops here, before the partition is touched.
+ui_print " "
+ui_print "Checking the image inside the zip (a few minutes)..."
+GOT="$(unzip -p "$ZIP" system.img | sha256sum | cut -d' ' -f1)"
+[ "$GOT" = "$IMG_SHA256" ] || abort "the image read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
+ui_print "Image OK."
+
+# Unmount system if TWRP mounted it.
+for m in /system_root /system /mnt/system; do umount "$m" 2>/dev/null; done
+
+ui_print " "
+ui_print "Writing Experience UI to $SYS (a few minutes)..."
+unzip -p "$ZIP" system.img | dd of="$SYS" bs=4194304 2>/dev/null
+sync
+
+ui_print "Verifying the written system partition..."
+GOT="$(head -c "$IMG_BYTES" "$SYS" | sha256sum | cut -d' ' -f1)"
+if [ "$GOT" != "$IMG_SHA256" ]; then
+    ui_print " "
+    ui_print "ERROR: the written system does not match the image."
+    ui_print "  expected $IMG_SHA256"
+    ui_print "  got      $GOT"
+    ui_print "Do not reboot. Flash this zip again, or restore your TWRP backup of System."
+    exit 1
+fi
+ui_print "Verified (SHA-256 matches)."
+ui_print " "
+ui_print "Done. vbmeta, kernel and data were not changed."
+ui_print "Tap Reboot System."
+exit 0

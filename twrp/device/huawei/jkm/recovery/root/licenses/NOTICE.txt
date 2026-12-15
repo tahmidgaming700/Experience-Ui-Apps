@@ -1,0 +1,27 @@
+ExperienceTWRP for the Huawei Y9 2019 (JKM) - unofficial Experience build of TWRP 3.7.0_11.
+Not an official TWRP (Team Win) release and not a Huawei product. No warranty.
+
+This recovery image contains software under several licences. The full texts are in this
+directory:
+
+  GPL-3.0.txt     TWRP (bootable/recovery, Team Win Recovery Project), bash, nano and other
+                  GPL-3.0 programs packaged by TWRP
+  GPL-2.0.txt     Linux-derived and GPL-2.0 tools packaged by TWRP (e2fsprogs, f2fs-tools,
+                  exfat/ntfs tools and others), the f2fs-tools patch in the device tree
+  LGPL-2.1.txt    LGPL-2.1 libraries (for example libblkid/libuuid from util-linux,
+                  parts of e2fsprogs and f2fs-tools)
+  Apache-2.0.txt  AOSP (Android Open Source Project) components and the device tree
+                  (ported from Iceows / Raphael Mounier, Apache-2.0 headers kept)
+
+Each program keeps its own copyright notices and licence; this list is a summary, not a
+replacement for them.
+
+Corresponding source: every release of this image (GitHub repository
+tahmidgaming700/Experience-Ui-Apps, release tag "twrp-jkm-lx2") carries
+ExperienceTWRP-jkm-lx2-SOURCES.md, ExperienceTWRP-jkm-lx2-manifest.xml (the exact revision of
+every source project, from the TWRP minimal manifest twrp-11) and the device tree used
+(device/huawei/jkm, including the patches applied to external/f2fs-tools and
+bootable/recovery). The build scripts are in scripts/twrp/ of the same repository.
+
+One unmodified Huawei library, vendor/lib64/libc_secshared.so, is copied from the official
+JKM 9.1.0.373 firmware so that the phone's own touch daemon can run.

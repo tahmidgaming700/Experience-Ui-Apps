@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Generate the Experience UI Setup Wizard welcome video (deterministic, from code).
+
+The Experience mark (four tonal shapes) springs in over a dark indigo gradient, then
+gives way to the big "EXPERIENCE / UI" logo with a pink->purple gradient — the same reveal
+as the boot animation — with a gentle gradient flow, encoded to a short looping H.264 MP4.
+Output: the setupwizard module's res/raw/welcome.mp4. Requires Pillow and ffmpeg (libx264)
+plus the Inter font (Inter-SemiBold + Inter-ExtraBold).
+
+  generate-welcome-video.py <out.mp4> <inter_semibold.otf> [--preview-dir DIR]
+"""
+import argparse
+import math
+import os
+import subprocess
+import sys
+import tempfile
+
+import importlib.util
+
+from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+# Share the boot animation's cinematic effects (starfield, vortex, lens flare,
+# particle wave, gradient text) so the welcome clip and the boot animation never
+# drift apart. generate-assets.py lives two dirs over, under scripts/rom/.
+_GEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rom", "generate-assets.py")
+_spec = importlib.util.spec_from_file_location("genassets", _GEN)
+G = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(G)
+
+W, H, FPS, SECONDS = 1280, 720, 24, 8
+SS = 2
+
+BG_TOP = (14, 15, 19)
+BG_BOT = (20, 24, 40)
+SHAPES = [("circle", (186, 195, 255)), ("squircle", (221, 184, 255)),
+          ("cookie", (83, 219, 201)), ("flower", (255, 180, 165))]
+LABEL = (240, 230, 255)
+UI_GRADIENT = ["#FFB3EC", "#F56ED6", "#C05BFF", "#7A3FF2"]  # pink -> purple
+
+
+def rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _lerp(a, b, f):
+    return tuple(int(a[i] + (b[i] - a[i]) * f) for i in range(3))
+
+
+def shape_pts(kind, cx, cy, r, rot=0.0, n=240):
+    pts = []
+    for i in range(n):
+        t = 2 * math.pi * i / n
+        if kind == "circle":
+            rr = r
+        elif kind == "cookie":
+            rr = r * (1 + 0.08 * math.cos(9 * t))
+        elif kind == "flower":
+            rr = r * (0.84 + 0.16 * math.cos(8 * t))
+        elif kind == "squircle":
+            c, s = math.cos(t), math.sin(t)
+            rr = r / ((abs(c) ** 4 + abs(s) ** 4) ** 0.25)
+        else:
+            rr = r
+        a = t + rot
+        pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+    return pts
+
+
+def spring(t, damping=0.55, freq=2.2):
+    if t <= 0:
+        return 0.0
+    w = 2 * math.pi * freq
+    wd = w * math.sqrt(1 - damping ** 2)
+    return 1 - math.exp(-damping * w * t) * (math.cos(wd * t) + damping * w / wd * math.sin(wd * t))
+
+
+def ease(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def bg():
+    g = Image.new("RGB", (1, H), 0)
+    for y in range(H):
+        f = y / (H - 1)
+        g.putpixel((0, y), _lerp(BG_TOP, BG_BOT, f))
+    return g.resize((W, H))
+
+
+def grad_strip(height, stops):
+    cols = [rgb(c) for c in stops]
+    seq = cols + cols[-2::-1]  # periodic (pink->purple->pink) for seamless flow
+    img = Image.new("RGB", (1, height))
+    n = len(seq) - 1
+    for y in range(height):
+        f = (y / (height - 1)) * n
+        i = min(int(f), n - 1)
+        img.putpixel((0, y), _lerp(seq[i], seq[i + 1], f - i))
+    return img
+
+
+def gradient_text(size, text, font, shift=0.0):
+    w, h = size[0] * SS, size[1] * SS
+    mask = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(mask)
+    bb = d.textbbox((0, 0), text, font=font)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    ox, oy = (w - tw) / 2 - bb[0], (h - th) / 2 - bb[1]
+    d.text((ox, oy), text, font=font, fill=255)
+    top = int(oy + bb[1])
+    strip = grad_strip(2 * th, UI_GRADIENT)
+    off = int(shift * th) % th
+    band = strip.crop((0, off, 1, off + th)).resize((w, th)).convert("RGBA")
+    grad = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    grad.paste(band, (0, top))
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    out.paste(grad, (0, 0), mask)
+    return out.resize(size, Image.LANCZOS)
+
+
+def frame(ti, fonts):
+    """Landscape mirror of the Android-TV boot animation, flattened for a looping
+    clip: 'powered by Experience UI' -> blobs fly out -> float across a horizontal
+    band -> pairs merge into the pink gradient -> 'Experience UI' logo, then fades
+    to black for a seamless loop."""
+    size = (W, H)
+    T0f, T0h, T1, T2, T3 = 0.5, 1.6, 1.0, 2.0, 2.1    # fade-in, hold, break, loop, reveal
+    e0, e1, e2, e3 = T0f + T0h, T0f + T0h + T1, T0f + T0h + T1 + T2, T0f + T0h + T1 + T2 + T3
+    if ti < T0f:
+        img = G._bt_part0(size, fonts, ti / T0f)
+    elif ti < e0:
+        img = G._bt_part0(size, fonts, 1.0)
+    elif ti < e1:
+        img = G._bt_part1(size, fonts, (ti - e0) / T1)
+    elif ti < e2:
+        img = G._bt_part2(size, fonts, (ti - e1) / T2)
+    elif ti < e3:
+        img = G._bt_part3(size, fonts, (ti - e2) / T3)
+    else:
+        img = G._bt_part4(size, fonts)
+    fade = ease((ti - (SECONDS - 0.4)) / 0.4)           # fade to black for a seamless loop
+    if fade > 0.001:
+        img = Image.eval(img, lambda v: int(v * (1 - fade)))
+    return img
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("out")
+    ap.add_argument("font", help="Inter-SemiBold.otf (Inter-ExtraBold.otf is used for the big UI from the same folder)")
+    ap.add_argument("--preview-dir")
+    a = ap.parse_args()
+    if not os.path.exists(a.font):
+        sys.exit(f"font not found: {a.font}")
+    # Poppins (Product-Sans-like, OFL) — the same faces the boot animation uses.
+    fdir = os.path.join(os.path.dirname(_GEN), "fonts")
+
+    def _pop(name, px, fallback):
+        p = os.path.join(fdir, name)
+        return ImageFont.truetype(p if os.path.exists(p) else fallback, px)
+    fonts = (_pop("Poppins-Regular.ttf", int(0.030 * H), a.font),
+             _pop("Poppins-Medium.ttf", int(0.065 * H), a.font),
+             _pop("Poppins-SemiBold.ttf", int(0.11 * H), a.font))
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    n = FPS * SECONDS
+    with tempfile.TemporaryDirectory() as tmp:
+        for i in range(n):
+            frame(i / FPS, fonts).save(os.path.join(tmp, f"f{i:04d}.png"))
+            if a.preview_dir and i in (FPS // 2, int(1.6 * FPS), int(2.5 * FPS), n - 8):
+                os.makedirs(a.preview_dir, exist_ok=True)
+                frame(i / FPS, fonts).save(os.path.join(a.preview_dir, f"welcome_{i}.jpg"), quality=88)
+        cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-framerate", str(FPS),
+               "-i", os.path.join(tmp, "f%04d.png"),
+               "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.1",
+               "-pix_fmt", "yuv420p", "-crf", "30", "-movflags", "+faststart",
+               "-an", "-fflags", "+bitexact", "-flags:v", "+bitexact", a.out]
+        subprocess.run(cmd, check=True)
+    print(f"welcome.mp4: {os.path.getsize(a.out)//1024} KiB, {n} frames, {SECONDS}s @ {FPS}fps, {W}x{H}")
+
+
+if __name__ == "__main__":
+    main()

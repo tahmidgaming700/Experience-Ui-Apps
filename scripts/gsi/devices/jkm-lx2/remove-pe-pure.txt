@@ -1,0 +1,58 @@
+# Paths removed from ponces' Pixel Experience 12.1 slim GSI (v416, unmodified) to fit the
+# Huawei Y9 2019 (JKM-LX2) system partition (2,508,193,792 bytes) for the personal pure Pixel
+# Experience build. Read by .github/workflows/jkm-lx2-personal-pe-pure.yml and passed to
+# fit-device-image.py --pure-base --remove (each path must exist; one path per line, "#" starts
+# a comment). Nothing else is changed in the image: no Experience apps, overlays, properties or
+# phh-su are added.
+#
+# Measured 2026-12-11 on the PE 12.1 v416 slim base (e2fsprogs 1.47.0, ext4-dedup.c): after the
+# VNDK APEXes and the 2.0 list without Photos, the deduplicated filesystem needed 607,123 blocks
+# for the 612,352-block (2,392 MiB) partition: 20 MiB free. With everything below it needs
+# 598,830 blocks: 52.8 MiB free (55,386,112 bytes).
+#
+# Free-space floor: 48 MiB (fit-device-image.py --min-free-mb 48 in the workflow), not 2.0's 64.
+# Reaching 64 MiB would mean removing apps that do work on this phone (e.g. Security hub, Digital
+# Wellbeing, Face unlock). The image is read-only (deduplicated with shared_blocks; Android mounts
+# system read-only), so nothing fills this space on the phone; and the base is pinned (v416,
+# SHA-256 checked) with no apps of ours, so unlike 2.0 nothing grows it between builds. The floor only guards the build:
+# 48 MiB leaves ~5 MiB for e2fsprogs/dedup differences between hosts before the build fails.
+
+# VNDK snapshots for Android 10, 11 and 12 vendors. The JKM-LX2 vendor is EMUI 9.1 =
+# Android 9 = VNDK 28, so only com.android.vndk.v28 (kept, both forms) and vndk.current
+# (kept) are used. The installer refuses vendors that are not VNDK 28.
+/system/system_ext/apex/com.android.vndk.v29
+/system/system_ext/apex/com.android.vndk.v29.apex
+/system/system_ext/apex/com.android.vndk.v30
+/system/system_ext/apex/com.android.vndk.v30.apex
+/system/system_ext/apex/com.android.vndk.v31
+/system/system_ext/apex/com.android.vndk.v31.apex
+
+# The same as Experience UI 2.0 removed, minus Google Photos (2.0 replaced it with Experience
+# Gallery; this build keeps it). The first two and Personal Safety DO work on any phone: they go
+# for space only (the image does not fit without them), and what is lost is said here and in
+# the release notes:
+/system/product/priv-app/DevicePersonalizationPrebuiltPixel2021 # Android System Intelligence, removed for space (82 MiB); loses Live Caption (an accessibility feature), Smart Text Selection, smart replies, Now Playing and launcher app suggestions
+/system/product/priv-app/DeviceIntelligenceNetworkPrebuilt      # Private Compute Services, removed for space: network access for Android System Intelligence only, useless without it
+/system/product/app/DiagnosticsToolPrebuilt                     # Pixel hardware diagnostics (Pixel test sequences, not Huawei hardware)
+/system/product/priv-app/SafetyHubPrebuilt                      # Personal Safety, removed for space (19 MiB); loses emergency sharing, safety check and crisis alerts (car crash detection needs Pixel hardware anyway)
+/system/product/priv-app/HelpRtcPrebuilt                        # Google Pixel support chat
+/system/product/app/DevicePolicyPrebuilt                        # legacy Google Apps Device Policy (enterprise device admin, deprecated by Google)
+/system/product/priv-app/Showcase                               # Verizon "Retail Demo Mode" (com.customermobile.preload.vzw), store demo units only
+/system/product/priv-app/MaestroPrebuilt                        # Pixel Buds companion stub (com.google.android.apps.wearables.maestro.companion)
+/system/product/priv-app/AppDirectedSMSService                  # Verizon app-directed SMS service (com.verizon.services); Verizon does not support this phone
+# Not needed by 2.0, which replaced several larger Google apps; this pure build keeps those, so
+# these also go. Each needs hardware, a HAL or a carrier this phone does not have:
+/system/system_ext/priv-app/TouchGestures                       # screen-off touch gestures (com.android.touch.gestures); needs the LineageOS touch HAL (vendor.lineage.touch), which the EMUI 9.1 vendor does not have
+/system/product/priv-app/GCS                                    # Google Connectivity Services (com.google.android.apps.gcs): Google Fi / VPN by Google One, Pixel-only
+/system/product/priv-app/CarrierWifi                            # Google Fi carrier Wi-Fi (com.google.android.apps.carrier.carrierwifi), US Google Fi only
+/system/product/priv-app/WfcActivation                          # Pixel Wi-Fi calling activation for US carriers (Verizon/Sprint OMA-DM radio config)
+/system/product/priv-app/CbrsNetworkMonitor                     # US CBRS (3.5 GHz shared spectrum) monitor for Pixel modems
+/system/product/priv-app/CarrierMetrics                         # Pixel carrier network metrics (Pixel modem only)
+/system/product/priv-app/USCCDM                                 # US Cellular device management
+/system/product/priv-app/ConnMO                                 # US carrier (Sprint) OMA-DM connectivity management object (com.android.omadm)
+/system/product/priv-app/DCMO                                   # Sprint OMA-DM device capability management object
+/system/product/priv-app/DMService                              # Sprint OMA-DM client service
+# Kept on purpose: PixelSetupWizard / SetupWizardPrebuilt, Google Calendar, Clock, Calculator,
+# Camera2, Files, Photos, Contacts, Dialer, Messages, Play Store, Play services, Chrome/WebView,
+# Gboard, and the accessibility apps (Google TTS, TalkBack, Sound Amplifier). Live Caption is not
+# an app of its own: it goes with Android System Intelligence (above).

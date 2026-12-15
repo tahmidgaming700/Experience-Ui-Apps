@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The Experience UI Project. Licensed under the Apache License, Version 2.0. -->
+<!--
+    Experience UI system configuration for the Android TV GSI (/system/etc/sysconfig).
+
+    On the TV base the Experience apps are NOT platform-signed (the base's platform key is
+    private), so they are not exempt from hidden-API enforcement by signature. Experience
+    Settings reaches IOverlayManager, ServiceManager and PowerManager/LocationManager
+    hidden methods through reflection; Experience TV Home is listed as well so the two
+    privileged Experience apps are treated alike. Listing them here exempts these system
+    apps (SystemConfig hidden-api-whitelisted-app, honoured for apps on the system image
+    only).
+-->
+<config>
+    <hidden-api-whitelisted-app package="com.experience.settings" />
+    <hidden-api-whitelisted-app package="com.experience.tvlauncher" />
+</config>

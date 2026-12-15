@@ -1,0 +1,47 @@
+# Paths removed from ponces' Pixel Experience 13 slim GSI (treble_build_pe v2023.09.14,
+# unmodified) to fit the Huawei Y9 2019 (JKM-LX2) system partition (2,508,193,792 bytes) for the
+# personal Pixel Experience 13 build. Read by .github/workflows/jkm-lx2-personal-pe13.yml and
+# passed to fit-device-image.py --pure-base --remove (each path must exist; one path per line,
+# "#" starts a comment). Nothing else is changed in the image: no Experience apps, overlays,
+# properties or phh-su are added.
+#
+# Measured 2026-12-14 on the v2023.09.14 slim base (SHA-256 61ad25bc...a03067, e2fsprogs
+# 1.47.0, ext4-dedup.c): the base, unshared, uses 813,969 blocks (3,180 MiB). With the
+# paths below removed and the result deduplicated it needs 598,011 blocks of the 612,352-block
+# (2,392 MiB) partition: 56.0 MiB free (14,341 blocks). With only the VNDK snapshots removed it
+# does not reach the 48 MiB floor (the touch gestures app holds 25.7 MiB).
+#
+# Free-space floor: 48 MiB (fit-device-image.py --min-free-mb 48), as in the Pixel Experience 12.1
+# personal build. The image is read-only (deduplicated with shared_blocks; Android mounts system
+# read-only), so nothing fills this space on the phone, and the base is pinned, so nothing grows
+# it between builds. The floor only guards the build against e2fsprogs/dedup differences.
+#
+# Unlike the 12.1 slim base, the 13 slim base has no Pixel Diagnostics, Pixel support chat,
+# Verizon / Sprint / US Cellular / Google Fi carrier apps and no Android System Intelligence 2021
+# build that would have to go, so NO app that works on this phone is removed: Android System
+# Intelligence (Live Caption, Smart Text Selection), Personal Safety, Digital Wellbeing and face
+# unlock are all kept.
+
+# VNDK snapshots for Android 10, 11, 12 and 12L vendors. The JKM-LX2 vendor is EMUI 9.1 =
+# Android 9 = VNDK 28, so only com.android.vndk.v28 (kept, both forms) and vndk.current (kept,
+# /system/apex/com.android.vndk.current.apex and /system/system_ext/apex/com.android.vndk.current)
+# are used. The installer refuses vendors that are not VNDK 28.
+/system/system_ext/apex/com.android.vndk.v29
+/system/system_ext/apex/com.android.vndk.v29.apex
+/system/system_ext/apex/com.android.vndk.v30
+/system/system_ext/apex/com.android.vndk.v30.apex
+/system/system_ext/apex/com.android.vndk.v31
+/system/system_ext/apex/com.android.vndk.v31.apex
+/system/system_ext/apex/com.android.vndk.v32
+/system/system_ext/apex/com.android.vndk.v32.apex
+
+# Needs hardware support this phone does not have (removed in the 12.1 personal build too):
+/system/system_ext/priv-app/TouchGestures                       # screen-off touch gestures (com.android.touch.gestures, 25.7 MiB); needs the LineageOS touch HAL (vendor.lineage.touch), which the EMUI 9.1 vendor does not have
+
+# Kept on purpose: PixelSetupWizard / SetupWizardPrebuilt, Google Play Store / Play services /
+# Google Services Framework, Phone (GoogleDialer), Messages (PrebuiltBugle), Contacts, Camera
+# (Aperture), Calendar, Clock, Calculator, Files, Chrome/WebView, Gboard, TalkBack,
+# Android System Intelligence and Private Compute Services, Personal Safety, Security hub,
+# Digital Wellbeing, face unlock. Not in the 13 SLIM base at all (ponces' slim.patch drops
+# them; nothing here removes them): Google TTS, Sound Amplifier, Google Photos and the Google
+# app - all four can be installed from the Play Store.

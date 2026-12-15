@@ -1,0 +1,5 @@
+# file_contexts lines of phh v416 that label the phh-su files (plat_file_contexts and
+# system_ext_file_contexts); extracted by scripts/gsi/add-phh-su.py extract.
+/system(/.*)?		u:object_r:system_file:s0
+/system/bin/phh-su                   u:object_r:phhsu_exec:s0
+/system/xbin/su		u:object_r:su_exec:s0

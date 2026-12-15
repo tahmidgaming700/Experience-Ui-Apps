@@ -1,0 +1,101 @@
+{
+  "comment": "Pins for scripts/gsi/add-phh-su.py: phh-su as phh's own v416 Android 12L build ships it. See README.md.",
+  "source": {
+    "release": "phhusson/treble_experimentations v416",
+    "asset": "system-squeak-arm64-ab-vanilla.img.xz",
+    "url": "https://github.com/phhusson/treble_experimentations/releases/download/v416/system-squeak-arm64-ab-vanilla.img.xz",
+    "xz_sha256": "0d9449a45b25f9327fd139886068adff8c888063f3155f11294f9836788b61f2",
+    "xz_bytes": 606191932,
+    "img_sha256": "3394888867eb48b21d91ae2885ba1664d3b71c1ccaacc389833445be674fb4a6",
+    "img_bytes": 1815252992,
+    "fingerprint": "google/treble_arm64_bvS/phhgsi_arm64_ab:12/SQ3A.220705.003.A1/221109:userdebug/test-keys",
+    "flavor": "treble_arm64_bvS-userdebug"
+  },
+  "target": {
+    "sdk": "32"
+  },
+  "dirs": [
+    {
+      "path": "/system/xbin",
+      "mode": "0750",
+      "uid": 0,
+      "gid": 2000,
+      "selinux": "u:object_r:system_file:s0"
+    },
+    {
+      "path": "/system/app/me.phh.superuser",
+      "mode": "0755",
+      "uid": 0,
+      "gid": 0,
+      "selinux": "u:object_r:system_file:s0"
+    }
+  ],
+  "files": [
+    {
+      "path": "/system/bin/phh-su",
+      "payload": "payload/system/bin/phh-su",
+      "sha256": "5d808872b697428d4bff8cfe6d581f8b4943e29233f00e372b80d6162bb4a0b3",
+      "size": 476204,
+      "mode": "0755",
+      "uid": 0,
+      "gid": 2000,
+      "selinux": "u:object_r:phhsu_exec:s0"
+    },
+    {
+      "path": "/system/xbin/su",
+      "payload": "payload/system/xbin/su",
+      "sha256": "d45afbf42392b900f63fc7c4914d5115f68d09eacb4f878a57d444b1355bc6df",
+      "size": 11088,
+      "mode": "4750",
+      "uid": 0,
+      "gid": 2000,
+      "selinux": "u:object_r:su_exec:s0"
+    },
+    {
+      "path": "/system/etc/init/su.rc",
+      "payload": "payload/system/etc/init/su.rc",
+      "sha256": "d67ba493b13461a0d9c22259c3fad88eb83abaf05b39c395e6c52bd647521a7f",
+      "size": 60,
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "selinux": "u:object_r:system_file:s0"
+    },
+    {
+      "path": "/system/app/me.phh.superuser/me.phh.superuser.apk",
+      "payload": "payload/system/app/me.phh.superuser/me.phh.superuser.apk",
+      "sha256": "8350033f83e9029256046b1ca64519e9192f2b4a3e5bb8fdef679bbd8002ca9d",
+      "size": 1007563,
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "selinux": "u:object_r:system_file:s0"
+    }
+  ],
+  "not_copied": {
+    "/system/app/me.phh.superuser/oat/arm64/me.phh.superuser.odex": "compiled against phh's boot image; the APK has classes.dex",
+    "/system/app/me.phh.superuser/oat/arm64/me.phh.superuser.vdex": "compiled against phh's boot image; the APK has classes.dex",
+    "/system/bin/phh-securize.sh": "removes su again; not needed for root"
+  },
+  "refuse_if_present": [
+    "/system/bin/phh-su",
+    "/system/xbin/su",
+    "/system/etc/init/su.rc",
+    "/system/app/me.phh.superuser/me.phh.superuser.apk",
+    "/system/bin/su",
+    "/system/app/me.phh.superuser",
+    "/system/priv-app/me.phh.superuser"
+  ],
+  "policy": {
+    "source_cil": "/system/system_ext/etc/selinux/system_ext_sepolicy.cil",
+    "source_cil_sha256": "9660d764cff965ed2314b47832fe5a2072792898b2296897d7ce214fae423060",
+    "fragment": "policy/phhsu.cil",
+    "fragment_sha256": "5c4f317a7426b0f0dc8c7618f0e8125dde901e930c47f40185e985b01309f892",
+    "file_contexts": "policy/file_contexts",
+    "file_contexts_sha256": "92241269fdb513b53501d0904415ded86fdb1d973c2aeb1d90fb19aba1bb4f9a",
+    "plat_types_required": [
+      "su",
+      "su_exec"
+    ]
+  }
+}

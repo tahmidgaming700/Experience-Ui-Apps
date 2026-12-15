@@ -1,0 +1,348 @@
+name: Experience UI 2.0 GSI (Pixel Experience 12.1 base + Experience apps)
+
+# Experience UI 2.0: the Experience apps on ponces' Pixel Experience 12.1 GSI (Android 12L,
+# SDK 32, phh TrebleDroid, security patch 2022-11-05), instead of compiling Android.
+# Builds the 15 apps as version 2.0.0 (20000) through Gradle -P overrides (gradle.properties
+# keeps the 1.x version), signs them with the AOSP test platform key (the key the base is
+# signed with; checked before anything is changed), builds the Android 12 overlays and repacks
+# with scripts/gsi/repack.sh (EXPERIENCE_PROFILE=pe12), which also generates the privileged
+# permission allowlist from the base's own framework, adds phh-su (scripts/gsi/add-phh-su.py:
+# phh's own v416 su files, pinned by SHA-256; the base has none) and runs the static image
+# checks. With su the image is phh's "bgS" (A/B, GApps, su). No Magisk anywhere.
+#
+# Push (workflow and pipeline files) only registers the workflow so it can be dispatched;
+# the jobs run on workflow_dispatch. With "publish" the image and a TWRP/recovery zip become
+# the experience-ui-2.0 release and ota/experience-ui-12-gsi.json is rewritten and verified.
+# The installers never wipe data. 1.x devices read experience-ui-11-gsi.json; only with
+# offer_on_android11_gsi is its beta channel rewritten to offer this build (an untested dirty
+# upgrade from Android 11 that keeps data; the stable channel stays on 1.x). Those devices run
+# the 1.x Settings app, which shows no major-upgrade notice and still says "different base build,
+# wipe data: fastboot -w", so the offer's changelog starts with "Do not wipe data or run
+# fastboot -w". The offer refuses to run while a dispatched 1.x GSI run is queued or running
+# (it rewrites the same file); a later 1.x GSI publish withdraws the offer, so run this again
+# with the offer after any 1.x GSI publish.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/experience-ui-gsi12-repack.yml"
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Base GSI (.img.xz): ponces' Pixel Experience 12.1 arm64 A/B slim"
+        default: "https://github.com/ponces/treble_build_pe/releases/download/v416/PixelExperience_arm64-ab-slim-12.1-20221117-UNOFFICIAL.img.xz"
+      base_sha256:
+        description: "SHA-256 of the base .img.xz"
+        default: "4029b9bec3d8b93fb3271ea124f586811b341c79d46f6406f725a8d39426d126"
+      publish:
+        description: "Publish the GitHub release (image + flashable zip) and the OTA manifest"
+        type: boolean
+        default: false
+      prerelease:
+        description: "Publish as a pre-release instead of a full release"
+        type: boolean
+        default: true
+      boot_tested:
+        description: "Record in the OTA manifest that this build was boot-tested on real hardware"
+        type: boolean
+        default: false
+      offer_on_android11_gsi:
+        description: "Also offer this build to Android 11 (1.x) GSI devices on the beta channel of experience-ui-11-gsi.json"
+        type: boolean
+        default: false
+      phh_su_from_source:
+        description: "Rebuild the phh-su payload from phh's pinned v416 image instead of the committed copy (same SHA-256s)"
+        type: boolean
+        default: false
+      tag:
+        description: "Release tag (when publishing)"
+        default: "experience-ui-2.0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experience-gsi12-repack-${{ github.ref }}
+  # Never cancel a run between publishing the release and rewriting the OTA manifest: the
+  # manifest would then describe the previous asset at the stable URL.
+  cancel-in-progress: false
+
+env:
+  BASE_URL: ${{ inputs.base_url || 'https://github.com/ponces/treble_build_pe/releases/download/v416/PixelExperience_arm64-ab-slim-12.1-20221117-UNOFFICIAL.img.xz' }}
+  BASE_SHA256: ${{ inputs.base_sha256 || '4029b9bec3d8b93fb3271ea124f586811b341c79d46f6406f725a8d39426d126' }}
+  EXPERIENCE_PROFILE: pe12
+  EXPERIENCE_EDITION: GApps
+  EXPERIENCE_BASE_LABEL: "Pixel Experience 12.1 arm64 A/B slim 20221117 v416 (ponces) + TrebleDroid (Android 12L)"
+  NAME: ExperienceUI-2.0-arm64_bgS
+  OTA_URL: https://github.com/${{ github.repository }}/releases/download/ota/experience-ui-12-gsi.json
+  WORK: /mnt/experience-gsi12
+
+jobs:
+  repack:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      build_id: ${{ steps.id.outputs.build_id }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build ID and workspace
+        id: id
+        run: |
+          echo "build_id=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
+          sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
+          df -h / /mnt
+
+      - name: Tools
+        run: sudo apt-get install -y -qq e2fsprogs xz-utils > /dev/null
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "platforms;android-30" "build-tools;35.0.0" > /dev/null
+          echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
+
+      - name: Build Experience apps 2.0.0 (release)
+        working-directory: apps/experience-suite
+        run: |
+          set -euo pipefail
+          # Command-line -P overrides gradle.properties (build.gradle.kts reads them with
+          # providers.gradleProperty), so the 1.x version in gradle.properties is untouched.
+          ./gradlew --no-daemon --console=plain -Pexperience.versionName=2.0.0 -Pexperience.versionCode=20000 assembleRelease
+          aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          for apk in */build/outputs/apk/release/*-release*.apk; do
+            case "$apk" in tvlauncher/*) continue ;; esac
+            "$aapt2" dump badging "$apk" | head -1 | grep -q "versionCode='20000' versionName='2.0.0'" \
+              || { echo "::error::$apk is not 2.0.0 (20000)"; exit 1; }
+          done
+
+      - name: Download and verify base GSI
+        run: |
+          set -euo pipefail
+          curl -fL --retry 5 --retry-delay 10 -o "$WORK/base.img.xz" "$BASE_URL"
+          echo "$BASE_SHA256  $WORK/base.img.xz" | sha256sum -c -
+
+      - name: phh-su payload from phh's pinned image (optional)
+        if: ${{ inputs.phh_su_from_source }}
+        run: |
+          set -euo pipefail
+          # Downloads phhusson/treble_experimentations v416 (about 600 MB), checks both pinned
+          # SHA-256s, extracts the su files and policy, checks each against the pins, deletes it.
+          python3 -I scripts/gsi/add-phh-su.py --work "$WORK" fetch --out "$WORK/phh-su"
+          echo "EXPERIENCE_PHH_SU_PAYLOAD=$WORK/phh-su" >> "$GITHUB_ENV"
+
+      - name: Repack with Experience UI 2.0 (+ phh-su) and verify
+        env:
+          EXPERIENCE_BUILD_ID: ${{ steps.id.outputs.build_id }}
+          EXPERIENCE_SKIP_GRADLE: "1"
+        run: |
+          set -euo pipefail
+          bash scripts/gsi/repack.sh "$WORK/base.img.xz" "$WORK/out"
+          rm -f "$WORK/base.img.xz"
+          test -f "$WORK/out/release/$NAME.img.xz"
+          grep -q "\"ok\": true" "$WORK/out/image/verification.json"
+          # phh-su is in the image exactly as pinned, and recorded in the build manifest.
+          python3 -I scripts/gsi/add-phh-su.py verify --image "$WORK/out/image/system.img"
+          python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["phh_su"]["files"]["/system/bin/phh-su"], m' \
+            "$WORK/out/image/repack-manifest.json"
+
+      - name: Upload image
+        uses: actions/upload-artifact@v4
+        with:
+          name: experience-ui-gsi12-${{ steps.id.outputs.build_id }}
+          path: /mnt/experience-gsi12/out/release/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build AOSP test-key-signed flashable zip
+        run: |
+          set -euo pipefail
+          sec="https://raw.githubusercontent.com/LineageOS/android_build/lineage-18.1/target/product/security"
+          mkdir -p "$WORK/keys"
+          curl -fsSL "$sec/testkey.pk8" -o "$WORK/keys/testkey.pk8"
+          curl -fsSL "$sec/testkey.x509.pem" -o "$WORK/keys/testkey.x509.pem"
+          openssl pkcs8 -inform DER -in "$WORK/keys/testkey.pk8" -out "$WORK/keys/testkey.key" -nocrypt
+          openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
+            -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
+          python3 -I scripts/gsi/make-flashable-zip.py --profile pe12 --image "$WORK/out/image/system.img" \
+            --out "$WORK/out/flashable" --name "$NAME" --title "Experience UI 2.0 (Android 12 GSI)" \
+            --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
+            --manifest "$WORK/out/image/repack-manifest.json"
+          z="$WORK/out/flashable/$NAME.zip"
+          unzip -p "$z" META-INF/com/google/android/update-binary > "$WORK/ub.sh"
+          sh -n "$WORK/ub.sh"
+          if grep -n '@IMAGE_\|@TITLE@' "$WORK/ub.sh"; then echo "::error::forbidden text in the installer"; exit 1; fi
+          grep -q 'Experience UI 2.0 (Android 12 GSI)' "$WORK/ub.sh"
+          # Never wipes, never says a wipe is required (upgrades from 1.x keep data).
+          grep -q 'Your data is kept' "$WORK/ub.sh"
+          grep -q 'keeps your apps and data' "$WORK/ub.sh"
+          if grep -n 'FORMAT DATA\|fastboot -w &&' "$WORK/ub.sh"; then echo "::error::forbidden text in the installer"; exit 1; fi
+          if grep -nE '^[[:space:]]*[^#]*\b(mkfs|make_ext4fs|mke2fs|twrp wipe|rm -rf?)\b' "$WORK/ub.sh"; then echo "::error::forbidden text in the installer"; exit 1; fi
+          # Exactly one write, streamed to the system partition, after the size and SHA-256 checks.
+          test "$(grep -c 'dd ' "$WORK/ub.sh")" = 1
+          grep -q 'dd of="$SYS" ' "$WORK/ub.sh"
+          grep -q 'if \[ "$PART_BYTES" -lt "$IMG_BYTES" \]; then' "$WORK/ub.sh"
+          grep -q "IMG_BYTES=$(stat -c %s "$WORK/out/image/system.img")\$" "$WORK/ub.sh"
+          sha="$(sha256sum "$WORK/out/image/system.img" | cut -d' ' -f1)"
+          grep -q "IMG_SHA256=$sha\$" "$WORK/ub.sh"
+          test "$(unzip -p "$z" system.img | sha256sum | cut -d' ' -f1)" = "$sha"
+
+      - name: Upload flashable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: experience-ui-gsi12-flashable-zip-${{ steps.id.outputs.build_id }}
+          path: |
+            /mnt/experience-gsi12/out/flashable/*.zip
+            /mnt/experience-gsi12/out/flashable/*.sha256
+            /mnt/experience-gsi12/out/flashable/*.info.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: experience-ui-gsi12-report-${{ steps.id.outputs.build_id }}
+          path: |
+            /mnt/experience-gsi12/out/image/verification.json
+            /mnt/experience-gsi12/out/image/repack-manifest.json
+          if-no-files-found: ignore
+
+  release:
+    needs: repack
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: No 1.x GSI publish running (it rewrites the same Android 11 manifest)
+        if: ${{ inputs.offer_on_android11_gsi }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/require-idle-workflows.sh experience-ui-gsi-repack.yml
+
+      - name: Download image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: experience-ui-gsi12-${{ needs.repack.outputs.build_id }}
+          path: dl/image
+
+      - name: Download flashable zip artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: experience-ui-gsi12-flashable-zip-${{ needs.repack.outputs.build_id }}
+          path: dl/zip
+
+      - name: Assemble assets and release notes
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          find dl -type f \( -name '*.img.xz' -o -name '*.zip' -o -name 'repack-manifest.json' \
+                 -o -name 'verification.json' -o -name '*.sha256' \) -exec cp -n {} assets/ \;
+          test -f "assets/$NAME.img.xz" || { echo '::error::no image'; exit 1; }
+          test -f "assets/$NAME.zip"    || { echo '::error::no flashable zip'; exit 1; }
+          ( cd assets && rm -f SHA256SUMS && sha256sum ./*.img.xz ./*.zip | sed 's# \./# #' > SHA256SUMS )
+          python3 - <<'PY'
+          import json
+          notes = open("docs/releases/experience-ui-2.0.md").read().rstrip() + "\n\n## This build\n\n"
+          man = json.load(open("assets/repack-manifest.json"))
+          notes += f"- Build number: `{man['build_number']}`\n"
+          notes += f"- Base image: `{man['base_image']}` (SHA-256 `{man['base_image_sha256']}`)\n"
+          notes += f"- Base build fingerprint (build.prop, unchanged): `{man['base_fingerprint']}`\n"
+          notes += f"- Security patch level (the base's, unchanged): `{man['security_patch']}`\n"
+          notes += f"- Platform certificate: `{man['platform_certificate_sha256'][:24]}...` (AOSP test key)\n"
+          notes += f"- Apps installed: {len(man['installed_apps'])}; overlays: {len(man['overlays'])}\n"
+          su = man["phh_su"]
+          notes += (f"- Root: phh-su from `{su['source'].rsplit('/', 1)[-1]}` (phh v416, SHA-256 `{su['source_sha256'][:16]}...`), "
+                    f"{len(su['files'])} files, {su['bytes_added']:,} bytes; no Magisk\n")
+          notes += "- Removed (replaced by Experience apps): " + ", ".join(
+              "`" + p.rsplit("/", 1)[-1] + "`" for p in man["removed"]) + "\n"
+          priv = man.get("privapp_permissions") or {}
+          notes += "- Privileged permission allowlist generated from the base's framework: " + ", ".join(
+              f"`{k}` {len(v)}" for k, v in priv.items()) + "\n"
+          ver = json.load(open("assets/verification.json"))
+          hooks = ver.get("info", {}).get("base_identity_hooks") or {}
+          if hooks.get("present"):
+              notes += ("- Identity the Pixel Experience base reports to some Google apps (PixelPropsUtils; "
+                        "not added or changed by Experience UI): " + ", ".join(f"`{f}`" for f in hooks["spoofed_fingerprints"]) + "\n")
+          ok = sum(1 for c in ver.get("checks", []) if c["ok"])
+          notes += f"- Static image checks: {ok}/{len(ver.get('checks', []))} passed (verification.json)\n"
+          notes += "\n### Checksums\n\n```\n" + open("assets/SHA256SUMS").read().strip() + "\n```\n"
+          notes += "\n---\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n"
+          open("release-notes.md", "w").write(notes)
+          PY
+          ls -la assets
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="Experience UI 2.0 (Android 12 GSI, Pixel Experience base)"
+          [[ "${{ inputs.prerelease }}" == true ]] && title="$title - pre-release"
+          # Not "Latest" while 1.0.3 is the recommended build for Android 11 devices.
+          bash scripts/ci/publish-release.sh '${{ inputs.tag }}' "$title" release-notes.md assets \
+            "${{ inputs.prerelease }}" false
+
+      - name: Publish and verify the OTA manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag='${{ inputs.tag }}'
+          img="assets/$NAME.img.xz"
+          bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
+          python3 -I scripts/rom/make-ota-manifest.py --file "$img" --target gsi --variant arm64_bgS \
+            --android-version 12 --sdk 32 --version 2.0.0 --display "Experience UI 2.0" \
+            --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$img")" \
+            --repack-manifest assets/repack-manifest.json \
+            --changelog "Experience UI 2.0: the Experience apps and Liquid Glass design on Android 12L (Pixel Experience 12.1 base, security patch 2022-11-05) with Material You colours and phh-su root. The installer keeps your data." \
+            ${{ inputs.boot_tested && '--boot-tested' || '' }} --out experience-ui-12-gsi.json
+          bash scripts/ci/publish-ota.sh experience-ui-12-gsi.json "$bn" "$tag"
+
+      - name: Offer 2.0 to Android 11 (1.x) GSI devices on the beta channel
+        if: ${{ inputs.offer_on_android11_gsi }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/require-idle-workflows.sh experience-ui-gsi-repack.yml
+          tag='${{ inputs.tag }}'
+          img="assets/$NAME.img.xz"
+          zip="assets/$NAME.zip"
+          notes="https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
+          bn="$(python3 -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
+          dl="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
+          # The live Android 11 manifest: its stable channel (1.x) is kept as it is.
+          mkdir -p live
+          gh release download ota -R "$GITHUB_REPOSITORY" -p experience-ui-11-gsi.json -D live --clobber
+          python3 -I scripts/rom/check-ota-manifest.py live/experience-ui-11-gsi.json
+          # Root android_version 11 / sdk 30 stays (Android 11 devices only accept their own API
+          # level); the beta channel offers the Android 12 build (channel android_version 12 /
+          # sdk 32) with its TWRP zip. boot_tested stays false: the upgrade from Android 11 that
+          # keeps data is not tested, whatever the fresh install's record says. 1.x Settings shows
+          # only this changelog (no major-upgrade notice, and its own "different base build, wipe
+          # data: fastboot -w" step), so it starts with "Do not wipe" and carries the disclosures.
+          python3 -I scripts/rom/make-ota-manifest.py --file "$img" --target gsi --variant arm64_bgS \
+            --android-version 12 --sdk 32 --offer-on-android 11 --channels beta \
+            --base-manifest live/experience-ui-11-gsi.json \
+            --version 2.0.0 --display "Experience UI 2.0 (Android 12)" \
+            --url "$dl/$(basename "$img")" \
+            --recovery-zip "$zip" --recovery-zip-url "$dl/$(basename "$zip")" \
+            --repack-manifest assets/repack-manifest.json \
+            --changelog "Do not wipe data or run fastboot -w: the 'another ROM or a different base build' wipe step in Settings does not apply to an upgrade from Experience UI 1.x to 2.0, which keeps your apps and data. Experience UI 2.0 (beta) is a major upgrade from Android 11 to Android 12L (Pixel Experience 12.1 base, security patch 2022-11-05) with phh-su root built in; Magisk is not included or needed (remove it first if you added it to 1.x). This upgrade has not been tested: back up your files and app data first (TWRP backs up Data only if it can decrypt it). With fastboot, flash system from fastbootd and reboot, without fastboot -w. The 2.0 image is about 3.5 GB; the TWRP installer refuses a smaller system partition and writes nothing. If the phone does not boot afterwards, restore a TWRP backup of System and Data if you have one; otherwise the last resort is Format Data, which erases everything. The Pixel Experience base reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream, not changed by Experience UI), and 2.0 is a userdebug build with USB debugging on without authorization. Release notes: $notes" \
+            --out experience-ui-11-gsi.json
+          bash scripts/ci/publish-ota.sh experience-ui-11-gsi.json "$bn" "$tag" beta

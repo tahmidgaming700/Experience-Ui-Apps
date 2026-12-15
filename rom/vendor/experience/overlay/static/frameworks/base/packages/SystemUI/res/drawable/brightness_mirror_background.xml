@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The Experience UI Project. Licensed under the Apache License, Version 2.0. -->
+<!-- The brightness slider shown alone while dragging: the same glass pane as the panel. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <gradient android:angle="270" android:startColor="#EBFFFFFF" android:endColor="#D1F3F5FF"/>
+            <corners android:radius="28dp"/>
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="#00000000"/>
+            <stroke android:width="1dp" android:color="#CCFFFFFF"/>
+            <corners android:radius="28dp"/>
+        </shape>
+    </item>
+</layer-list>

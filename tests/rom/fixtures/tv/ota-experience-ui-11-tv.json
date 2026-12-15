@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "product": "Experience UI",
+  "android_version": "11",
+  "sdk": 30,
+  "target": "tv",
+  "channels": {
+    "stable": {
+      "version": "1.0.1",
+      "build_number": "EXP1.0.1.202612061609.userdebug",
+      "display": "Experience UI 1.0.1",
+      "date": "2026-12-06",
+      "variant": "tv-a64_bgN",
+      "url": "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/experience-ui-1.0.1-tv/ExperienceUI-1.0.1-tv-a64_bgN.img.xz",
+      "size": 469099816,
+      "sha256": "97cc8bb0b1e139fda8c0c40d3a4c91d2a37314e50339920b39c210eaebc6fa4e",
+      "changelog": "Experience UI 1.0.1 for Android TV: Experience TV Home, Liquid Glass design, 8 Experience apps on the LineageOS 18.1 Android TV GSI.",
+      "boot_tested": false
+    },
+    "beta": {
+      "version": "1.0.1",
+      "build_number": "EXP1.0.1.202612061609.userdebug",
+      "display": "Experience UI 1.0.1",
+      "date": "2026-12-06",
+      "variant": "tv-a64_bgN",
+      "url": "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/experience-ui-1.0.1-tv/ExperienceUI-1.0.1-tv-a64_bgN.img.xz",
+      "size": 469099816,
+      "sha256": "97cc8bb0b1e139fda8c0c40d3a4c91d2a37314e50339920b39c210eaebc6fa4e",
+      "changelog": "Experience UI 1.0.1 for Android TV: Experience TV Home, Liquid Glass design, 8 Experience apps on the LineageOS 18.1 Android TV GSI.",
+      "boot_tested": false
+    }
+  }
+}

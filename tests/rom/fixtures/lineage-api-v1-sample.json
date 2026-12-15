@@ -1,0 +1,31 @@
+{
+  "response": [
+    {
+      "datetime": 1796274562,
+      "filename": "lineage-24.0-20261203-nightly-sunfish-signed.zip",
+      "id": "e9a29ab2d9642c9f67c7b7dfcde7f1059a8455ca5920f27a672f0ec3a0fb97fe",
+      "romtype": "nightly",
+      "size": 1229189868,
+      "url": "https://mirrorbits.lineageos.org/full/sunfish/20261203/lineage-24.0-20261203-nightly-sunfish-signed.zip",
+      "version": "24.0"
+    },
+    {
+      "datetime": 1795667376,
+      "filename": "lineage-24.0-20261126-nightly-sunfish-signed.zip",
+      "id": "fda6364e06b80dfdffa1329ab683eb819bcebb3630316b092dcfd763aaac5472",
+      "romtype": "nightly",
+      "size": 1228496950,
+      "url": "https://mirrorbits.lineageos.org/full/sunfish/20261126/lineage-24.0-20261126-nightly-sunfish-signed.zip",
+      "version": "24.0"
+    },
+    {
+      "datetime": 1791422256,
+      "filename": "lineage-23.2-20261008-nightly-sunfish-signed.zip",
+      "id": "65bd28cdd8367cc8ebe8b66324d04253ac83afe275ba5cfac1e3b07f588c8c9f",
+      "romtype": "nightly",
+      "size": 1200737694,
+      "url": "https://mirrorbits.lineageos.org/full/sunfish/20261008/lineage-23.2-20261008-nightly-sunfish-signed.zip",
+      "version": "23.2"
+    }
+  ]
+}

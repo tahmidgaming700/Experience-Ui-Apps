@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Experience Desktop</string>
+    <string name="tagline">Desktop Mode</string>
+    <string name="subtitle">Cast Experience UI to a TV or PC and use your phone as a trackpad.</string>
+    <string name="connect_display">Connect a display</string>
+    <string name="cast">Cast / wireless display</string>
+    <string name="preview_here">Preview on this screen</string>
+    <string name="stop_preview">Stop preview</string>
+    <string name="connected_to">Desktop on %s</string>
+    <string name="no_display">No external display</string>
+    <string name="trackpad_hint">Move here to control the pointer</string>
+    <string name="left_click">Click</string>
+    <string name="right_click">Menu</string>
+    <string name="keyboard">Keyboard</string>
+    <string name="launchpad">Apps</string>
+    <string name="quit">Quit Desktop</string>
+</resources>

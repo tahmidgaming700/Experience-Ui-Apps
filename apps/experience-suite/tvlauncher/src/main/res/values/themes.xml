@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark window for the TV home: no white flash before Compose draws. -->
+    <style name="Theme.Experience.TvHome" parent="Theme.Experience">
+        <item name="android:windowBackground">@color/tv_home_window</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+    <color name="tv_home_window">#FF0B0D1A</color>
+    <color name="ic_launcher_background">#FF2E3A8C</color>
+</resources>
