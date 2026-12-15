@@ -26,6 +26,12 @@ pixel-experience-jkm-lx2.json, not the Experience UI manifests).
 --profile pixelos14-pure (opt-in) describes MisterZtr's PixelOS 14 slim GSI (PixelOS_gsi
 v2024.08.24) for the JKM-LX2 PixelOS 14 build (.github/workflows/jkm-lx2-personal-pixelos14.yml):
 Android 14 / SDK 34, build number PX14.<build id>, edition "PixelOS (pure)".
+
+--profile pixelos14-su (opt-in) is the same base for the su variant of that build (workflow input
+su; scripts/gsi/make-erofs-system.py --add-manifest scripts/gsi/phh-su/manifest.json adds phh su):
+build number PX14S.<build id> (sorts above every PX14.<id>, so a later plain build is never
+written over it by mistake: make-pe-manifest.py refuses an older build number in the same channel),
+edition "PixelOS (phh su)", and the record says that phh su is added.
 """
 import argparse
 import json
@@ -49,6 +55,13 @@ PROFILES = {
                        "label": "MisterZtr's PixelOS 14 slim GSI (PixelOS_gsi v2024.08.24, treble_arm64_bN_slim, "
                                 "2024-08-24), unmodified", "what": "Android 14 (SDK 34)",
                        "edition": "PixelOS (pure)"},
+    "pixelos14-su": {"release": "14", "sdk": "34", "version": "14", "build_number": "PX14S.{id}",
+                     "label": "MisterZtr's PixelOS 14 slim GSI (PixelOS_gsi v2024.08.24, treble_arm64_bN_slim, "
+                              "2024-08-24), unmodified except phh su added (scripts/gsi/phh-su)",
+                     "what": "Android 14 (SDK 34)", "edition": "PixelOS (phh su)",
+                     "components": "phh su only (scripts/gsi/phh-su: /system/bin/phh-su, /system/xbin/su, "
+                                   "/system/etc/init/su.rc, the Superuser app); no Experience apps, overlays, "
+                                   "boot animation, sounds or properties; only removals to fit the partition"},
 }
 PROP_FILES = ("/system/build.prop", "/system/system_ext/etc/build.prop", "/system/product/etc/build.prop")
 
@@ -75,7 +88,7 @@ def main():
     ap.add_argument("--base-sha256", required=True, help="SHA-256 of --base-file as verified after download")
     ap.add_argument("--profile", choices=sorted(PROFILES), default=PROFILE,
                     help="pe12-pure (default): Pixel Experience 12.1; pe13-pure: Pixel Experience 13; "
-                         "pixelos14-pure: PixelOS 14")
+                         "pixelos14-pure: PixelOS 14; pixelos14-su: PixelOS 14 with phh su")
     ap.add_argument("--base-label", help="description of the base (default: the profile's)")
     ap.add_argument("--build-id", required=True, help="UTC timestamp YYYYMMDDHHMM")
     ap.add_argument("--out", required=True)
@@ -118,8 +131,8 @@ def main():
         "base_fingerprint": fp,
         "security_patch": patch,
         "base_build_type": props.get("ro.build.type", ""),
-        "experience_components": "none: no Experience apps, overlays, boot animation, sounds, "
-                                 "properties or phh-su; only removals to fit the partition",
+        "experience_components": prof.get("components") or "none: no Experience apps, overlays, boot animation, "
+                                 "sounds, properties or phh-su; only removals to fit the partition",
         "privapp_permissions": None,
     }
     with open(a.out, "w") as f:
