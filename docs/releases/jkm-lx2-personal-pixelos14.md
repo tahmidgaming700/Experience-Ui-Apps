@@ -124,11 +124,26 @@ features, the format the early EROFS driver in Huawei's EMUI 9.1 kernels reads
 (`CONFIG_EROFS_FS_ZIP=y`, `CONFIG_EROFS_FS_CLUSTER_PAGE_LIMIT=1`, in both the stock JKM-LX2 kernel
 and Iceows' kernel). The superblock is checked: compatible features 0x3 (superblock checksum,
 mtime), incompatible 0x0 - the same as Iceows' LeaOS 21 image (checked from its first bytes),
-which the community guide installs on a JKM-AL00b with Iceows' kernel. `fsck.erofs --extract` decompresses every file, and the image is then mounted and
+which the community guide installs on a JKM-AL00b with Iceows' kernel. `fsck.erofs --extract` decompresses every file. The
+build then reads the image the way that 4.9 driver does (Iceows' tree, `fs/erofs/unzip_vle.c`):
+inode layouts 0-2 only, the 8-byte lcluster index, no uncompressed lcluster running into the next
+page (the driver has a `BUG_ON` there), and **every one of the 329,088 LZ4 clusters decoded with
+partial decoding over the whole 4 KiB block** (no zero padding) to exactly its length. The image is
+then mounted with `erofsfuse` (erofs-utils' own reader) and
 compared with the base: **every path except the ones left out is identical** (type, mode, owner,
 group, content or link target, SELinux label and other extended attributes; 5,176 paths, all
 labelled); only the file times become one fixed value (the base's build time). The image is
 reproducible: two builds from the same base gave the same SHA-256.
+
+The build machine's own kernel is **not** used to read the image. Linux 5.3-6.18 read this layout
+(checked with 6.18: every file identical to the base), but **Linux 7.0 and later no longer decode
+LZ4 without the "0padding" layout**: they strip leading zeros and require the compressed stream to
+end exactly at the end of the block, so reading this image through such a kernel fails with
+"Structure needs cleaning" (EUCLEAN) for 2,830 of its 2,831 compressed files. The first build on
+GitHub's runner (Linux 7.0.0-1020-azure) stopped there, before anything was published. The
+0padding layout those kernels want puts zeros in front of the data, which the phone's 4.9 driver
+(it ignores the feature bits and decodes from the first byte) would read as corrupt, so no image
+suits both: this one is made for the phone's driver, and the 7.0 failure is expected.
 
 ### The kernel: Iceows' Kirin 710 EMUI 9.1 kernel
 
