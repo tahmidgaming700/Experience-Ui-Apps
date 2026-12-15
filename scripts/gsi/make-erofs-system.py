@@ -32,6 +32,8 @@ extended attribute). compare walks both trees and fails on any difference except
 paths and timestamps.
 """
 import argparse
+import ctypes
+import ctypes.util
 import hashlib
 import json
 import os
@@ -86,6 +88,159 @@ def superblock(image):
     incompat = struct.unpack_from("<I", sb, 80)[0]
     return {"magic": magic, "feature_compat": compat, "blkszbits": blkszbits, "inodes": inos,
             "blocks": blocks, "feature_incompat": incompat}
+
+
+def _lz4():
+    """liblz4 (installed with erofs-utils) for decoding each pcluster the way the 4.9 driver does."""
+    for name in (ctypes.util.find_library("lz4"), "liblz4.so.1"):
+        if not name:
+            continue
+        try:
+            lib = ctypes.CDLL(name)
+        except OSError:
+            continue
+        for fn in (lib.LZ4_decompress_safe_partial, lib.LZ4_decompress_safe):
+            fn.restype = ctypes.c_int
+        lib.LZ4_decompress_safe_partial.argtypes = [ctypes.c_char_p, ctypes.c_void_p] + [ctypes.c_int] * 3
+        lib.LZ4_decompress_safe.argtypes = [ctypes.c_char_p, ctypes.c_void_p] + [ctypes.c_int] * 2
+        return lib
+    return None
+
+
+def audit_emui91(image):
+    """Read the image as the EMUI 9.1 kernels' EROFS driver (Huawei's 2018 one: Iceows' tree
+    fs/erofs, unzip_vle.c and erofs_fs.h) does, without a mount, and return (summary, problems).
+
+    That driver knows inode layouts 0-2 only (plain, legacy full-index compression, inline), reads the
+    8-byte lcluster index at ALIGN(inode + xattrs, 8) + 16 with 4 KiB lclusters (sbi->clusterbits =
+    blkszbits; it ignores the per-file map header and every feature bit), and decodes each 4 KiB
+    pcluster with LZ4_decompress_safe_partial over the whole block, compressed data from byte 0 (no
+    0padding). It BUG()s (z_erofs_vle_unzip: BUG_ON(grp->llen != llen)) on an uncompressed lcluster
+    that starts inside a page and runs into the next one. Every regular file is checked for exactly
+    these, and every LZ4 pcluster is decoded that way and must give its full length.
+
+    It also counts the pclusters that Linux 7.0+ cannot decode: since 7.0 the driver always strips
+    leading zeros and decodes with LZ4_decompress_safe (z_erofs_fixup_insize, __z_erofs_lz4_decompress),
+    i.e. it reads LZ4 only in the 0padding layout, which the 4.9 driver cannot read. So a 7.0+ kernel
+    mount of this image fails with EUCLEAN; that is expected and says nothing about the 4.9 driver.
+    """
+    lz4 = _lz4()
+    problems = []
+    if lz4 is None:
+        return {}, ["liblz4 not found: cannot decode the pclusters"]
+    sb = superblock(image)
+    stats = {"inodes": 0, "regular_files": 0, "compressed_files": 0, "lclusters": 0,
+             "lz4_pclusters": 0, "plain_pclusters": 0, "tail_shifted_plain_pclusters": 0,
+             "lz4_pclusters_linux70_rejects": 0, "files_linux70_rejects": 0}
+
+    def bad(msg):
+        if len(problems) < 50:
+            problems.append(msg)
+
+    with open(image, "rb") as f:
+        def read(pos, n):
+            f.seek(pos)
+            return f.read(n)
+
+        raw_sb = read(1024, 128)
+        meta_blk, = struct.unpack_from("<I", raw_sb, 40)
+        root_nid, = struct.unpack_from("<H", raw_sb, 14)
+
+        def inode(nid):
+            iloc = meta_blk * 4096 + nid * 32
+            ib = read(iloc, 64)
+            fmt, xic, mode = struct.unpack_from("<HHH", ib, 0)
+            ext = fmt & 1
+            size = struct.unpack_from("<Q" if ext else "<I", ib, 8)[0]
+            raw_blk, = struct.unpack_from("<I", ib, 16)
+            end = iloc + (64 if ext else 32) + (12 + 4 * (xic - 1) if xic else 0)
+            return {"layout": (fmt >> 1) & 7, "mode": mode, "size": size, "blk": raw_blk, "end": end}
+
+        def flat_data(ino):
+            nblocks = -(-ino["size"] // 4096)
+            if ino["layout"] == 0:
+                return read(ino["blk"] * 4096, ino["size"])
+            full = (nblocks - 1) * 4096
+            return read(ino["blk"] * 4096, full) + read(ino["end"], ino["size"] - full)
+
+        def lz4_file(path, ino):
+            n_l = -(-ino["size"] // 4096)
+            hpos = (ino["end"] + 7) & ~7
+            if read(hpos, 8) != bytes(8):
+                bad(f"{path}: map header {read(hpos, 8).hex()} (the 4.9 driver ignores it: needs 4 KiB "
+                    "lclusters, LZ4, no big pcluster/tail packing/fragments)")
+                return
+            raw = read(hpos + 16, 8 * n_l)
+            heads = []
+            for lcn in range(n_l):
+                adv, cofs, u = struct.unpack_from("<HHI", raw, 8 * lcn)
+                t = adv & 3
+                stats["lclusters"] += 1
+                if adv & ~3 or t == 3:
+                    bad(f"{path}: lcluster {lcn} advise {adv:#x} (the 4.9 driver knows types 0-2 only)")
+                elif t == 2:
+                    d0 = u & 0xFFFF
+                    if not d0 or d0 > lcn or d0 & 0x800:
+                        bad(f"{path}: lcluster {lcn} NONHEAD delta0 {d0}")
+                elif cofs >= 4096 or (lcn == 0 and cofs) or not 0 < u < sb["blocks"]:
+                    bad(f"{path}: lcluster {lcn} clusterofs {cofs} blkaddr {u}")
+                else:
+                    heads.append((lcn * 4096 + cofs, t, u))
+            rejects = 0
+            for k, (la, t, blk) in enumerate(heads):
+                llen = (heads[k + 1][0] if k + 1 < len(heads) else ino["size"]) - la
+                if t == 0:
+                    stats["plain_pclusters"] += 1
+                    if la % 4096:
+                        stats["tail_shifted_plain_pclusters"] += 1
+                        if la // 4096 != (la + llen - 1) // 4096:
+                            bad(f"{path}: uncompressed lcluster at {la} runs into the next page "
+                                "(BUG_ON in the 4.9 driver's z_erofs_vle_unzip)")
+                    if llen > 4096:
+                        bad(f"{path}: uncompressed lcluster at {la} holds {llen} bytes")
+                    continue
+                stats["lz4_pclusters"] += 1
+                src = read(blk * 4096, 4096)
+                out = ctypes.create_string_buffer(llen)
+                if lz4.LZ4_decompress_safe_partial(src, out, 4096, llen, llen) != llen:
+                    bad(f"{path}: LZ4 pcluster at block {blk} (offset {la}) does not decode to {llen} bytes")
+                body = src.lstrip(b"\0")
+                if not body or lz4.LZ4_decompress_safe(body, out, len(body), llen) != llen:
+                    rejects += 1
+            stats["lz4_pclusters_linux70_rejects"] += rejects
+            stats["files_linux70_rejects"] += bool(rejects)
+
+        seen, todo = set(), [(root_nid, "")]
+        while todo:
+            nid, path = todo.pop()
+            if nid in seen:
+                continue
+            seen.add(nid)
+            stats["inodes"] += 1
+            ino = inode(nid)
+            kind = stat.S_IFMT(ino["mode"])
+            if ino["layout"] not in (0, 1, 2) or (ino["layout"] == 1 and kind != stat.S_IFREG):
+                bad(f"/{path}: inode layout {ino['layout']} (the 4.9 driver knows 0 plain, 1 legacy "
+                    "full-index compression, 2 inline)")
+                continue
+            if kind == stat.S_IFREG:
+                stats["regular_files"] += 1
+                if ino["layout"] == 1:
+                    stats["compressed_files"] += 1
+                    lz4_file("/" + path, ino)
+            elif kind == stat.S_IFDIR:
+                data = flat_data(ino)
+                for off in range(0, len(data), 4096):
+                    blk = data[off:off + 4096]
+                    count = struct.unpack_from("<H", blk, 8)[0] // 12
+                    ents = [struct.unpack_from("<QHB", blk, 12 * i) for i in range(count)]
+                    for i, (cnid, nameoff, _ft) in enumerate(ents):
+                        name = blk[nameoff:ents[i + 1][1] if i + 1 < count else len(blk)].split(b"\0")[0]
+                        if name not in (b".", b".."):
+                            todo.append((cnid, (path + "/" if path else "") + name.decode(errors="replace")))
+    if stats["inodes"] != sb["inodes"]:
+        bad(f"walked {stats['inodes']} inodes, the superblock has {sb['inodes']}")
+    return stats, problems
 
 
 def parse_props(text):
@@ -165,6 +320,14 @@ def cmd_build(a):
     r = subprocess.run(["fsck.erofs", "--extract", a.out], capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit("fsck.erofs --extract (decompresses every file) failed:\n" + (r.stdout + r.stderr)[-3000:])
+    audit, audit_problems = audit_emui91(a.out)
+    if audit_problems:
+        sys.exit("the EMUI 9.1 (4.9) EROFS driver would not read this image:\n  " + "\n  ".join(audit_problems))
+    log(f"EMUI 9.1 driver audit: {audit['compressed_files']} compressed files, {audit['lz4_pclusters']} LZ4 "
+        f"pclusters decoded as the 4.9 driver does, {audit['plain_pclusters']} uncompressed "
+        f"({audit['tail_shifted_plain_pclusters']} shifted, all within the file's last page); "
+        f"Linux 7.0+ would reject {audit['lz4_pclusters_linux70_rejects']} pclusters "
+        f"in {audit['files_linux70_rejects']} files (no 0padding)")
     digest = sha256_file(a.out)
     log(f"{a.out}: {size} bytes ({size / 2**20:.1f} MiB), {free / 2**20:.1f} MiB below the partition size, "
         f"sha256 {digest}")
@@ -184,7 +347,7 @@ def cmd_build(a):
         "erofs": {"mkfs": "mkfs.erofs " + " ".join(MKFS_OPTS + ["-T", str(ts), "-U", UUID]),
                   "erofs_utils": mkfs_version(mkfs_output), "feature_compat": sb["feature_compat"],
                   "feature_incompat": sb["feature_incompat"], "inodes": sb["inodes"], "blocks": sb["blocks"],
-                  "timestamp": ts},
+                  "timestamp": ts, "emui91_driver_audit": dict(audit, ok=True)},
         "removed_for_device": removed,
         "pure_base": {"properties_unchanged": True, "converted_to": "erofs"},
     })
@@ -296,6 +459,16 @@ def cmd_compare(a):
     return 0 if report["ok"] else 1
 
 
+def cmd_audit(a):
+    stats, problems = audit_emui91(a.image)
+    report = {"ok": not problems, "problems": problems, "info": stats}
+    if a.report:
+        with open(a.report, "w") as f:
+            json.dump(report, f, indent=2)
+    print(json.dumps(report, indent=2))
+    return 0 if report["ok"] else 1
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -319,8 +492,11 @@ def main():
     c.add_argument("--expect-security-patch")
     c.add_argument("--expect-present", action="append", default=[], metavar="PATH")
     c.add_argument("--report")
+    d = sub.add_parser("audit", help="check an image against the EMUI 9.1 (4.9) EROFS driver (no mount)")
+    d.add_argument("--image", required=True)
+    d.add_argument("--report")
     a = ap.parse_args()
-    return cmd_build(a) if a.cmd == "build" else cmd_compare(a)
+    return {"build": cmd_build, "compare": cmd_compare, "audit": cmd_audit}[a.cmd](a)
 
 
 if __name__ == "__main__":
