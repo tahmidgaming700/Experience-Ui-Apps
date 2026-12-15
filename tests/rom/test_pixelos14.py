@@ -890,14 +890,54 @@ class ErofsBuildTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("left in the partition", r.stderr)
 
-    @unittest.skipUnless(IS_ROOT, "mounting the EROFS image needs root")
+    def audit(self, img):
+        return subprocess.run([sys.executable, "-I", EROFS, "audit", "--image", img], capture_output=True, text=True)
+
+    def test_build_audits_for_the_emui91_driver(self):
+        self.assertEqual(self.build().returncode, 0)
+        with open(self.man) as f:
+            a = json.load(f)["erofs"]["emui91_driver_audit"]
+        self.assertTrue(a["ok"])
+        self.assertGreater(a["lz4_pclusters"], 0)
+        self.assertEqual(a["tail_shifted_plain_pclusters"], 0)
+        r = self.audit(self.img)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(json.loads(r.stdout)["info"]["lz4_pclusters"], a["lz4_pclusters"])
+
+    def test_audit_rejects_formats_the_4_9_driver_cannot_read(self):
+        # mkfs.erofs defaults: compacted indexes (inode layout 3) and lz4_0padding.
+        for opts, want in ((["-zlz4hc"], "inode layout 3"),
+                           (["-zlz4hc", "-E", "legacy-compress,ztailpacking"], "map header")):
+            img = os.path.join(self.tmp, "other.img")
+            r = subprocess.run(["mkfs.erofs", *opts, img, self.tree], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            r = self.audit(img)
+            self.assertNotEqual(r.returncode, 0, opts)
+            self.assertIn(want, r.stdout)
+        # A zeroed LZ4 pcluster is caught by decoding (fsck.erofs alone is not the 4.9 driver).
+        self.assertEqual(self.build().returncode, 0)
+        spec = importlib.util.spec_from_file_location("make_erofs_system", EROFS)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        blocks = []
+        self.assertEqual(mod.audit_emui91(self.img, blocks)[1], [])
+        self.assertTrue(blocks)
+        with open(self.img, "r+b") as f:
+            f.seek(blocks[0] * 4096)
+            f.write(bytes(4096))
+        r = self.audit(self.img)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("does not decode", r.stdout)
+
+    @unittest.skipUnless(IS_ROOT and shutil.which("erofsfuse"), "mounting the EROFS image needs root and erofsfuse")
     def test_compare_after_mount(self):
         excl = [x for p in removal_list() for x in ("--exclude", p)]
         self.assertEqual(self.build(*excl).returncode, 0)
         mnt = os.path.join(self.tmp, "mnt")
         os.mkdir(mnt)
-        if subprocess.run(["mount", "-t", "erofs", "-o", "ro,loop", self.img, mnt], capture_output=True).returncode:
-            self.skipTest("cannot mount EROFS here")
+        # erofsfuse, as in the workflow (Linux 7.0+ kernels cannot read the legacy LZ4 layout).
+        if subprocess.run(["erofsfuse", self.img, mnt], capture_output=True).returncode or not os.path.ismount(mnt):
+            self.skipTest("cannot mount EROFS with erofsfuse here")
         rep = os.path.join(self.tmp, "c.json")
 
         def compare(*extra):
@@ -1030,9 +1070,14 @@ class WorkflowAndDocTest(unittest.TestCase):
         for want in ('gh release delete "$TAG" --cleanup-tag -y', 'gh release upload ota "live/$OTA_MANIFEST" --clobber',
                      'echo "RELEASE_IS_NEW=1" >> "$GITHUB_ENV"', 'echo "MANIFEST_UPLOAD_STARTED=1" >> "$GITHUB_ENV"'):
             self.assertIn(want, self.text)
-        # The EROFS comparison falls back to erofsfuse; the runner's disk space is checked first.
-        self.assertIn('elif sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"; then', self.text)
-        self.assertIn("erofsfuse xz-utils", self.text)
+        # The EROFS comparison mounts with erofsfuse, never the runner kernel (Linux 7.0+ cannot decode
+        # the legacy no-0padding LZ4 layout the 4.9 driver needs); the build's 4.9-driver audit is
+        # checked in the manifest; the runner's disk space is checked first.
+        self.assertIn('if ! sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"; then', self.text)
+        self.assertNotIn("mount -t erofs", self.code)
+        self.assertNotIn("modprobe erofs", self.code)
+        self.assertIn("erofsfuse liblz4-1 xz-utils", self.text)
+        self.assertIn('test "$(get erofs emui91_driver_audit ok)" = True', self.text)
         self.assertIn("(( $(free_gib) >= 12 ))", self.text)
         self.assertNotIn("experience-ui-1", self.code)
         self.assertNotIn("make-ota-manifest.py", self.code)

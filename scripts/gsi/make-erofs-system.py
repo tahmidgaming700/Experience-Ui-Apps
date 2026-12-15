@@ -120,7 +120,7 @@ def _lz4():
     return None
 
 
-def audit_emui91(image):
+def audit_emui91(image, lz4_blocks=None):
     """Read the image as the EMUI 9.1 kernels' EROFS driver (Huawei's 2018 one: Iceows' tree
     fs/erofs, unzip_vle.c and erofs_fs.h) does, without a mount, and return (summary, problems).
 
@@ -136,12 +136,18 @@ def audit_emui91(image):
     leading zeros and decodes with LZ4_decompress_safe (z_erofs_fixup_insize, __z_erofs_lz4_decompress),
     i.e. it reads LZ4 only in the 0padding layout, which the 4.9 driver cannot read. So a 7.0+ kernel
     mount of this image fails with EUCLEAN; that is expected and says nothing about the 4.9 driver.
+    lz4_blocks, if a list, receives the block number of every LZ4 pcluster (for the tests).
     """
     lz4 = _lz4()
     problems = []
     if lz4 is None:
         return {}, ["liblz4 not found: cannot decode the pclusters"]
     sb = superblock(image)
+    if sb["magic"] != EROFS_MAGIC or sb["blkszbits"] != 12:
+        return {}, [f"not a 4 KiB-block EROFS image (magic {sb['magic']:#x}, blkszbits {sb['blkszbits']})"]
+    if sb["feature_incompat"]:
+        problems.append(f"incompatible feature bits {sb['feature_incompat']:#x} (the 4.9 driver ignores them "
+                        "and would misread the image)")
     stats = {"inodes": 0, "regular_files": 0, "compressed_files": 0, "lclusters": 0,
              "lz4_pclusters": 0, "plain_pclusters": 0, "tail_shifted_plain_pclusters": 0, "eof_markers": 0,
              "lz4_pclusters_linux70_rejects": 0, "files_linux70_rejects": 0}
@@ -221,6 +227,8 @@ def audit_emui91(image):
                         bad(f"{path}: uncompressed lcluster at {la} holds {llen} bytes")
                     continue
                 stats["lz4_pclusters"] += 1
+                if lz4_blocks is not None:
+                    lz4_blocks.append(blk)
                 src = read(blk * 4096, 4096)
                 out = ctypes.create_string_buffer(llen)
                 if lz4.LZ4_decompress_safe_partial(src, out, 4096, llen, llen) != llen:
