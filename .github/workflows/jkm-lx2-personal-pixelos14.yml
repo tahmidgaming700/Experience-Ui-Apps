@@ -14,9 +14,10 @@ name: JKM-LX2 personal build - PixelOS 14 (keeps data, replaces the kernel)
 #     partition without removing working Google features, so it is rebuilt as EROFS (the stock
 #     EMUI 9.1 system filesystem) by scripts/gsi/make-erofs-system.py, leaving out only
 #     scripts/gsi/devices/jkm-lx2/remove-pixelos14.txt (VNDK v29-v33 and the touch gestures app).
-#     "make-erofs-system.py compare" then checks the mounted image against the mounted base: every
-#     other path identical (type, mode, owner, group, content, SELinux label and other xattrs),
-#     nothing added;
+#     The build reads the image back as the phone's 4.9 EROFS driver does (every LZ4 pcluster
+#     decoded); "make-erofs-system.py compare" then checks the image, mounted with erofsfuse,
+#     against the mounted base: every other path identical (type, mode, owner, group, content,
+#     SELinux label and other xattrs), nothing added;
 #   * kernel.img: Iceows' patched Kirin 710 EMUI 9.1 kernel (permissive build, third party,
 #     size and SHA-256 pinned; Android 14 does not start on the stock kernel), checked against the
 #     stock JKM-LX2 kernel's boot header by scripts/gsi/check-kernel-image.py;
@@ -107,19 +108,16 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          # erofsfuse: the fallback mount for the comparison below if the runner kernel has no erofs.
-          sudo apt-get install -y -qq e2fsprogs erofs-utils erofsfuse xz-utils unzip shellcheck > /dev/null
+          # erofsfuse: the mount for the comparison below (never the runner's kernel driver, see there);
+          # liblz4-1: make-erofs-system.py decodes every LZ4 pcluster as the phone's 4.9 driver does.
+          sudo apt-get install -y -qq e2fsprogs erofs-utils erofsfuse liblz4-1 xz-utils unzip shellcheck > /dev/null
           # The documented flags (-E legacy-compress,^xattr-name-filter, --exclude-path) need
           # erofs-utils 1.7; the expected SHA-256 below was made with 1.7.1 (ubuntu-24.04's).
           v="$(dpkg-query -W -f='${Version}' erofs-utils)"
           echo "erofs-utils $v"
           dpkg --compare-versions "$v" ge 1.7 || { echo "::error::erofs-utils $v is older than 1.7 (needs ^xattr-name-filter)"; exit 1; }
           [[ "$v" == 1.7.1-* ]] || echo "::warning::erofs-utils $v, not 1.7.1: the image may differ from the local build (the checks still apply)"
-          if ! sudo modprobe erofs; then
-            if ! { sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe erofs; }; then
-              echo "::notice::no erofs kernel module on this runner; the comparison will mount with erofsfuse"
-            fi
-          fi
+          echo "runner kernel $(uname -r) (not used to read the EROFS image)"
           sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
           mkdir -p "$WORK/base" "$WORK/emnt" "$WORK/out"
           # Peak use is about 7 GiB (base 3.4 GB + EROFS image 2.0 GB + zip 1.6 GB + its copy in assets/);
@@ -191,14 +189,14 @@ jobs:
           for k in sys.argv[2:]: v = v[k]
           print(v)' "$m" "$@"; }
           # A mount, not an extraction: fsck.erofs does not extract SELinux labels and other xattrs.
-          # The kernel's erofs driver first; else erofsfuse (erofs-utils' FUSE mount, which serves
-          # the xattrs too). Root-only either way: files are read through sudo below.
-          if sudo mount -t erofs -o ro,loop "$WORK/out/system.img" "$WORK/emnt"; then
-            echo "EROFS image mounted with the kernel driver"
-          elif sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"; then
-            echo "::notice::the runner kernel cannot mount EROFS; mounted with erofsfuse"
-          else
-            echo "::error::cannot mount the EROFS image (no kernel erofs driver and erofsfuse failed); the xattr comparison needs a mount"; exit 1
+          # erofsfuse (erofs-utils' own reader, which serves the xattrs too), NOT the runner kernel:
+          # the image is in the legacy LZ4 layout without 0padding that the phone's 4.9 driver reads
+          # (the build step's audit decoded every pcluster that way), and Linux 7.0+ no longer
+          # decodes that layout (every read fails with EUCLEAN, "Structure needs cleaning"), while
+          # the 0padding layout it wants is unreadable for the 4.9 driver. Root-only: files are read
+          # through sudo below.
+          if ! sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"; then
+            echo "::error::erofsfuse cannot mount the EROFS image; the xattr comparison needs a mount"; exit 1
           fi
           if ! sudo mountpoint -q "$WORK/emnt" || ! sudo test -f "$WORK/emnt/system/build.prop"; then
             echo "::error::the EROFS mount shows no system/build.prop"; exit 1
@@ -236,6 +234,8 @@ jobs:
           test "$(get sdk)" = 34
           test "$(get filesystem)" = erofs
           test "$(get erofs feature_incompat)" = 0
+          test "$(get erofs emui91_driver_audit ok)" = True
+          test "$(get erofs emui91_driver_audit lz4_pclusters)" -gt 0
           [[ "$(get build_number)" =~ ^PX14\.[0-9]{12}$ ]]
           test "$(get image_bytes)" = "$(stat -c %s "$WORK/out/system.img")"
           (( $(get image_bytes) <= PARTITION_BYTES ))

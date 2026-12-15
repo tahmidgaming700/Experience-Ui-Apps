@@ -20,12 +20,25 @@ superblock is checked afterwards: magic, 4 KiB blocks, feature_incompat == 0, fe
 within 0x3. This is the same profile as Iceows' LeaOS
 21 image (huawei-creator: mkfs.erofs -E legacy-compress -zlz4; superblock compat 0x3, incompat
 0x0), which a community guide installs on a Kirin 710 phone (JKM-AL00b) with Iceows' kernel.
+Then fsck.erofs --extract decompresses every file, and audit_emui91() reads the image as the 4.9
+driver does (inode layouts, lcluster index, every LZ4 pcluster decoded with partial decoding over
+the whole block, no uncompressed lcluster crossing a page) and fails the build on any difference.
+
+Verification does not use the build machine's kernel: Linux 7.0 and later (GitHub's ubuntu-24.04
+runners run 7.0.0-1020-azure) decode LZ4 only in the lz4_0padding layout (fs/erofs/decompressor.c:
+z_erofs_fixup_insize() strips leading zeros, then LZ4_decompress_safe() must end exactly at the
+end of the input), so reading this image through such a kernel fails with EUCLEAN ("Structure
+needs cleaning") for nearly every compressed file. Linux 5.3-6.18 still read the legacy layout
+(LZ4_decompress_safe_partial when the image has no 0padding), and the 4.9 driver cannot read the
+0padding layout at all (it ignores the feature bits and decodes from byte 0 of the block), so no
+image suits both; the comparison mounts the image with erofsfuse (erofs-utils' own reader).
 
   make-erofs-system.py build --src MOUNTED_BASE --out system.img --timestamp N \
       --partition-bytes 2508193792 [--exclude /system/...]... --base-manifest base.json \
       --manifest-out repack-manifest.json [--device jkm-lx2 --device-label ...]
   make-erofs-system.py compare --base MOUNTED_BASE --image-dir MOUNTED_OR_EXTRACTED_EROFS \
       [--exclude /system/...]... --report compare.json
+  make-erofs-system.py audit --image system.img [--report audit.json]
 
 Both run as root in CI (the base has files only root can read, and only root sees every
 extended attribute). compare walks both trees and fails on any difference except the excluded
@@ -130,7 +143,7 @@ def audit_emui91(image):
         return {}, ["liblz4 not found: cannot decode the pclusters"]
     sb = superblock(image)
     stats = {"inodes": 0, "regular_files": 0, "compressed_files": 0, "lclusters": 0,
-             "lz4_pclusters": 0, "plain_pclusters": 0, "tail_shifted_plain_pclusters": 0,
+             "lz4_pclusters": 0, "plain_pclusters": 0, "tail_shifted_plain_pclusters": 0, "eof_markers": 0,
              "lz4_pclusters_linux70_rejects": 0, "files_linux70_rejects": 0}
 
     def bad(msg):
@@ -182,6 +195,9 @@ def audit_emui91(image):
                     d0 = u & 0xFFFF
                     if not d0 or d0 > lcn or d0 & 0x800:
                         bad(f"{path}: lcluster {lcn} NONHEAD delta0 {d0}")
+                elif t == 0 and lcn == n_l - 1 and lcn * 4096 + cofs == ino["size"] and cofs and not u:
+                    stats["eof_markers"] += 1      # mkfs's end-of-file index: where the last extent ends
+                    heads.append((ino["size"], None, 0))
                 elif cofs >= 4096 or (lcn == 0 and cofs) or not 0 < u < sb["blocks"]:
                     bad(f"{path}: lcluster {lcn} clusterofs {cofs} blkaddr {u}")
                 else:
@@ -189,6 +205,11 @@ def audit_emui91(image):
             rejects = 0
             for k, (la, t, blk) in enumerate(heads):
                 llen = (heads[k + 1][0] if k + 1 < len(heads) else ino["size"]) - la
+                if t is None:
+                    continue
+                if llen <= 0:
+                    bad(f"{path}: empty extent at {la}")
+                    continue
                 if t == 0:
                     stats["plain_pclusters"] += 1
                     if la % 4096:
