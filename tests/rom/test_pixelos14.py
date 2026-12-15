@@ -1027,7 +1027,9 @@ class WorkflowAndDocTest(unittest.TestCase):
         inputs = on["workflow_dispatch"]["inputs"]
         self.assertIs(inputs["publish"]["default"], False)
         self.assertEqual(inputs["tag"]["default"], "jkm-lx2-personal-pixelos14")
-        self.assertEqual(inputs["channels"]["options"], ["stable and beta", "beta", "stable"])
+        self.assertEqual(inputs["channels"]["options"], ["default", "stable and beta", "beta", "stable"])
+        self.assertEqual(inputs["channels"]["default"], "default")
+        self.assertIs(inputs["su"]["default"], False)   # the su variant: tests/rom/test_pixelos14_su.py
         self.assertEqual(on["push"]["paths"], [".github/workflows/jkm-lx2-personal-pixelos14.yml"])
         self.assertEqual(self.wf["permissions"], {"contents": "read"})
         self.assertEqual(self.wf["jobs"]["build"]["if"], "${{ github.event_name == 'workflow_dispatch' }}")
@@ -1039,23 +1041,23 @@ class WorkflowAndDocTest(unittest.TestCase):
         for want in (f"PX_SHA256: {PX_SHA256}", 'PX_BYTES: "1305730100"', f"KERNEL_SHA256: {KERNEL_SHA256}",
                      'KERNEL_BYTES: "13094912"', "259fed3e43b6edada452e43cf008da7c86160277/Kirin710_EMUI9.1_PM-2025.11.16-04_35.img",
                      'echo "$PX_SHA256  $PX_FILE" | sha256sum -c -', 'echo "$KERNEL_SHA256  kernel.img" | sha256sum -c -',
-                     'PARTITION_BYTES: "2508193792"', "--profile pixelos14-pure", "remove-pixelos14.txt",
+                     'PARTITION_BYTES: "2508193792"', "profile=pixelos14-pure", '--profile "$profile"', "remove-pixelos14.txt",
                      "make-erofs-system.py build", "make-erofs-system.py compare", "check-kernel-image.py",
                      "--stock-from-firmware", "--expect-selinux permissive", '--kernel-image "$WORK/kernel.img"',
                      "update-binary-pixelos14", "README-pixelos14.txt", "check-installer-pixelos14.sh",
-                     "test_pixelos14.py", "NAME: ExperienceUpdate-jkm-lx2-pixelos14-personal", "PropImitationHooks"):
+                     "-p 'test_pixelos14*.py'", "|| 'ExperienceUpdate-jkm-lx2-pixelos14-personal' }}", "PropImitationHooks"):
             self.assertIn(want, self.text)
         self.assertNotIn("--recovery-image", self.code)
 
     def test_release_is_prerelease_and_only_the_pe_manifest(self):
         for want in ('bash scripts/ci/publish-release.sh "$TAG" "$title" release-notes.md assets true false',
                      "OTA_MANIFEST: pixel-experience-jkm-lx2.json",
-                     '--version "PixelOS 14" --android-version 14 --sdk 34 --build-number "$bn"',
+                     'version="PixelOS 14"', '--version "$version" --android-version 14 --sdk 34 --build-number "$bn"',
                      "--data keep --from-sdk 33,34 --not-from-experience-ui --build-prop assets/system-build.prop",
                      'assert b["requires"] == {"from_sdk": [33, 34], "experience_ui": False}, b["requires"]',
                      'bash scripts/ci/pe-manifest-base.sh "$OTA_MANIFEST" live',
                      'base=(--base-manifest "live/$OTA_MANIFEST")',
-                     '[[ "$bn" =~ ^PX14\\.[0-9]{12}$ ]]',
+                     '[[ "$bn" =~ ^${BN_PREFIX}\\.[0-9]{12}$ ]]', "BN_PREFIX: ${{ inputs.su && 'PX14S' || 'PX14' }}",
                      'assert b["boot_tested"] is False and b["data"] == "keep" and b["sdk"] == 34, b',
                      'bash scripts/ci/publish-ota.sh "$OTA_MANIFEST" "$PX_BN" "$TAG" "${only[@]}"'):
             self.assertIn(want, self.text)

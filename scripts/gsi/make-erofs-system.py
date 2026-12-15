@@ -43,18 +43,44 @@ image suits both; the comparison mounts the image with erofsfuse (erofs-utils' o
 Both run as root in CI (the base has files only root can read, and only root sees every
 extended attribute). compare walks both trees and fails on any difference except the excluded
 paths and timestamps.
+
+Additions (the PixelOS 14 su build: .github/workflows/jkm-lx2-personal-pixelos14.yml with su):
+  build ... --add-manifest scripts/gsi/phh-su/manifest.json [--add-payload DIR]
+  compare ... --add-manifest scripts/gsi/phh-su/manifest.json [--add-payload DIR]
+The manifest is add-phh-su.py's (phh-su/manifest.json): "dirs" and "files" with path, mode, uid,
+gid and SELinux label, and for files the payload file and its SHA-256. build checks every payload
+file against its pin, refuses a base that already has any "refuse_if_present" path, and checks the
+base's own SELinux policy: every statement of the manifest's policy fragment must already be in
+plat_sepolicy.cil + system_ext_sepolicy.cil and the base's file_contexts must give every added path
+the label the manifest pins (nothing in the policy is edited; a base that lacks any of it is
+refused). It then writes the added files (content, mode, owner, group, and security.selinux as the
+label plus a NUL, as Android's own images store it) into a staging tree in which every existing
+ancestor directory is a copy of the base's (mode, owner, group, every extended attribute), mounts
+the staging tree over the base as a read-only overlay (mount -t overlay -o ro,lowerdir=STAGE:BASE)
+and builds the image from that. compare then expects exactly these paths in addition to the base,
+each with the pinned content, mode, owner, group and label (no other extended attribute), and
+every other path identical to the base as before.
+  build/compare ... --add-manifest ... --system-date-utc-plus N
+also raises ro.system.build.date.utc in /system/build.prop by N seconds (that one line; the file
+keeps the base's mode, owner and extended attributes), so a build with additions and the plain
+build of the same base do not share the date Experience Updater identifies an installed system by
+(Selection.identify, InstallRecords.reconcile). compare then expects /system/build.prop to be the
+base's with exactly that line raised.
 """
 import argparse
 import ctypes
 import ctypes.util
 import hashlib
+import importlib.util
 import json
 import os
 import re
+import shutil
 import stat
 import struct
 import subprocess
 import sys
+import tempfile
 
 EROFS_MAGIC = 0xE0F5E1E2
 MKFS_OPTS = ["-zlz4hc,12", "-E", "legacy-compress,^xattr-name-filter"]
@@ -299,6 +325,213 @@ def mkfs_version(output):
     return m.group(1) if m else "unknown"
 
 
+# ---------------------------------------------------------------------------------------------
+# additions (--add-manifest): files added on top of the base, e.g. phh su
+# ---------------------------------------------------------------------------------------------
+
+def _phh_su_module():
+    """scripts/gsi/add-phh-su.py, for its CIL and file_contexts helpers (read-only use)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "add-phh-su.py")
+    spec = importlib.util.spec_from_file_location("add_phh_su", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def load_additions(manifest_path, payload=None):
+    """The additions of an add-phh-su.py style manifest: a list of dicts with rel (path relative
+    to the image root), kind ("d" or "f"), mode (int), uid, gid, selinux and, for files, src and
+    sha256. Every payload file must match its pinned SHA-256 and size."""
+    with open(manifest_path) as f:
+        man = json.load(f)
+    payload = payload or os.path.dirname(os.path.abspath(manifest_path))
+    out = []
+    for kind, key in (("d", "dirs"), ("f", "files")):
+        for e in man.get(key, []):
+            rel = rel_of(e["path"])
+            if not re.fullmatch(r"[0-7]{3,4}", str(e["mode"])) or not str(e.get("selinux", "")).startswith("u:object_r:"):
+                raise SystemExit(f"--add-manifest: {e['path']}: bad mode or SELinux label")
+            a = {"rel": rel, "path": "/" + rel, "kind": kind, "mode": int(str(e["mode"]), 8), "uid": int(e["uid"]),
+                 "gid": int(e["gid"]), "selinux": e["selinux"]}
+            if kind == "f":
+                src = os.path.join(payload, e["payload"])
+                if not os.path.isfile(src):
+                    raise SystemExit(f"--add-manifest: payload file missing: {src}")
+                got = sha256_file(src)
+                if got != e["sha256"] or os.path.getsize(src) != e["size"]:
+                    raise SystemExit(f"--add-manifest: {src} has SHA-256 {got} / {os.path.getsize(src)} bytes, "
+                                     f"pinned {e['sha256']} / {e['size']}")
+                a.update(src=src, sha256=e["sha256"], bytes=e["size"])
+            out.append(a)
+    rels = [a["rel"] for a in out]
+    if len(set(rels)) != len(rels):
+        raise SystemExit("--add-manifest lists a path twice")
+    for a in out:
+        parent = os.path.dirname(a["rel"])
+        # A new path's parent is the base's or another addition (dirs come first in the list).
+        if any(b["rel"] == parent and b["kind"] != "d" for b in out):
+            raise SystemExit(f"--add-manifest: the parent of {a['path']} is a file")
+    return man, out, payload
+
+
+def label_value(label):
+    """security.selinux as Android's images store it: the context and a NUL."""
+    return label.encode() + b"\0"
+
+
+def check_base_for_additions(src, man, adds, payload):
+    """Refuse a base that already has any of the paths, or whose SELinux policy does not already
+    carry the additions' policy (statements and file labels). Returns a report dict."""
+    present = [p for p in man.get("refuse_if_present", []) if os.path.lexists(os.path.join(src, rel_of(p)))]
+    if present:
+        raise SystemExit("the base already has: " + ", ".join(present))
+    for a in adds:
+        full = os.path.join(src, a["rel"])
+        if a["kind"] == "f" and os.path.lexists(full):
+            raise SystemExit(f"the base already has {a['path']}")
+        if a["kind"] == "d" and os.path.lexists(full):
+            raise SystemExit(f"the base already has the directory {a['path']} (only new directories can be added)")
+        parent = os.path.dirname(a["rel"])
+        if not os.path.isdir(os.path.join(src, parent)) and not any(b["rel"] == parent for b in adds):
+            # A directory made up on the way would have no label, owner or mode of its own.
+            raise SystemExit(f"{a['path']}: /{parent} is neither in the base nor an added directory")
+        while parent:
+            p = os.path.join(src, parent)
+            if os.path.lexists(p) and (os.path.islink(p) or not os.path.isdir(p)):
+                raise SystemExit(f"{a['path']}: /{parent} in the base is not a directory")
+            parent = os.path.dirname(parent)
+    report = {"policy_checked": False}
+    pol = man.get("policy")
+    if not pol:
+        return report
+    phh = _phh_su_module()
+
+    def read(rel):
+        try:
+            with open(os.path.join(src, rel), "rb") as f:
+                return f.read().decode("utf-8", "replace")
+        except OSError:
+            return None
+    plat = read("system/etc/selinux/plat_sepolicy.cil")
+    sx = read("system/system_ext/etc/selinux/system_ext_sepolicy.cil")
+    if plat is None or sx is None:
+        raise SystemExit("the base has no plat_sepolicy.cil or system_ext_sepolicy.cil")
+    plat_stmts = set(phh.cil_statements(plat))
+    for t in pol.get("plat_types_required", []):
+        if f"(type {t})" not in plat_stmts:
+            raise SystemExit(f"the base's plat_sepolicy.cil does not declare type {t}")
+    with open(os.path.join(payload, pol["fragment"])) as f:
+        frag_text = f.read()
+    if hashlib.sha256(frag_text.encode()).hexdigest() != pol["fragment_sha256"]:
+        raise SystemExit(f"{pol['fragment']} differs from its pinned SHA-256")
+    frag = phh.cil_statements(frag_text)
+    missing = phh.missing_statements(frag, [plat, sx])
+    if missing:
+        raise SystemExit(f"the base's SELinux policy lacks {len(missing)} of the {len(frag)} statements of "
+                         f"{pol['fragment']} (this tool never edits the policy), e.g. {missing[0][:160]}")
+    fc = phh.parse_file_contexts((read("system/etc/selinux/plat_file_contexts") or "") + "\n" +
+                                 (read("system/system_ext/etc/selinux/system_ext_file_contexts") or ""))
+    labels = {}
+    for a in adds:
+        ctx, line = phh.fc_lookup(fc, a["path"], "dir" if a["kind"] == "d" else "file")
+        if ctx != a["selinux"]:
+            raise SystemExit(f"the base's file_contexts label {a['path']} {ctx}, the manifest pins {a['selinux']}: "
+                             "a relabel on the phone would change it")
+        labels[a["path"]] = line
+    return {"policy_checked": True, "fragment_statements": len(frag), "missing_statements": 0,
+            "file_contexts": labels}
+
+
+DATE_PROP = b"ro.system.build.date.utc="
+
+
+def raised_build_prop(data, plus):
+    """(new bytes, old date, new date): /system/build.prop with ro.system.build.date.utc + plus.
+    Exactly one such line with a positive integer is required; nothing else changes."""
+    lines = data.split(b"\n")
+    idx = [i for i, line in enumerate(lines) if line.startswith(DATE_PROP)]
+    if len(idx) != 1:
+        raise SystemExit(f"/system/build.prop has {len(idx)} ro.system.build.date.utc lines (need exactly one)")
+    value = lines[idx[0]][len(DATE_PROP):].rstrip(b"\r")
+    if not value.isdigit() or int(value) <= 0:
+        raise SystemExit(f"/system/build.prop: ro.system.build.date.utc={value!r} is not a positive integer")
+    old = int(value)
+    lines[idx[0]] = DATE_PROP + str(old + plus).encode() + lines[idx[0]][len(DATE_PROP) + len(value):]
+    return b"\n".join(lines), old, old + plus
+
+
+def copy_meta(src, dst):
+    """Mode, owner, group and every extended attribute of src onto dst (both directories, or both
+    regular files)."""
+    st = os.lstat(src)
+    os.chown(dst, st.st_uid, st.st_gid)
+    os.chmod(dst, stat.S_IMODE(st.st_mode))
+    for n in os.listxattr(dst):
+        os.removexattr(dst, n)
+    for n in os.listxattr(src, follow_symlinks=False):
+        os.setxattr(dst, n, os.getxattr(src, n, follow_symlinks=False))
+
+
+def stage_additions(src, adds, stage):
+    """Write the additions into stage, with copies of the base's ancestor directories."""
+    ancestors = set()
+    for a in adds:
+        parent = os.path.dirname(a["rel"])
+        while True:
+            if os.path.isdir(os.path.join(src, parent)) and not os.path.islink(os.path.join(src, parent)):
+                ancestors.add(parent)
+            if not parent:
+                break
+            parent = os.path.dirname(parent)
+    for rel in sorted(ancestors):
+        os.makedirs(os.path.join(stage, rel), exist_ok=True)
+    for a in adds:
+        p = os.path.join(stage, a["rel"])
+        if a["kind"] == "d":
+            os.makedirs(p, exist_ok=True)
+        else:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            shutil.copyfile(a["src"], p)
+    for a in sorted(adds, key=lambda a: a["rel"].count("/"), reverse=True):
+        p = os.path.join(stage, a["rel"])
+        os.chown(p, a["uid"], a["gid"])
+        os.chmod(p, a["mode"])   # after chown, which clears set-user-ID
+        for n in os.listxattr(p):
+            os.removexattr(p, n)
+        os.setxattr(p, "security.selinux", label_value(a["selinux"]))
+    for rel in sorted(ancestors, key=lambda r: r.count("/"), reverse=True):
+        copy_meta(os.path.join(src, rel), os.path.join(stage, rel))
+
+
+def overlay_mount(stage, src, merged):
+    for p in (stage, src):
+        if any(c in p for c in ":,\\"):
+            raise SystemExit(f"{p}: the overlay mount cannot take ':', ',' or '\\' in a path")
+    r = subprocess.run(["mount", "-t", "overlay", "overlay", "-o", f"ro,lowerdir={stage}:{src}", merged],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise SystemExit("cannot mount the additions over the base (overlayfs, needs root): " + (r.stdout + r.stderr).strip())
+
+
+def addition_entry(a):
+    """What compare's entry() must read for an addition in the image."""
+    kind = "d" if a["kind"] == "d" else "f"
+    mode = (stat.S_IFDIR if kind == "d" else stat.S_IFREG) | a["mode"]
+    return (kind, "%06o" % mode, a["uid"], a["gid"], a.get("sha256", ""),
+            (("security.selinux", label_value(a["selinux"]).hex()),))
+
+
+def addition_checks(img, adds):
+    """(set of expected added paths, list of (check name, ok, detail)) for compare."""
+    wrong = [a["path"] for a in adds if img.get(a["rel"]) != addition_entry(a)]
+    absent = [a["path"] for a in adds if a["rel"] not in img]
+    return {a["rel"] for a in adds}, [
+        ("every addition present", not absent, ", ".join(absent)),
+        ("every addition as pinned (type, mode, owner, group, content, SELinux label and no other "
+         "extended attribute)", not wrong, ", ".join(wrong[:10])),
+    ]
+
+
 def cmd_build(a):
     src = a.src.rstrip("/")
     if not os.path.isfile(os.path.join(src, "system", "build.prop")):
@@ -315,14 +548,53 @@ def cmd_build(a):
     ts = a.timestamp if a.timestamp is not None else int(props.get("ro.system.build.date.utc", "0") or 0)
     if ts <= 0:
         sys.exit("no --timestamp and no ro.system.build.date.utc in the base")
+    adds, add_man, add_report, date_change = [], None, None, None
+    if a.system_date_utc_plus and not a.add_manifest:
+        sys.exit("--system-date-utc-plus is only for a build with --add-manifest")
+    if a.system_date_utc_plus < 0:
+        sys.exit("--system-date-utc-plus must not be negative")
+    if a.add_manifest:
+        add_man, adds, payload = load_additions(a.add_manifest, a.add_payload)
+        for x in adds:
+            if any(x["rel"] == e or x["rel"].startswith(e + "/") for e in excludes):
+                sys.exit(f"{x['path']} is both added and excluded")
+        add_report = check_base_for_additions(src, add_man, adds, payload)
     if os.path.exists(a.out):
         os.remove(a.out)
-    # --exclude-path takes the path relative to the source directory (erofs-utils 1.7).
-    cmd = ["mkfs.erofs", *MKFS_OPTS, "-T", str(ts), "-U", UUID]
-    cmd += [f"--exclude-path={rel}" for rel in excludes]
-    cmd += [a.out, src + "/"]
-    log(" ".join(cmd))
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    tmp = tempfile.mkdtemp(prefix="erofs-add-", dir=os.path.dirname(os.path.abspath(a.out))) if adds else None
+    merged = None
+    try:
+        tree = src
+        if adds:
+            stage, merged = os.path.join(tmp, "stage"), os.path.join(tmp, "merged")
+            os.mkdir(stage)
+            os.mkdir(merged)
+            stage_additions(src, adds, stage)
+            if a.system_date_utc_plus:
+                bp = os.path.join(src, "system", "build.prop")
+                with open(bp, "rb") as f:
+                    data, old, new = raised_build_prop(f.read(), a.system_date_utc_plus)
+                with open(os.path.join(stage, "system", "build.prop"), "wb") as f:
+                    f.write(data)
+                copy_meta(bp, os.path.join(stage, "system", "build.prop"))
+                date_change = {"file": "/system/build.prop", "property": "ro.system.build.date.utc",
+                               "base": old, "image": new}
+                log(f"ro.system.build.date.utc {old} -> {new} in /system/build.prop")
+            overlay_mount(stage, src, merged)
+            tree = merged
+            for x in adds:
+                log(f"add {x['path']} ({x['mode']:04o} {x['uid']}:{x['gid']} {x['selinux']})")
+        # --exclude-path takes the path relative to the source directory (erofs-utils 1.7).
+        cmd = ["mkfs.erofs", *MKFS_OPTS, "-T", str(ts), "-U", UUID]
+        cmd += [f"--exclude-path={rel}" for rel in excludes]
+        cmd += [a.out, tree + "/"]
+        log(" ".join(cmd))
+        r = subprocess.run(cmd, capture_output=True, text=True)
+    finally:
+        if merged and os.path.ismount(merged):
+            subprocess.run(["umount", merged], check=False)
+        if tmp and not (merged and os.path.ismount(merged)):
+            shutil.rmtree(tmp, ignore_errors=True)
     if r.returncode != 0:
         sys.exit("mkfs.erofs failed:\n" + (r.stdout + r.stderr)[-3000:])
     mkfs_output = r.stdout + r.stderr
@@ -380,6 +652,21 @@ def cmd_build(a):
         "removed_for_device": removed,
         "pure_base": {"properties_unchanged": True, "converted_to": "erofs"},
     })
+    if adds:
+        manifest["added"] = {
+            "manifest": os.path.relpath(os.path.abspath(a.add_manifest)),
+            "source": (add_man.get("source") or {}).get("url"),
+            "source_sha256": (add_man.get("source") or {}).get("xz_sha256"),
+            "paths": [{k: x[k] for k in ("path", "uid", "gid", "selinux", "sha256", "bytes") if k in x}
+                      | {"type": "dir" if x["kind"] == "d" else "file", "mode": "%04o" % x["mode"]} for x in adds],
+            "bytes": sum(x.get("bytes", 0) for x in adds),
+            "policy": add_report,
+        }
+        manifest["pure_base"]["added_files"] = len([x for x in adds if x["kind"] == "f"])
+    if date_change:
+        # The one property changed: Experience Updater tells this build from the plain one by it.
+        manifest["pure_base"]["properties_unchanged"] = False
+        manifest["pure_base"]["changed_properties"] = [date_change]
     if a.manifest_out:
         with open(a.manifest_out, "w") as f:
             json.dump(manifest, f, indent=2)
@@ -432,8 +719,20 @@ def cmd_compare(a):
             sys.exit(f"--exclude /{rel}: no such path in the base")
     base = walk(a.base, excludes)
     img = walk(a.image_dir)
+    # The su build's additions (--add-manifest): these paths are expected on top of the base.
+    adds = load_additions(a.add_manifest, a.add_payload)[1] if a.add_manifest else []
+    expected_adds, add_checks = addition_checks(img, adds)
+    date_change = None
+    if a.system_date_utc_plus:
+        # Expected: the base's /system/build.prop with only ro.system.build.date.utc raised.
+        with open(os.path.join(a.base, "system", "build.prop"), "rb") as f:
+            data, old, new = raised_build_prop(f.read(), a.system_date_utc_plus)
+        bp = base.get("system/build.prop")
+        if bp is not None:
+            base["system/build.prop"] = bp[:4] + (hashlib.sha256(data).hexdigest(),) + bp[5:]
+        date_change = (old, new)
     leaked = sorted(k for k in img if any(k == e or k.startswith(e + "/") for e in excludes))
-    added = sorted(set(img) - set(base))
+    added = sorted(set(img) - set(base) - expected_adds)
     missing = sorted(set(base) - set(img))
     changed = sorted(k for k in set(base) & set(img) if base[k] != img[k])
     unreadable = sorted(k for k, v in base.items() if v[5] is None)
@@ -463,8 +762,15 @@ def cmd_compare(a):
               props.get("ro.build.version.security_patch", ""))
     exp = sorted(k for k in props if k.startswith("ro.experience."))
     check("no ro.experience.* properties", not exp, ", ".join(exp[:5]))
-    su = [p for p in ("system/bin/su", "system/xbin/su", "system/bin/phh-su", "system/etc/init/su.rc") if p in img]
-    check("no su", not su, ", ".join(su))
+    su = [p for p in ("system/bin/su", "system/xbin/su", "system/bin/phh-su", "system/etc/init/su.rc")
+          if p in img and p not in expected_adds]
+    check("no su" + (" other than the additions" if adds else ""), not su, ", ".join(su))
+    for name, ok, detail in add_checks:
+        check(name, ok, detail)
+    if date_change:
+        got = props.get("ro.system.build.date.utc", "")
+        check(f"ro.system.build.date.utc raised from {date_change[0]} to {date_change[1]} (the rest of "
+              "/system/build.prop as the base's)", got == str(date_change[1]), got)
     for p in a.expect_present:
         check(f"present {p}", p.lstrip("/") in img)
     report = {
@@ -476,6 +782,7 @@ def cmd_compare(a):
                      "ro.system.build.fingerprint", "ro.system.build.date.utc", "ro.build.type", "ro.adb.secure",
                      "ro.debuggable", "ro.custom.version")},
                  "excluded": sorted("/" + e for e in excludes),
+                 "added": sorted("/" + r for r in expected_adds),
                  "tree_digest_sha256": hashlib.sha256(json.dumps(sorted(img.items())).encode()).hexdigest()},
         "note": "Static comparison of the EROFS image with the unmodified base; not a boot test.",
     }
@@ -512,6 +819,10 @@ def main():
     b.add_argument("--manifest-out")
     b.add_argument("--device", default="jkm-lx2")
     b.add_argument("--device-label", default="Huawei Y9 2019 (JKM-LX2)")
+    b.add_argument("--add-manifest", help="add the files of this add-phh-su.py style manifest (e.g. scripts/gsi/phh-su/manifest.json)")
+    b.add_argument("--add-payload", help="payload directory of --add-manifest (default: the manifest's directory)")
+    b.add_argument("--system-date-utc-plus", type=int, default=0, metavar="SECONDS",
+                   help="with --add-manifest: raise ro.system.build.date.utc in /system/build.prop by SECONDS")
     c = sub.add_parser("compare")
     c.add_argument("--base", required=True, help="the base system image, mounted read-only")
     c.add_argument("--image-dir", required=True, help="the EROFS image, mounted read-only or extracted as root")
@@ -520,6 +831,10 @@ def main():
     c.add_argument("--expect-sdk")
     c.add_argument("--expect-security-patch")
     c.add_argument("--expect-present", action="append", default=[], metavar="PATH")
+    c.add_argument("--add-manifest", help="the --add-manifest the image was built with: these paths are expected")
+    c.add_argument("--add-payload")
+    c.add_argument("--system-date-utc-plus", type=int, default=0, metavar="SECONDS",
+                   help="the build's --system-date-utc-plus: /system/build.prop is expected with that date")
     c.add_argument("--report")
     d = sub.add_parser("audit", help="check an image against the EMUI 9.1 (4.9) EROFS driver (no mount)")
     d.add_argument("--image", required=True)

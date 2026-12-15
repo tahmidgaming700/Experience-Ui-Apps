@@ -111,3 +111,34 @@ Afterwards it checks every file's content, mode, owner and label and runs `e2fsc
 PE's `rw-system.sh` always applies phh's "securize" property set (it resets `ro.debuggable=0`,
 `ro.secure=1`, `ro.build.type=user`) and has no `/mnt/phh/xbin` bind mount; phh-su does not depend
 on those properties, and apps reach it as `/system/bin/phh-su`.
+
+## PixelOS 14 (Android 14, EROFS): the JKM-LX2 su build
+
+The JKM-LX2 personal PixelOS 14 build has an su variant (`.github/workflows/jkm-lx2-personal-pixelos14.yml`
+with the input `su`; `docs/releases/jkm-lx2-personal-pixelos14-su.md`) that carries this same
+payload. `add-phh-su.py` edits ext4 images with debugfs and only accepts SDK 32; the PixelOS 14
+image is EROFS, built from the read-only base by `scripts/gsi/make-erofs-system.py`, so there:
+
+    make-erofs-system.py build ... --add-manifest scripts/gsi/phh-su/manifest.json
+    make-erofs-system.py compare ... --add-manifest scripts/gsi/phh-su/manifest.json
+
+`build` checks every payload file against `manifest.json`, refuses a base that has any
+`refuse_if_present` path, and checks the base's policy with this script's own CIL and
+file_contexts code (read only): every statement of `policy/phhsu.cil` must already be in
+`plat_sepolicy.cil` + `system_ext_sepolicy.cil`, `plat_types_required` must be declared, and the
+base's file_contexts must give every added path the pinned label. On MisterZtr's PixelOS 14 slim
+GSI (v2024.08.24, TrebleDroid-based) all 188 statements are present and every label matches, so
+no policy file changes; a base where anything is missing is refused (nothing is edited). The files
+are then written with their mode, owner and `security.selinux` (label + NUL) into a staging tree
+mounted over the base as a read-only overlay, and the EROFS image is built from that. `compare`
+expects exactly these six paths on top of the base, each as pinned. Android 14 still runs the
+static 32-bit `phh-su` (the JKM-LX2 kernels have `CONFIG_COMPAT=y`) and `xbin/su` links only
+against libc/libc++/libm/libdl. phh su on Android 14 has not been tried on a phone.
+
+The su build also raises `ro.system.build.date.utc` in `/system/build.prop` by one second
+(`--system-date-utc-plus 1`, checked by `compare`), the only property it changes: Experience
+Updater identifies an installed pure build, and confirms its own install, by that date, so the su
+and plain builds of the same base must not share it. As on PE 12.1, PixelOS's `rw-system.sh` has
+no `/mnt/phh/xbin` bind mount and nothing adds a `su` on apps' command path: only apps that run
+`/system/bin/phh-su` (the Experience apps' `Root.kt`) can ask for root, and `/system/xbin/su`
+(0750 directory) serves root and the adb shell only.

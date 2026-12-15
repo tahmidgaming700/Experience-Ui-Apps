@@ -35,6 +35,20 @@ name: JKM-LX2 personal build - PixelOS 14 (keeps data, replaces the kernel)
 # Every workflow that rewrites pixel-experience-jkm-lx2.json must use the concurrency group
 # "ota-pixel-experience-jkm-lx2" for that job, so two publishes never overwrite each other.
 #
+# su (input, default false): the same build plus phh su (root), as a SEPARATE release family
+# (docs/releases/jkm-lx2-personal-pixelos14-su.md): tag jkm-lx2-personal-pixelos14-su[.-<suffix>],
+# asset ExperienceUpdate-jkm-lx2-pixelos14-su-personal.zip, build number PX14S.<id>, manifest
+# version "PixelOS 14 (phh su)". An su run needs an explicit channel (beta, stable, or both; the
+# su build replaces the plain PixelOS 14 there and every phone on that channel is offered root as
+# an update): "default" is refused. The image gets exactly the four files and two directories of
+# scripts/gsi/phh-su/manifest.json (make-erofs-system.py --add-manifest; their SELinux policy and
+# file labels are already in PixelOS's own policy, which is checked and not edited) and its
+# ro.system.build.date.utc is the base's + 1 (--system-date-utc-plus 1, the only property changed),
+# so Experience Updater can tell the su build from the plain one; the comparison expects exactly
+# those changes on top of the base. A plain run never takes an -su tag and an su run never takes a
+# plain one, so neither can replace or roll back the other's release; a plain run with channels
+# "default" leaves an su build in beta alone.
+#
 # Push only registers the workflow; the jobs run on dispatch.
 
 on:
@@ -48,22 +62,27 @@ on:
         type: boolean
         default: false
       tag:
-        description: "Release tag (a pre-release; jkm-lx2-personal-pixelos14 or jkm-lx2-personal-pixelos14.<suffix>)"
+        description: "Release tag (a pre-release; jkm-lx2-personal-pixelos14 or jkm-lx2-personal-pixelos14.<suffix>; with su this default becomes jkm-lx2-personal-pixelos14-su, else use jkm-lx2-personal-pixelos14-su.<suffix>)"
         default: "jkm-lx2-personal-pixelos14"
       channels:
-        description: "Channels of pixel-experience-jkm-lx2.json that offer this build"
+        description: "Channels of pixel-experience-jkm-lx2.json that offer this build (default: plain -> stable and beta, but only stable while beta offers the su build; su must name its channels)"
         type: choice
         options:
+          - "default"
           - "stable and beta"
           - "beta"
           - "stable"
-        default: "stable and beta"
+        default: "default"
+      su:
+        description: "Add phh su (root) - a separate release (tag jkm-lx2-personal-pixelos14-su*); choose its channels explicitly"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: jkm-lx2-personal-pixelos14
+  group: jkm-lx2-personal-pixelos14${{ inputs.su && '-su' || '' }}
   cancel-in-progress: false
 
 env:
@@ -78,13 +97,18 @@ env:
   KERNEL_MIRROR_URL: https://github.com/erha-erha/huawei-enjoy9plus-a14-flash-guide/releases/download/v1.0-mirror/Kirin710_EMUI9.1_PM-2025.11.16-04_35.img
   KERNEL_BYTES: "13094912"
   KERNEL_SHA256: 9179d72694d314530bfe73adeac4cfecfe0f578d90fa73fb931d1369ef1feccb
-  # The image built locally with erofs-utils 1.7.1 on 2026-12-14 (reproducible there). A
-  # different value is reported, not an error: the checks below decide.
-  EXPECTED_IMAGE_SHA256: 868ed268f82a0a4c14a50ce963d38d74a91dcddd3040ce9770bedefe0dff41ce
+  # The image built locally with erofs-utils 1.7.1 on 2026-12-14 (reproducible there); the su
+  # image on 2026-12-15. A different value is reported, not an error: the checks below decide.
+  EXPECTED_IMAGE_SHA256: ${{ inputs.su && '57882c654af38baf6727bfeec7bd38310347e01345df95aecf997c8820a3660c' || '868ed268f82a0a4c14a50ce963d38d74a91dcddd3040ce9770bedefe0dff41ce' }}
   PARTITION_BYTES: "2508193792"
   MIN_FREE_MB: "48"
-  NAME: ExperienceUpdate-jkm-lx2-pixelos14-personal
-  DOC: docs/releases/jkm-lx2-personal-pixelos14.md
+  # The plain build and the su build (input su) are two release families; everything that names a
+  # release, an asset or a build number follows SU.
+  SU: ${{ inputs.su && 'true' || 'false' }}
+  TAG: ${{ inputs.su && inputs.tag == 'jkm-lx2-personal-pixelos14' && 'jkm-lx2-personal-pixelos14-su' || inputs.tag }}
+  NAME: ${{ inputs.su && 'ExperienceUpdate-jkm-lx2-pixelos14-su-personal' || 'ExperienceUpdate-jkm-lx2-pixelos14-personal' }}
+  DOC: ${{ inputs.su && 'docs/releases/jkm-lx2-personal-pixelos14-su.md' || 'docs/releases/jkm-lx2-personal-pixelos14.md' }}
+  BN_PREFIX: ${{ inputs.su && 'PX14S' || 'PX14' }}
   OTA_MANIFEST: pixel-experience-jkm-lx2.json
   WORK: /mnt/jkm-pixelos14
 
@@ -94,13 +118,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
-      - name: Release tag is this build's own personal tag (jkm-lx2-personal-pixelos14*)
-        env:
-          TAG: ${{ inputs.tag }}
+      - name: Release tag is this build's own personal tag (jkm-lx2-personal-pixelos14* or, with su, -su*)
         run: |
           # publish-release.sh deletes every asset of the release that is not in this build's
-          # assets: a reused tag such as "ota" or "experience-ui-2.0-jkm-lx2" would wipe it.
-          [[ "$TAG" =~ ^jkm-lx2-personal-pixelos14([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-personal-pixelos14 or jkm-lx2-personal-pixelos14.<suffix> / -<suffix> (got '$TAG'): another build's release would lose its zip"; exit 1; }
+          # assets: a reused tag such as "ota" or "experience-ui-2.0-jkm-lx2" would wipe it. The
+          # plain and the su build are separate families, so neither can take the other's release.
+          if [[ "$SU" == true ]]; then
+            [[ "$TAG" =~ ^jkm-lx2-personal-pixelos14-su([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::with su the tag must be jkm-lx2-personal-pixelos14-su or jkm-lx2-personal-pixelos14-su.<suffix> / -<suffix> (got '$TAG'): the plain build's release would lose its zip"; exit 1; }
+          else
+            [[ "$TAG" =~ ^jkm-lx2-personal-pixelos14([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-personal-pixelos14 or jkm-lx2-personal-pixelos14.<suffix> / -<suffix> (got '$TAG'): another build's release would lose its zip"; exit 1; }
+            [[ ! "$TAG" =~ ^jkm-lx2-personal-pixelos14-su([.-]|$) ]] || { echo "::error::$TAG is the su build's tag family: dispatch with su, or use another tag"; exit 1; }
+          fi
 
       - uses: actions/checkout@v5
 
@@ -154,10 +182,20 @@ jobs:
             --expect-selinux permissive --report "$WORK/out/kernel-check.json"
           rm -f "$WORK/stock-kernel.img"
 
-      - name: Build the EROFS system image (pure base, only the listed removals)
+      - name: Build the EROFS system image (pure base, only the listed removals; with su, plus phh su)
         run: |
           set -euo pipefail
-          python3 -I scripts/gsi/pe-pure-base-manifest.py --profile pixelos14-pure --image "$WORK/px.img" \
+          profile=pixelos14-pure
+          add=()
+          if [[ "$SU" == true ]]; then
+            # phh su exactly as pinned in scripts/gsi/phh-su (the files phh's own su builds carry);
+            # its SELinux policy and file labels must already be in PixelOS's policy (checked).
+            # ro.system.build.date.utc + 1: Experience Updater identifies the installed build by it.
+            profile=pixelos14-su
+            add=(--add-manifest scripts/gsi/phh-su/manifest.json --system-date-utc-plus 1)
+          fi
+          echo "ADD=${add[*]}" >> "$GITHUB_ENV"
+          python3 -I scripts/gsi/pe-pure-base-manifest.py --profile "$profile" --image "$WORK/px.img" \
             --base-file "$PX_FILE" --base-sha256 "$PX_SHA256" --build-id "$BUILD_ID" --out "$WORK/base-manifest.json"
           excl=()
           while read -r p _; do
@@ -168,7 +206,7 @@ jobs:
           sudo mount -o ro,loop "$WORK/px.img" "$WORK/base"
           # As root: the base holds root-only files, and owners/xattrs must be read as they are.
           sudo python3 -I scripts/gsi/make-erofs-system.py build --src "$WORK/base" --out "$WORK/out/system.img" \
-            "${excl[@]}" --partition-bytes "$PARTITION_BYTES" --min-free-mb "$MIN_FREE_MB" \
+            "${excl[@]}" "${add[@]}" --partition-bytes "$PARTITION_BYTES" --min-free-mb "$MIN_FREE_MB" \
             --base-manifest "$WORK/base-manifest.json" --manifest-out "$WORK/out/repack-manifest.json" \
             --device jkm-lx2 --device-label "Huawei Y9 2019 (JKM-LX2)"
           sudo chown -R "$(id -u):$(id -g)" "$WORK/out"
@@ -183,6 +221,7 @@ jobs:
         run: |
           set -euo pipefail
           read -r -a excl <<< "$EXCLUDES"
+          read -r -a add <<< "$ADD"
           m="$WORK/out/repack-manifest.json"
           get() { python3 -I -c 'import json,sys
           v = json.load(open(sys.argv[1]))
@@ -202,7 +241,7 @@ jobs:
             echo "::error::the EROFS mount shows no system/build.prop"; exit 1
           fi
           sudo python3 -I scripts/gsi/make-erofs-system.py compare --base "$WORK/base" --image-dir "$WORK/emnt" \
-            "${excl[@]}" --expect-release 14 --expect-sdk 34 --expect-security-patch "$SECURITY_PATCH" \
+            "${excl[@]}" "${add[@]}" --expect-release 14 --expect-sdk 34 --expect-security-patch "$SECURITY_PATCH" \
             --expect-present /system/system_ext/apex/com.android.vndk.v28.apex \
             --expect-present /system/lib64/vndk-28 --expect-present /system/lib64/vndk-sp-28 \
             --report "$WORK/out/verification.json"
@@ -236,7 +275,13 @@ jobs:
           test "$(get erofs feature_incompat)" = 0
           test "$(get erofs emui91_driver_audit ok)" = True
           test "$(get erofs emui91_driver_audit lz4_pclusters)" -gt 0
-          [[ "$(get build_number)" =~ ^PX14\.[0-9]{12}$ ]]
+          [[ "$(get build_number)" =~ ^${BN_PREFIX}\.[0-9]{12}$ ]]
+          # su: the added files are in the manifest; plain: nothing added ("!" is ignored by set -e).
+          if [[ "$SU" == true ]]; then
+            (( $(get added bytes) > 0 ))
+          elif grep -q '"added"' "$m"; then
+            echo "::error::the plain build's repack manifest lists added files"; exit 1
+          fi
           test "$(get image_bytes)" = "$(stat -c %s "$WORK/out/system.img")"
           (( $(get image_bytes) <= PARTITION_BYTES ))
           python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["free_bytes"] >= int(sys.argv[2]) << 20, m["free_bytes"]' "$m" "$MIN_FREE_MB"
@@ -253,11 +298,26 @@ jobs:
           openssl pkcs8 -inform DER -in "$WORK/keys/testkey.pk8" -out "$WORK/keys/testkey.key" -nocrypt
           openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
             -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
+          dev=scripts/gsi/devices/jkm-lx2
+          title="PixelOS 14 + Iceows kernel (keeps data)"
+          readme="$dev/README-pixelos14.txt"
+          if [[ "$SU" == true ]]; then
+            # The su notes first, then the plain build's README with its "no root" sentence corrected.
+            title="PixelOS 14 with phh su + Iceows kernel (keeps data)"
+            readme="$WORK/README-pixelos14-su.txt"
+            test "$(grep -cF 'and no root (su).' "$dev/README-pixelos14.txt")" = 1
+            { cat "$dev/README-pixelos14-su.txt"
+              sed 's/and no root (su)\./and no root (su) - except that THIS su build adds phh su: see the top./' "$dev/README-pixelos14.txt"
+            } > "$readme"
+            if grep -qF 'and no root (su).' "$readme"; then
+              echo "::error::the su zip's README still says the build has no root"; exit 1
+            fi
+          fi
           python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
             --kernel-image "$WORK/kernel.img" \
-            --out "$WORK/zip" --name "$NAME" --title "PixelOS 14 + Iceows kernel (keeps data)" \
-            --update-binary scripts/gsi/devices/jkm-lx2/update-binary-pixelos14 \
-            --readme scripts/gsi/devices/jkm-lx2/README-pixelos14.txt \
+            --out "$WORK/zip" --name "$NAME" --title "$title" \
+            --update-binary "$dev/update-binary-pixelos14" \
+            --readme "$readme" \
             --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
             --manifest "$WORK/out/repack-manifest.json"
 
@@ -269,7 +329,7 @@ jobs:
             "$WORK/kernel.img" "$PARTITION_BYTES" | tee "$WORK/installer-check.txt"
           # The installer run against files instead of partitions (aborts, backs up the kernel,
           # writes system and kernel only, restores the backup on a bad kernel write, no reboot).
-          python3 -m unittest discover -s tests/rom -p 'test_pixelos14.py' -v 2>&1 | tee -a "$WORK/installer-check.txt"
+          python3 -m unittest discover -s tests/rom -p 'test_pixelos14*.py' -v 2>&1 | tee -a "$WORK/installer-check.txt"
 
       - name: Collect assets
         run: |
@@ -278,14 +338,16 @@ jobs:
           cp "$WORK/zip/$NAME.zip" "$WORK/zip/$NAME.zip.sha256" "$WORK/out/repack-manifest.json" \
             "$WORK/out/verification.json" "$WORK/out/kernel-check.json" "$WORK/out/identity-hooks.txt" \
             "$WORK/out/system-build.prop" "$WORK/installer-check.txt" assets/
-          cp "$DOC" assets/jkm-lx2-personal-pixelos14.md
+          cp "$DOC" "assets/$(basename "$DOC")"
+          # The su release's doc refers to the plain build's for everything they share.
+          [[ "$SU" != true ]] || cp docs/releases/jkm-lx2-personal-pixelos14.md assets/
           ( cd assets && sha256sum "$NAME.zip" repack-manifest.json verification.json kernel-check.json \
               identity-hooks.txt installer-check.txt system-build.prop > SHA256SUMS )
           ls -la assets
 
       - uses: actions/upload-artifact@v4
         with:
-          name: jkm-lx2-personal-pixelos14-${{ github.run_id }}
+          name: jkm-lx2-personal-pixelos14${{ inputs.su && '-su' || '' }}-${{ github.run_id }}
           path: assets/
           compression-level: 0
           if-no-files-found: error
@@ -303,12 +365,19 @@ jobs:
       group: ota-pixel-experience-jkm-lx2
       cancel-in-progress: false
     env:
-      TAG: ${{ inputs.tag }}
       OFFER_CHANNELS: ${{ inputs.channels }}
     steps:
-      - name: Release tag is this build's own personal tag (jkm-lx2-personal-pixelos14*)
+      - name: Release tag is this build's own personal tag (jkm-lx2-personal-pixelos14* or, with su, -su*)
         run: |
-          [[ "$TAG" =~ ^jkm-lx2-personal-pixelos14([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-personal-pixelos14 or jkm-lx2-personal-pixelos14.<suffix> / -<suffix> (got '$TAG'): another build's release would lose its zip"; exit 1; }
+          # publish-release.sh deletes every asset of the release that is not in this build's
+          # assets: a reused tag such as "ota" or "experience-ui-2.0-jkm-lx2" would wipe it. The
+          # plain and the su build are separate families, so neither can take the other's release.
+          if [[ "$SU" == true ]]; then
+            [[ "$TAG" =~ ^jkm-lx2-personal-pixelos14-su([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::with su the tag must be jkm-lx2-personal-pixelos14-su or jkm-lx2-personal-pixelos14-su.<suffix> / -<suffix> (got '$TAG'): the plain build's release would lose its zip"; exit 1; }
+          else
+            [[ "$TAG" =~ ^jkm-lx2-personal-pixelos14([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-personal-pixelos14 or jkm-lx2-personal-pixelos14.<suffix> / -<suffix> (got '$TAG'): another build's release would lose its zip"; exit 1; }
+            [[ ! "$TAG" =~ ^jkm-lx2-personal-pixelos14-su([.-]|$) ]] || { echo "::error::$TAG is the su build's tag family: dispatch with su, or use another tag"; exit 1; }
+          fi
 
       - uses: actions/checkout@v5
 
@@ -318,15 +387,16 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: jkm-lx2-personal-pixelos14-${{ github.run_id }}
+          name: jkm-lx2-personal-pixelos14${{ inputs.su && '-su' || '' }}-${{ github.run_id }}
           path: assets
 
       - name: Release notes and changelog
         run: |
           set -euo pipefail
-          python3 -I - "$DOC" <<'PY'
+          python3 -I - "$DOC" "$SU" <<'PY'
           import json, sys
           doc = open(sys.argv[1]).read()
+          su = sys.argv[2] == "true"
           m = json.load(open("assets/repack-manifest.json"))
           v = json.load(open("assets/verification.json"))
           k = json.load(open("assets/kernel-check.json"))
@@ -334,10 +404,12 @@ jobs:
           start, end = "<!-- changelog -->", "<!-- /changelog -->"
           log = doc[doc.index(start) + len(start):doc.index(end)].strip()
           log = " ".join(line.strip() for line in log.splitlines() if line.strip())
-          first = "PixelOS 14 (Android 14). Keeps your data - back up first."
+          first = ("PixelOS 14 (Android 14) with phh su (root). Keeps your data - back up first." if su
+                   else "PixelOS 14 (Android 14). Keeps your data - back up first.")
           assert log.startswith(first), log[:120]
           low = log.lower()
-          for want in ("propimitationhooks", "not boot-tested", "permissive", "fastboot flash kernel", "factory reset"):
+          for want in ("propimitationhooks", "not boot-tested", "permissive", "fastboot flash kernel", "factory reset") + (
+                  ("phh su", "superuser", "any app you grant root") if su else ()):
               assert want in low, want
           open("changelog.txt", "w").write(log + "\n")
           reasons = {}
@@ -349,7 +421,8 @@ jobs:
           vndk = "VNDK snapshot for Android 10-13 vendors; this phone's EMUI 9.1 vendor is VNDK 28 (kept)"
           notes = doc.replace(start, "").replace(end, "").rstrip() + "\n\n## This build\n\n"
           notes += f"- Build number (for the updater only; not written into the image): `{m['build_number']}`\n"
-          notes += f"- Base: `{m['base_image']}` (SHA-256 `{m['base_image_sha256']}`), unmodified except the removals below\n"
+          notes += (f"- Base: `{m['base_image']}` (SHA-256 `{m['base_image_sha256']}`), unmodified except the removals below"
+                    + (" and the phh su files added below" if su else "") + "\n")
           notes += f"- Fingerprint (the base's, unchanged): `{m['base_fingerprint']}`; security patch `{m['security_patch']}`\n"
           notes += (f"- system.img: EROFS, {m['image_bytes']:,} bytes; {m['free_bytes'] / 2**20:.1f} MiB below the "
                     f"{m['partition_bytes']:,}-byte system partition; SHA-256 `{m['image_sha256']}`; "
@@ -357,6 +430,22 @@ jobs:
           notes += "- Removed to fit this phone:\n"
           for r in m.get("removed_for_device", []):
               notes += f"  - `{r['path']}` ({r['bytes'] / 2**20:.1f} MiB): {reasons.get(r['path']) or vndk}\n"
+          added = m.get("added")
+          assert bool(added) == su, "added files in a plain build, or none in the su build"
+          if su:
+              notes += f"- Added: phh su as pinned in `scripts/gsi/phh-su/manifest.json` (from `{added['source']}`), {added['bytes']:,} bytes:\n"
+              for x in added["paths"]:
+                  notes += (f"  - `{x['path']}` {x['type']} {x['mode']} {x['uid']}:{x['gid']} `{x['selinux']}`"
+                            + (f", {x['bytes']:,} bytes, SHA-256 `{x['sha256']}`" if x["type"] == "file" else "") + "\n")
+              pol = added["policy"]
+              notes += (f"- SELinux: all {pol['fragment_statements']} phh su policy statements and every label above were "
+                        "already in PixelOS's own policy and file_contexts (checked); no policy file is changed\n")
+          changed = (m.get("pure_base") or {}).get("changed_properties") or []
+          assert bool(changed) == su, "changed properties in a plain build, or none in the su build"
+          for c in changed:
+              assert c["property"] == "ro.system.build.date.utc" and c["image"] == c["base"] + 1, c
+              notes += (f"- Changed: `{c['property']}` in `{c['file']}` {c['base']} -> {c['image']} (the only property "
+                        "changed; Experience Updater tells the su build from the plain one by it)\n")
           ki = k["info"]
           opl = ki.get("os_patch_level") or {}
           notes += (f"- kernel.img: Iceows' `Kirin710_EMUI9.1_PM-2025.11.16-04_35.img`, {ki['bytes']:,} bytes, SHA-256 "
@@ -368,7 +457,8 @@ jobs:
                     "see identity-hooks.txt\n")
           ok = sum(1 for c in v.get("checks", []) if c["ok"])
           notes += (f"- Static image checks: {ok}/{len(v.get('checks', []))} passed (verification.json), including every "
-                    "kept path identical to the base (content, type, mode, owner, group, SELinux label and other extended attributes)\n")
+                    "kept path identical to the base (content, type, mode, owner, group, SELinux label and other extended attributes)"
+                    + (", and exactly the phh su paths added, each as pinned" if su else "") + "\n")
           notes += "- **Not boot-tested. Not tried on a phone.**\n"
           notes += "\n### Checksums\n\n```\n" + open("assets/SHA256SUMS").read().strip() + "\n```\n"
           notes += "\n---\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n"
@@ -385,13 +475,14 @@ jobs:
           set -euo pipefail
           zip="assets/$NAME.zip"
           bn="$(python3 -I -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
-          [[ "$bn" =~ ^PX14\.[0-9]{12}$ ]] || { echo "::error::unexpected build number $bn"; exit 1; }
+          [[ "$bn" =~ ^${BN_PREFIX}\.[0-9]{12}$ ]] || { echo "::error::unexpected build number $bn"; exit 1; }
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$NAME.zip"
-          case "$OFFER_CHANNELS" in
-            "stable and beta") channels=stable,beta; only=() ;;
-            beta|stable) channels="$OFFER_CHANNELS"; only=("$OFFER_CHANNELS") ;;
-            *) echo "::error::unknown channels '$OFFER_CHANNELS'"; exit 1 ;;
-          esac
+          version="PixelOS 14"
+          first="PixelOS 14 (Android 14). Keeps your data - back up first."
+          if [[ "$SU" == true ]]; then
+            version="PixelOS 14 (phh su)"
+            first="PixelOS 14 (Android 14) with phh su (root). Keeps your data - back up first."
+          fi
           # The base: the live manifest, or (only while none is published) the repository's seed
           # ota/pixel-experience-jkm-lx2.json, which lists Pixel Experience 12.1. Never an empty
           # manifest: any GitHub error other than a confirmed 404 of the ota release fails here.
@@ -399,13 +490,46 @@ jobs:
           # Whether a live manifest was there (the rollback below restores it, or else removes ours).
           if grep -q '^base: the live ' base.log; then echo "LIVE_MANIFEST_EXISTED=1" >> "$GITHUB_ENV"; else echo "LIVE_MANIFEST_EXISTED=0" >> "$GITHUB_ENV"; fi
           base=(--base-manifest "live/$OTA_MANIFEST")
+          # su_in CHANNEL: the live manifest's Android 14 build in CHANNEL is the su build (PX14S.*).
+          su_in() { python3 -I -c 'import json,sys
+          m = json.load(open(sys.argv[1]))
+          sys.exit(0 if any(b.get("sdk") == 34 and str(b.get("build_number", "")).startswith("PX14S.") for b in m.get("channels", {}).get(sys.argv[2], [])) else 1)' "live/$OTA_MANIFEST" "$1"; }
+          # "default": the plain build goes to stable and beta, but leaves beta alone while beta
+          # offers the su build (a plain build never replaces it there by default). The su build has
+          # no default: it replaces the plain PixelOS 14 in its channels, so every phone there is
+          # offered root as an ordinary update; whoever dispatches must name the channels.
+          if [[ "$OFFER_CHANNELS" == default ]]; then
+            if [[ "$SU" == true ]]; then
+              echo "::error::the su build needs explicit channels (beta, stable, or 'stable and beta'): it replaces the plain PixelOS 14 there, and every phone on those channels is offered root as an update"; exit 1
+            elif su_in beta; then
+              OFFER_CHANNELS=stable
+              echo "::notice::beta offers the PixelOS 14 su build: this plain build goes to stable only (dispatch with channels beta or 'stable and beta' to replace the su build there)"
+            else
+              OFFER_CHANNELS="stable and beta"
+            fi
+          fi
+          case "$OFFER_CHANNELS" in
+            "stable and beta") channels=stable,beta; only=() ;;
+            beta|stable) channels="$OFFER_CHANNELS"; only=("$OFFER_CHANNELS") ;;
+            *) echo "::error::unknown channels '$OFFER_CHANNELS'"; exit 1 ;;
+          esac
+          for ch in ${channels//,/ }; do
+            if [[ "$SU" != true ]] && su_in "$ch"; then
+              # PX14S.* sorts above PX14.*: make-pe-manifest.py would refuse it as an older build.
+              echo "::error::$ch offers the PixelOS 14 su build; a plain build does not replace it there (PX14S.* sorts above PX14.*). Choose channels without $ch, or remove the su build from $ch first."; exit 1
+            fi
+            if [[ "$SU" == true ]]; then
+              echo "::notice::the su build replaces any plain PixelOS 14 build in $ch (other channels are kept as they are)"
+            fi
+          done
+          echo "OFFER_CHANNELS=$OFFER_CHANNELS" >> "$GITHUB_ENV"
           # Installs from Android 13 (Pixel Experience 13) and from Android 14 (an installed PixelOS
           # 14 is then recognised and later PixelOS 14 builds are offered as updates); never from
           # 12L: a jump of two Android versions on the same data and a new kernel at once is not
           # offered. Never from Experience UI (requires.experience_ui false).
           # boot_tested stays false: make-pe-manifest.py writes true only with --boot-tested.
           python3 -I scripts/rom/make-pe-manifest.py --file "$zip" --url "$url" --channels "$channels" \
-            --version "PixelOS 14" --android-version 14 --sdk 34 --build-number "$bn" \
+            --version "$version" --android-version 14 --sdk 34 --build-number "$bn" \
             --changelog "$(cat changelog.txt)" --data keep --from-sdk 33,34 --not-from-experience-ui --build-prop assets/system-build.prop \
             --extra-flash "Have a computer with fastboot ready: this zip also replaces the kernel, which the recovery uses too. It saves the current kernel to the microSD card first (Download/ExperienceUpdates/backup-kernel-stock-<date>.img when it is the stock kernel); copy the stock backup to the computer after installing and keep it." \
             --extra-flash "The zip does not restart the phone: when the recovery says Done, tap Reboot system now. If Android 14 then keeps restarting: recovery > Factory data reset (erases the phone) > Reboot system now." \
@@ -413,9 +537,9 @@ jobs:
             "${base[@]}" --out "$OTA_MANIFEST"
           # Only the chosen channels changed: the other channel, and every build of another Android
           # version in the chosen ones, are kept as they were.
-          python3 -I - "live/$OTA_MANIFEST" "$OTA_MANIFEST" "$bn" "$channels" <<'PY'
+          python3 -I - "live/$OTA_MANIFEST" "$OTA_MANIFEST" "$bn" "$channels" "$version" "$first" <<'PY'
           import json, sys
-          live_p, new_p, bn, chans = sys.argv[1:]
+          live_p, new_p, bn, chans, version, first = sys.argv[1:]
           chans = chans.split(",")
           new = json.load(open(new_p))
           live = json.load(open(live_p))
@@ -431,9 +555,17 @@ jobs:
               assert len(mine) == 1, ch
               b = mine[0]
               assert b["boot_tested"] is False and b["data"] == "keep" and b["sdk"] == 34, b
+              assert b["version"] == version, b["version"]
               assert b["requires"] == {"from_sdk": [33, 34], "experience_ui": False}, b["requires"]
-              assert b["changelog"].startswith("PixelOS 14 (Android 14). Keeps your data - back up first."), b["changelog"][:80]
+              assert b["changelog"].startswith(first), b["changelog"][:80]
               assert any("fastboot flash kernel" in s for s in b.get("extra_flash", [])), b.get("extra_flash")
+              # The updater identifies an installed PixelOS 14 by its ro.system.build.date.utc: the su
+              # and the plain build must never share it (the su image's is the base's + 1).
+              fam = bn.split(".")[0]
+              others = {o.get("system_build_date_utc") for bs in new["channels"].values() for o in bs
+                        if o.get("sdk") == 34 and str(o.get("build_number", "")).split(".")[0] != fam}
+              assert b.get("system_build_date_utc") and b["system_build_date_utc"] not in others, \
+                  f"{ch}: system_build_date_utc {b.get('system_build_date_utc')} is also the other PixelOS 14 build's"
           print(new_p, "channels", chans, "->", bn)
           PY
           echo "PX_BN=$bn" >> "$GITHUB_ENV"
@@ -445,6 +577,7 @@ jobs:
         run: |
           set -euo pipefail
           title="Personal build for the owner's Huawei Y9 2019 (JKM-LX2): PixelOS 14 + Iceows kernel - keeps data - not boot-tested (pre-release)"
+          [[ "$SU" != true ]] || title="Personal build for the owner's Huawei Y9 2019 (JKM-LX2): PixelOS 14 with phh su (root) + Iceows kernel - keeps data - not boot-tested (pre-release)"
           # publish-release.sh deletes every asset of an existing release that is not in this build:
           # never let it remove another build's zip (manifest entries may point at it).
           err="$(mktemp)"
