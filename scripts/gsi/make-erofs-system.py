@@ -354,7 +354,7 @@ def cmd_build(a):
         sys.exit("the EMUI 9.1 (4.9) EROFS driver would not read this image:\n  " + "\n  ".join(audit_problems))
     log(f"EMUI 9.1 driver audit: {audit['compressed_files']} compressed files, {audit['lz4_pclusters']} LZ4 "
         f"pclusters decoded as the 4.9 driver does, {audit['plain_pclusters']} uncompressed "
-        f"({audit['tail_shifted_plain_pclusters']} shifted, all within the file's last page); "
+        f"({audit['tail_shifted_plain_pclusters']} starting inside a page, none crossing one); "
         f"Linux 7.0+ would reject {audit['lz4_pclusters_linux70_rejects']} pclusters "
         f"in {audit['files_linux70_rejects']} files (no 0padding)")
     digest = sha256_file(a.out)

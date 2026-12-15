@@ -24,7 +24,10 @@ What it is
     vendor does not have). The list and the bytes each held are in experience-build-info.json,
     "removed_for_device". Every other file is the base's, byte for byte, with the same owner,
     mode and SELinux label. No Experience UI app, overlay, boot animation, sound or property,
-    and no root (su).
+    and no root (su). The EROFS format is the old one the phone's EMUI 9.1 kernels read (LZ4 in
+    4 KiB clusters, legacy index, no zero padding); the build decoded every cluster the way their
+    driver does. Linux 7.0 and later on a computer cannot read this format ("Structure needs
+    cleaning"); that is expected and does not affect the phone.
   * The slim base does not include Google Search, Maps, Photos, Gmail, Emoji / AI wallpapers,
     TalkBack or Android Auto; all can be installed from the Play Store.
   * kernel.img: Iceows' (Raphael Mounier) patched Kirin 710 EMUI 9.1 kernel

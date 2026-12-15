@@ -68,7 +68,7 @@ Needs the stock EMUI 9.1 vendor. Offered only to pure Pixel Experience 13 (Andro
 |---|---|
 | `ExperienceUpdate-jkm-lx2-pixelos14-personal.zip` | The TWRP zip: `system.img` (pure PixelOS 14, EROFS), `kernel.img` (Iceows' kernel) and the installer. Signed with the public AOSP test key (Huawei's stock recovery rejects it; use the phone's TWRP-based recovery). |
 | `ExperienceUpdate-jkm-lx2-pixelos14-personal.zip.sha256` | Checksum. |
-| `repack-manifest.json`, `verification.json`, `kernel-check.json`, `identity-hooks.txt`, `installer-check.txt`, `system-build.prop`, `SHA256SUMS` | Build record (what was left out and the bytes it held, the EROFS options), static image checks, kernel header checks, the PixelOS identity code found in the image, installer checks and tests, the image's build.prop, checksums. |
+| `repack-manifest.json`, `verification.json`, `kernel-check.json`, `identity-hooks.txt`, `installer-check.txt`, `system-build.prop`, `SHA256SUMS` | Build record (what was left out and the bytes it held, the EROFS options and the check against the phone's EROFS driver), static image checks, kernel header checks, the PixelOS identity code found in the image, installer checks and tests, the image's build.prop, checksums. |
 
 ## What it is
 
