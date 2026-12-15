@@ -192,7 +192,7 @@ jobs:
           # erofsfuse (erofs-utils' own reader, which serves the xattrs too), NOT the runner kernel:
           # the image is in the legacy LZ4 layout without 0padding that the phone's 4.9 driver reads
           # (the build step's audit decoded every pcluster that way), and Linux 7.0+ no longer
-          # decodes that layout (every read fails with EUCLEAN, "Structure needs cleaning"), while
+          # decodes that layout (reads fail with EUCLEAN, "Structure needs cleaning"), while
           # the 0padding layout it wants is unreadable for the 4.9 driver. Root-only: files are read
           # through sudo below.
           if ! sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"; then
