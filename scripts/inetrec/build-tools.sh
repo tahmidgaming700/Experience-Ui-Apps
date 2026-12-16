@@ -103,7 +103,6 @@ CONFIG_SAE=y
 CONFIG_IEEE80211N=y
 CONFIG_IEEE80211AC=y
 CONFIG_NO_RANDOM_POOL=y
-CONFIG_NO_STDOUT_DEBUG=
 CONFIG_DEBUG_FILE=y
 EOF
   make -s -j"$J" LDFLAGS="-static" EXTRALIBS="-lnl-genl-3 -lnl-3 -lssl -lcrypto -lpthread -lm" \
@@ -119,9 +118,6 @@ L="$OUT/licenses"; mkdir -p "$L"
 cp curl/COPYING "$L/curl-COPYING.txt"
 cp jq/COPYING "$L/jq-COPYING.txt"
 cp wpa/COPYING "$L/wpa_supplicant-COPYING.txt"
-for p in busybox openssl c-ares libnl3 musl ca-certificates-bundle; do
-  apk info -L "$p" >/dev/null 2>&1 || true
-done
 cat > "$L/README.txt" <<EOF
 Third-party tools in /inetrec/bin (Internet Recovery for JKM-LX2), built statically for arm64
 by scripts/inetrec/build-tools.sh in Alpine Linux $(cat /etc/alpine-release):

@@ -1,0 +1,138 @@
+From: Experience UI project <ci@users.noreply.github.com>
+Subject: [PATCH] gui: exportvar/importvar actions for Internet Recovery (JKM-LX2, unofficial)
+
+Two GUI actions that copy the raw value of a theme variable named tw_inetrec_[a-z0-9_]{1,32}
+to /tmp/inetrec/vars/<name> (0600, O_NOFOLLOW) and read /tmp/inetrec/vars/<name>.out (first
+line, at most 4096 bytes) back into it. Internet Recovery's scripts read user input (Wi-Fi
+password, list choices) from those files, so it never appears on a "cmd" command line (which
+TWRP logs and runs through sh -c). Nothing is logged except the variable name on refusal.
+
+Applies to TeamWin android_bootable_recovery android-11 (8bd48201c3ed825a0acecc0e6dcf125449ab1ec2).
+Licence: GPL-3.0-or-later, like the file it modifies.
+---
+diff --git a/gui/action.cpp b/gui/action.cpp
+index d5b8c8f..1630ac5 100755
+--- a/gui/action.cpp
++++ b/gui/action.cpp
+@@ -208,6 +208,9 @@ GUIAction::GUIAction(xml_node<>* node)
+ 		ADD_ACTION(enablefastboot);
+ 		ADD_ACTION(changeterminal);
+ 		ADD_ACTION(unmapsuperdevices);
++		// Internet Recovery (JKM-LX2, unofficial): pass GUI variables to/from scripts by file
++		ADD_ACTION(exportvar);
++		ADD_ACTION(importvar);
+ 
+ 		// remember actions that run in the caller thread
+ 		for (mapFunc::const_iterator it = mf.begin(); it != mf.end(); ++it)
+@@ -2307,6 +2310,98 @@ int GUIAction::unmapsuperdevices(std::string arg __unused) {
+ 	return 0;
+ }
+ 
++// Internet Recovery (JKM-LX2, unofficial; device/huawei/jkm + twrp/inetrec):
++// exportvar/importvar move the raw value of a GUI variable to/from a file, so that scripts
++// started with "cmd" or "flash" never get user input (Wi-Fi passwords, list choices) on a shell
++// command line and the values are never written to recovery.log. Only variables named
++// tw_inetrec_[a-z0-9_]{1,32} are accepted.
++#define INETREC_VAR_DIR "/tmp/inetrec/vars"
++static bool inetrec_var_name_ok(const std::string& name)
++{
++	static const std::string prefix = "tw_inetrec_";
++	if (name.size() <= prefix.size() || name.size() > prefix.size() + 32 || name.compare(0, prefix.size(), prefix) != 0)
++		return false;
++	for (size_t i = prefix.size(); i < name.size(); i++) {
++		char c = name[i];
++		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
++			return false;
++	}
++	return true;
++}
++
++static bool inetrec_var_dir()
++{
++	struct stat st;
++	mkdir("/tmp/inetrec", 0700);
++	mkdir(INETREC_VAR_DIR, 0700);
++	if (lstat(INETREC_VAR_DIR, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != 0)
++		return false;
++	return chmod(INETREC_VAR_DIR, 0700) == 0;
++}
++
++int GUIAction::exportvar(std::string arg)
++{
++	const std::string& name = arg;
++	if (!inetrec_var_name_ok(name) || !inetrec_var_dir()) {
++		LOGERR("exportvar: refused '%s'\n", name.c_str());
++		return -1;
++	}
++	std::string value, path = std::string(INETREC_VAR_DIR) + "/" + name;
++	DataManager::GetValue(name, value);
++	unlink(path.c_str());
++	int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
++	if (fd < 0) {
++		LOGERR("exportvar: cannot create the file for %s\n", name.c_str());
++		return -1;
++	}
++	const char* p = value.data();
++	size_t left = value.size();
++	while (left > 0) {
++		ssize_t n = write(fd, p, left);
++		if (n <= 0) {
++			close(fd);
++			unlink(path.c_str());
++			LOGERR("exportvar: write failed for %s\n", name.c_str());
++			return -1;
++		}
++		p += n;
++		left -= (size_t) n;
++	}
++	fsync(fd);
++	close(fd);
++	return 0;
++}
++
++int GUIAction::importvar(std::string arg)
++{
++	const std::string& name = arg;
++	if (!inetrec_var_name_ok(name)) {
++		LOGERR("importvar: refused '%s'\n", name.c_str());
++		return -1;
++	}
++	std::string path = std::string(INETREC_VAR_DIR) + "/" + name + ".out";
++	int fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
++	if (fd < 0) {
++		DataManager::SetValue(name, "");
++		return 0;
++	}
++	char buf[4097];
++	size_t len = 0;
++	while (len < sizeof(buf) - 1) {
++		ssize_t n = read(fd, buf + len, sizeof(buf) - 1 - len);
++		if (n <= 0)
++			break;
++		len += (size_t) n;
++	}
++	close(fd);
++	std::string value(buf, len);
++	size_t eol = value.find('\n');
++	if (eol != std::string::npos)
++		value.resize(eol);
++	DataManager::SetValue(name, value);
++	return 0;
++}
++
+ #ifndef TW_EXCLUDE_NANO
+ int GUIAction::editfile(std::string arg) {
+ 	if (term != NULL) {
+diff --git a/gui/objects.hpp b/gui/objects.hpp
+index ae1eeff..f954121 100755
+--- a/gui/objects.hpp
++++ b/gui/objects.hpp
+@@ -329,6 +329,8 @@ protected:
+ 	int setbrightness(std::string arg);
+ 	int checkforapp(std::string arg);
+ 	int unmapsuperdevices(std::string arg);
++	int exportvar(std::string arg);
++	int importvar(std::string arg);
+ 	int removedynamicgroups(std:: string arg);
+ 
+ 	// (originally) threaded actions
