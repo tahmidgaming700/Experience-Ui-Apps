@@ -69,7 +69,7 @@ class BuildsJq(unittest.TestCase):
             with open(os.path.join(FIX, m)) as f:
                 for r in jq_rows(f.read(), m):
                     self.assertNotEqual(r[0], "#ERR", r)
-                    self.assertEqual(len(r), 17, r)
+                    self.assertEqual(len(r), 19, r)
                     self.assertTrue(all(x != "" for x in r), r)
                     rows[(m, r[2], r[3])] = r
         pe = [r for (m, _c, _t), r in rows.items() if m == MANIFESTS[0]]
@@ -82,6 +82,9 @@ class BuildsJq(unittest.TestCase):
             self.assertIn(r[8], ("keep", "erase", "unknown"))
         pe121 = next(r for r in pe if r[3] == "Pixel Experience 12.1")
         self.assertEqual((pe121[8], pe121[11], pe121[9]), ("erase", "1", "28,30,32"))
+        self.assertEqual((pe121[17], pe121[18]), ("no", "32"))
+        # every published build says boot_tested false today; the field is passed on, not dropped
+        self.assertTrue(all(r[17] in ("yes", "no") for r in rows.values()))
         for m in MANIFESTS[1:]:
             self.assertTrue(all(r[8] == "unknown" for (mm, _c, _t), r in rows.items() if mm == m))
 
@@ -132,7 +135,7 @@ class BuildsJq(unittest.TestCase):
         rows = jq_rows(self.manifest(changelog="a\tb\nc\r%tw_x% {@lang}", version="V\t1",
                                      extra_flash=["step\none", "two"]))
         r = rows[0]
-        self.assertEqual(len(r), 17)
+        self.assertEqual(len(r), 19)
         self.assertNotIn("%", r[14])
         self.assertNotIn("{@", r[14])
         self.assertEqual(r[3], "V 1")
@@ -166,7 +169,11 @@ if [ "$head" = 1 ]; then [ -n "${FAKE_DATE:-}" ] && printf 'HTTP/1.1 301\r\nDate
 [ "$proto" = "=https" ] || { echo "NOT HTTPS ONLY" >> "$FAKE_DIR/curl.log"; exit 98; }
 case "$url" in
   https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/*)
-    f="$FAKE_DIR/manifests/${url##*/}"; [ -f "$f" ] || exit 22; cat "$f" > "$out"; exit 0 ;;
+    [ -f "$FAKE_DIR/manifests/${url##*/}" ] || { printf '404 '; exit 0; }
+    printf '302 https://%s/dlm/%s' "${FAKE_MHOST:-release-assets.githubusercontent.com}" "${url##*/}"; exit 0 ;;
+  https://*/dlm/*)
+    echo "$url" >> "$FAKE_DIR/manifest-hosts.log"
+    cat "$FAKE_DIR/manifests/${url##*/}" > "$out"; exit 0 ;;
   https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/*)
     name=${url##*/}
     if [ ! -f "$FAKE_DIR/assets/$name" ]; then printf '404 ' ; exit 0; fi
@@ -452,10 +459,16 @@ class Engine(unittest.TestCase):
         r, ui = self.download()
         self.assertEqual(r.returncode, 0, ui)
         target = self.SD + "/InternetRecovery/Test-OS-1.zip"
-        self.var("tw_inetrec_target", self.SD + "/other.zip")
+        for queued in (self.SD + "/other.zip", ""):
+            self.var("tw_inetrec_target", queued)
+            r, _ = self.run_engine("verify", outfd=True)
+            self.assertNotEqual(r.returncode, 0, queued)
+            self.assertIn("not the verified download", self.out("tw_inetrec_err"))
+        # an empty exported variable (TWRP would skip an empty queued zip) is refused too
+        os.remove(self.T + "/vars/tw_inetrec_target")
         r, _ = self.run_engine("verify", outfd=True)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("not the verified download", self.out("tw_inetrec_err"))
+        self.assertTrue(os.path.exists(target))
         with open(target + ".sha2", "w") as f:
             f.write("0" * 64)
         with open(target, "r+b") as f:
@@ -467,6 +480,60 @@ class Engine(unittest.TestCase):
         self.assertIn("changed on the microSD card", self.out("tw_inetrec_err"))
         self.assertFalse(os.path.exists(target))
         self.assertFalse(os.path.exists(target + ".sha2"))
+
+    def test_manifest_redirect_host_is_pinned(self):
+        r, ui = self.run_engine("fetch", outfd=True, FAKE_MHOST="evil.example.com")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("unexpected host", ui)
+        self.assertFalse(os.path.exists(self.F + "/manifest-hosts.log"))
+        self.fetch_and_pick(1)
+        self.assertIn("https://release-assets.githubusercontent.com/dlm/", slurp(self.F + "/manifest-hosts.log"))
+        self.assertNotRegex(slurp(self.F + "/curl.log"), r"(^| )-L( |$)")
+
+    def test_details_show_boot_tested(self):
+        self.manifest_entries[0]["boot_tested"] = False
+        self.manifest_entries[1]["boot_tested"] = True
+        self.write_manifest()
+        self.fetch_and_pick(1)
+        self.assertIn("NOT BOOT-TESTED", self.out("tw_inetrec_tested"))
+        self.fetch_and_pick(2)
+        self.assertIn("Boot-tested: yes", self.out("tw_inetrec_tested"))
+        self.fetch_and_pick(3)
+        self.assertIn("unknown", self.out("tw_inetrec_tested"))
+
+    def test_at_most_99_builds_and_strict_index(self):
+        base = self.manifest_entries[0]
+        self.manifest_entries = [dict(base, version=f"Bulk {i}", url=PREFIX + f"t{i}/B{i}.zip",
+                                      sha256=hashlib.sha256(b"%d" % i).hexdigest()) for i in range(105)]
+        self.write_manifest()
+        r, ui = self.run_engine("fetch", outfd=True)
+        self.assertEqual(r.returncode, 0, ui)
+        self.assertIn("only the first 99 are shown", ui)
+        labels = sorted(os.listdir(self.T + "/ui/builds"))
+        self.assertEqual(len(labels), 99)
+        self.assertTrue(labels[-1].startswith("99  "))
+        for bad in ("100  x", "1  x", "ab  x", "01x"):
+            self.var("tw_inetrec_buildsel", self.T + "/ui/builds/" + bad)
+            r, _ = self.run_engine("pick-build")
+            self.assertNotEqual(r.returncode, 0, bad)
+            self.assertIsNone(self.out("tw_inetrec_title"))
+
+    def test_kernel_and_from_sdk_warnings(self):
+        e = self.manifest_entries[1]          # data erase, no requirements
+        e.update(sdk=32, requires={"from_sdk": [28, 30, 32]})
+        self.write_manifest()
+        self.set_system(sdk=34, exp=False)
+        with open(self.BY + "/kernel", "wb") as f:
+            f.write(b"\x01" * 4096)          # not the stock kernel (PixelOS 14 replaced it)
+        self.fetch_and_pick(2)
+        compat = self.out("tw_inetrec_compat")
+        self.assertEqual(self.out("tw_inetrec_mode"), "format")
+        self.assertIn("ERASES THE PHONE", compat)
+        self.assertIn("Repair kernel", compat)
+        self.assertIn("only from SDK 28,30,32", compat)
+        os.remove(self.BY + "/kernel")
+        self.fetch_and_pick(2)
+        self.assertNotIn("Repair kernel", self.out("tw_inetrec_compat"))
 
     def test_no_connection(self):
         os.remove(self.T + "/dns")
@@ -509,7 +576,7 @@ class Engine(unittest.TestCase):
         self.assertFalse(os.path.exists(f"{self.T}/vars/tw_inetrec_psk"))
 
     # -- Wi-Fi configuration (written before the radio is started, so it can be checked here)
-    def wifi_conf(self, sec, password, hidden=False, ssid_hex="436166c3a9"):
+    def wifi_conf(self, sec, password, hidden=False, ssid_hex="436166c3a9", conf_only=True):
         if os.path.isdir("/sys/class/net/wlan0"):
             self.skipTest("this machine has a wlan0; the Wi-Fi tests rely on its absence")
         with open(self.R + "/bin/wpa_passphrase", "w") as f:
@@ -527,15 +594,17 @@ class Engine(unittest.TestCase):
         for f in ("wpa.conf", "wpa.conf.new"):
             if os.path.exists(f"{self.T}/{f}"):
                 os.remove(f"{self.T}/{f}")
-        r, ui = self.run_engine("wifi_connect", outfd=True, INETREC_WIFI_WAIT="0")
-        self.assertNotEqual(r.returncode, 0)  # no wlan0 on the test machine
+        r, ui = self.run_engine("wifi_connect", outfd=True, INETREC_WIFI_WAIT="0",
+                                INETREC_WIFI_CONF_ONLY="1" if conf_only else "0")
+        if not conf_only:
+            self.assertNotEqual(r.returncode, 0)  # no wlan0 on the test machine
         self.assertFalse(os.path.exists(f"{self.T}/vars/tw_inetrec_psk"), "password file must be removed")
         conf = self.T + "/wpa.conf"
         return (slurp(conf) if os.path.exists(conf) else None), self.out("tw_inetrec_err")
 
     def test_wifi_psk_is_derived_not_stored(self):
         pw = 'pass word"123'
-        conf, err = self.wifi_conf("psk", pw)
+        conf, err = self.wifi_conf("psk", pw, conf_only=False)
         self.assertIn("Wi-Fi did not start", err)
         want = hashlib.pbkdf2_hmac("sha1", pw.encode(), "Café".encode(), 4096, 32).hex()
         self.assertIn("\tssid=436166c3a9\n", conf)
@@ -546,12 +615,28 @@ class Engine(unittest.TestCase):
         conf, _ = self.wifi_conf("psk", "AB" * 32)
         self.assertIn("\tpsk=" + "ab" * 32 + "\n", conf)
 
+    def test_wifi_without_wlan0_and_without_sd(self):
+        # the real card path, which is not mounted on this PC
+        r, ui = self.run_engine("wifi_scan", outfd=True, INETREC_WIFI_WAIT="0", INETREC_SD="/external_sd")
+        self.assertNotEqual(r.returncode, 0)
+        err = self.out("tw_inetrec_err")
+        if "no wlan0" in err:   # this PC has no wlan0 (normal for CI)
+            self.assertNotIn("were saved", err)
+            self.assertIn("Insert a microSD card", err)
+
     def test_wifi_other_security(self):
         conf, _ = self.wifi_conf("sae", "wpa3 secret", hidden=True)
         self.assertIn('\tsae_password="wpa3 secret"\n', conf)
         self.assertIn("\tieee80211w=2\n", conf)
         self.assertIn("\tscan_ssid=1\n", conf)
         self.assertIn("key_mgmt=SAE", conf)
+        # once wpa_supplicant has read it (here: the radio did not start), the plain password
+        # leaves wpa.conf
+        conf, err = self.wifi_conf("sae", "wpa3 secret", hidden=True, conf_only=False)
+        self.assertNotIn("wpa3 secret", conf)
+        self.assertNotIn("network={", conf)
+        self.assertFalse(os.path.exists(self.T + "/wpa.plain"))
+        self.assertNotIn("wpa3 secret", slurp(self.T + "/inetrec.log"))
         conf, _ = self.wifi_conf("open", "")
         self.assertIn("key_mgmt=NONE", conf)
         conf, err = self.wifi_conf("psk", "short")
@@ -717,6 +802,25 @@ class Theme(unittest.TestCase):
         r = erase.find("input/restrict")
         self.assertEqual((r.get("minlen"), r.get("maxlen")), ("5", "5"))
 
+    def test_list_selection_cleared_before_list_pages(self):
+        # a re-tap of the same entry must count as "modified": the selection is emptied first
+        need = {"inetrec_builds": "tw_inetrec_buildsel=", "inetrec_wifi_list": "tw_inetrec_netsel="}
+        checked = 0
+        for el in self.root.iter():
+            if el.tag == "action" and el.get("function"):
+                continue
+            acts = el.findall("action[@function]") + el.findall("actions/action[@function]")
+            for i, a in enumerate(acts):
+                if a.get("function") != "page":
+                    continue
+                target = (a.text or "").strip()
+                before = {(x.text or "").strip() for x in acts[:i] if x.get("function") == "set"}
+                wanted = list(need.values()) if target == "%tw_inetrec_next%" else [need.get(target)]
+                for w in filter(None, wanted):
+                    checked += 1
+                    self.assertIn(w, before, f"<{el.tag}> opens {target} without {w}")
+        self.assertGreaterEqual(checked, 6)
+
     def test_logo_is_the_experience_mark(self):
         b = slurp(pack.DEFAULT_LOGO, "rb")
         self.assertEqual(b[:8], b"\x89PNG\r\n\x1a\n")
@@ -837,6 +941,37 @@ class Packing(unittest.TestCase):
             pack.main(["pack", self.base, os.path.join(self.d, "big.img"), "--tools", self.tools])
 
 
+# ------------------------------------------------------------------ stock eRecovery pins
+
+class StockErecovery(unittest.TestCase):
+    def setUp(self):
+        self.js = load(os.path.join(REPO, "scripts", "twrp", "jkm_stock.py"), "jkm_stock")
+
+    def test_pins_agree(self):
+        P = self.js.PINS
+        # 9.1.0.373: hashed from Huawei's package; eRecovery items equal the recovery/kernel ones
+        self.assertEqual(P["ERECOVERY_RAMDIS"], P["RECOVERY_RAMDISK"])
+        self.assertEqual(P["ERECOVERY_VENDOR"], P["RECOVERY_VENDOR"])
+        engine = slurp(ENGINE)
+        self.assertIn(f"STOCK_KERNEL_SHA={P['ERECOVERY_KERNEL']}\n", engine)
+        doc = slurp(os.path.join(REPO, "docs", "releases", "jkm-lx2-internet-recovery.md"))
+        self.assertIn(P["ERECOVERY_RAMDIS"], doc)
+        self.assertIn("jkm_stock.py erecovery", doc)
+
+    def test_update_app_walk_finds_erecovery_items(self):
+        def item(name, data):
+            hdr = struct.pack("<III8sII16s16s16s16sHHH", 0xA55AAA55, 98 + 4, 1, b"HW7x27", 0, len(data),
+                              b"2021.12.01", b"00.00.00", name.encode().ljust(16, b"\0"), b"", 0, 0x1000, 0)
+            pad = (4 - (98 + 4 + len(data)) % 4) % 4
+            return hdr + b"\0" * 4 + data + b"\0" * pad
+        blob = b"\0" * 92 + b"".join(item(n, d) for n, d in (
+            ("KERNEL", b"k" * 10), ("ERECOVERY_KERNEL", b"k" * 10), ("ERECOVERY_RAMDIS", b"r" * 7),
+            ("ERECOVERY_VENDOR", b"v" * 5), ("ERECOVERY_VBMETA", b"m" * 3), ("SUPER", b"s" * 9)))
+        got = self.js.update_app_items(io.BytesIO(blob), set(self.js.ERECOVERY_ITEMS))
+        self.assertEqual(got["ERECOVERY_RAMDIS"], b"r" * 7)
+        self.assertEqual(sorted(got), sorted(self.js.ERECOVERY_ITEMS))
+
+
 # ------------------------------------------------------------------ workflow
 
 class Workflow(unittest.TestCase):
@@ -851,8 +986,23 @@ class Workflow(unittest.TestCase):
         # the push trigger only registers the workflow: every job runs on workflow_dispatch only
         self.assertRegex(self.text, r"\n  push:\n    paths:\n      - \"\.github/workflows/jkm-lx2-internet-recovery\.yml\"\n")
         jobs = re.findall(r"\n  ([a-z_-]+):\n(?:    .*\n)*?    runs-on:", self.text)
-        self.assertEqual(sorted(jobs), ["build", "tools"])
+        self.assertEqual(sorted(jobs), ["build", "publish", "tools"])
         self.assertEqual(self.text.count("if: ${{ github.event_name == 'workflow_dispatch' }}"), 2)
+        self.assertIn("if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}", self.text)
+
+    def test_least_privilege(self):
+        # read-only token everywhere; write only in the publish job, which needs the build job
+        self.assertRegex(self.text, r"\npermissions:\n  contents: read\n")
+        self.assertEqual(self.text.count("contents: write"), 1)
+        pub = self.text[self.text.index("\n  publish:\n"):]
+        self.assertIn("    needs: build\n", pub)
+        self.assertIn("    permissions:\n      contents: write\n", pub)
+        self.assertNotIn("\n  tools:\n", pub)
+        self.assertNotIn("\n  build:\n", pub)
+        self.assertEqual(self.text.count("uses: actions/checkout@"), 3)
+        self.assertEqual(self.text.count("persist-credentials: false"), 3)
+        self.assertEqual(self.text.count("GH_TOKEN"), 1)
+        self.assertGreater(self.text.index("GH_TOKEN"), self.text.index("\n  publish:\n"))
 
     def test_publishes_only_its_prerelease(self):
         self.assertIn("  TAG: jkm-lx2-internet-recovery\n", self.text)

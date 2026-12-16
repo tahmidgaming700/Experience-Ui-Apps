@@ -14,6 +14,10 @@
   runs. End-of-operation actions run inside that busy thread, so they never start a threaded
   batch (directly or through the page-load action of the page they open): every flash/wipe/cmd
   starts from a tap or an Enter key. inetrec_step is only opened from taps or Enter keys.
+
+  List pages: tw_inetrec_buildsel / tw_inetrec_netsel are set empty before their list page
+  opens, so tapping the same entry again always counts as a change ("modified"). TWRP's
+  fileselector also clears its data variable on page load; this does not rely on that.
 -->
 <recovery>
 	<resources>
@@ -55,6 +59,7 @@
 		<variable name="tw_inetrec_meta" value=""/>
 		<variable name="tw_inetrec_mode" value=""/>
 		<variable name="tw_inetrec_compat" value=""/>
+		<variable name="tw_inetrec_tested" value=""/>
 		<variable name="tw_inetrec_changelog" value=""/>
 		<variable name="tw_inetrec_extra" value=""/>
 		<variable name="tw_inetrec_target" value=""/>
@@ -96,6 +101,7 @@
 				<placement x="%indent%" y="%inetrec_btn_row1_y%"/>
 				<text>Wi-Fi</text>
 				<actions>
+					<action function="mount">/external_sd</action>
 					<action function="set">tw_inetrec_running=Starting Wi-Fi and scanning...</action>
 					<action function="set">tw_inetrec_next=inetrec_wifi_list</action>
 					<action function="set">tw_filename=/inetrec/engine/wifi_scan.zip</action>
@@ -241,6 +247,8 @@
 					<action function="set">tw_inetrec_netdir=/tmp/inetrec/ui/nets</action>
 					<action function="set">tw_inetrec_builddir=/inetrec/ui/empty</action>
 					<action function="set">tw_inetrec_builddir=/tmp/inetrec/ui/builds</action>
+					<action function="set">tw_inetrec_netsel=</action>
+					<action function="set">tw_inetrec_buildsel=</action>
 					<action function="page">%tw_inetrec_next%</action>
 				</actions>
 			</action>
@@ -316,6 +324,7 @@
 				<placement x="%center_x%" y="%inetrec_bottom_btn_y%"/>
 				<text>Scan again</text>
 				<actions>
+					<action function="mount">/external_sd</action>
 					<action function="set">tw_inetrec_running=Scanning...</action>
 					<action function="set">tw_inetrec_next=inetrec_wifi_list</action>
 					<action function="set">tw_filename=/inetrec/engine/wifi_scan.zip</action>
@@ -363,7 +372,10 @@
 
 			<action>
 				<touch key="back"/>
-				<action function="page">inetrec_wifi_list</action>
+				<actions>
+					<action function="set">tw_inetrec_netsel=</action>
+					<action function="page">inetrec_wifi_list</action>
+				</actions>
 			</action>
 		</page>
 
@@ -430,6 +442,7 @@
 				<data name="tw_inetrec_psk" mask="*" maskvariable="tw_inetrec_psk_display"/>
 				<restrict minlen="0" maxlen="64"/>
 				<actions>
+					<action function="mount">/external_sd</action>
 					<action function="exportvar">tw_inetrec_hidden</action>
 					<action function="exportvar">tw_inetrec_hssid</action>
 					<action function="exportvar">tw_inetrec_hsec</action>
@@ -455,6 +468,7 @@
 				<actions>
 					<action function="set">tw_inetrec_psk=</action>
 					<action function="set">tw_inetrec_psk_display=</action>
+					<action function="set">tw_inetrec_netsel=</action>
 					<action function="page">inetrec_wifi_list</action>
 				</actions>
 			</action>
@@ -490,6 +504,7 @@
 					<action function="importvar">tw_inetrec_meta</action>
 					<action function="importvar">tw_inetrec_mode</action>
 					<action function="importvar">tw_inetrec_compat</action>
+					<action function="importvar">tw_inetrec_tested</action>
 					<action function="importvar">tw_inetrec_changelog</action>
 					<action function="importvar">tw_inetrec_extra</action>
 					<action function="importvar">tw_inetrec_err</action>
@@ -517,6 +532,7 @@
 				<font resource="font_s"/>
 				<text>%tw_inetrec_err%</text>
 				<text>%tw_inetrec_compat%</text>
+				<text>%tw_inetrec_tested%</text>
 				<text>%tw_inetrec_meta%</text>
 				<text> </text>
 				<text>%tw_inetrec_changelog%</text>
@@ -527,7 +543,10 @@
 			<button style="main_button_half_height">
 				<placement x="%indent%" y="%inetrec_bottom_btn_y%"/>
 				<text>Back</text>
-				<action function="page">inetrec_builds</action>
+				<actions>
+					<action function="set">tw_inetrec_buildsel=</action>
+					<action function="page">inetrec_builds</action>
+				</actions>
 			</button>
 
 			<!-- keeps data: download straight away -->
@@ -563,7 +582,10 @@
 
 			<action>
 				<touch key="back"/>
-				<action function="page">inetrec_builds</action>
+				<actions>
+					<action function="set">tw_inetrec_buildsel=</action>
+					<action function="page">inetrec_builds</action>
+				</actions>
 			</action>
 		</page>
 
@@ -579,6 +601,7 @@
 				<placement x="%indent%" y="%row2_y%" w="%content_width%" h="640"/>
 				<font resource="font_s"/>
 				<text>%tw_inetrec_compat%.</text>
+				<text>%tw_inetrec_tested%</text>
 				<text>Internal storage (photos, downloads), apps and accounts are deleted. Back up what you need first (Classic TWRP, Backup, to the microSD card). The microSD card is not erased.</text>
 			</textbox>
 
@@ -634,6 +657,7 @@
 				<text>%tw_inetrec_title%</text>
 				<text>%tw_inetrec_target%</text>
 				<text>%tw_inetrec_compat%</text>
+				<text>%tw_inetrec_tested%</text>
 				<text> </text>
 				<text>%tw_inetrec_extra%</text>
 			</textbox>

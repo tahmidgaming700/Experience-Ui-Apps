@@ -12,6 +12,14 @@ Nothing here executes firmware code: files are only parsed and hashed.
         touch daemon) and stock.json (partition sizes from the GPT + stock recovery header).
       --zip reads a local copy of update_full_base.zip instead of the CDN.
 
+  jkm_stock.py erecovery OUT_DIR [--zip LOCAL_ZIP]
+      Same source, a longer read (the first ~200 MB of UPDATE.APP): writes the stock Huawei
+      eRecovery images ERECOVERY_RAMDIS.img, ERECOVERY_KERNEL.img, ERECOVERY_VENDOR.img and
+      ERECOVERY_VBMETA.img, each checked against its sha256 pin. On 9.1.0.373 ERECOVERY_RAMDIS
+      is byte-identical to RECOVERY_RAMDISK, ERECOVERY_KERNEL to KERNEL and ERECOVERY_VENDOR to
+      RECOVERY_VENDOR (the pins below are equal). Use ERECOVERY_RAMDIS.img to put Huawei
+      eRecovery back after Internet Recovery (fastboot flash erecovery_ramdisk ...).
+
   jkm_stock.py check IMAGE STOCK_JSON [--report REPORT.json] [--require-skin] [--partition erecovery_ramdisk]
       Static checks of a built recovery_ramdisk image against the stock firmware facts:
       header layout, size vs. the recovery_ramdisk partition (or --partition erecovery_ramdisk,
@@ -41,7 +49,14 @@ PINS = {
     "RECOVERY_RAMDISK": "0d50aafaab5272b9970fcd6458a5459e03528e479905d8a179cdbec97fd92cc9",
     "RECOVERY_VENDOR": "90026949fc7bef8ef661888ce0513071b891c8fbcf1d91836e457ad55d501733",
     "libc_secshared.so": "e2760ae352fc91041254b20f1e8b9e7ac66bbfb8de43e03149e06a7b46c3e218",
+    # Huawei eRecovery items of the same package (read with `erecovery`; hashed from the CDN
+    # package on 2026-12-16). UPDATE.APP names the ramdisk item ERECOVERY_RAMDIS (16 bytes max).
+    "ERECOVERY_RAMDIS": "0d50aafaab5272b9970fcd6458a5459e03528e479905d8a179cdbec97fd92cc9",
+    "ERECOVERY_KERNEL": "67af454fe8402a9bed93adde38a8e60cdfda3020170cb2121655e8449f55bac7",
+    "ERECOVERY_VENDOR": "90026949fc7bef8ef661888ce0513071b891c8fbcf1d91836e457ad55d501733",
+    "ERECOVERY_VBMETA": "a2c8bdfc92032d4275c06a1bff409bfea47d73e1fa87f18ff3a63189b292793b",
 }
+ERECOVERY_ITEMS = ("ERECOVERY_RAMDIS", "ERECOVERY_KERNEL", "ERECOVERY_VENDOR", "ERECOVERY_VBMETA")
 SECSHARED_PATH = "system/lib64/libc_secshared.so"   # inside the stock recovery ramdisk
 UA = "Mozilla/5.0 (X11; Linux x86_64) firmware-fetch"
 
@@ -372,6 +387,27 @@ def cmd_fetch(out, local_zip=None):
     print(f"recovery_ramdisk partition: {rp} bytes; stock header: base {h['base']} page {h['page_size']}")
 
 
+def cmd_erecovery(out, local_zip=None):
+    """Write the stock eRecovery images (sha256-pinned) for restoring Huawei eRecovery."""
+    os.makedirs(out, exist_ok=True)
+    src = Local(local_zip) if local_zip else Http(URL)
+    size = src.size()
+    if size != ZIP_SIZE:
+        die(f"package size {size} != expected {ZIP_SIZE}")
+    ents = zip_entries(src, size)
+    if "UPDATE.APP" not in ents:
+        die("UPDATE.APP missing from the package")
+    e = ents["UPDATE.APP"]
+    rd = Inflate(src.stream(member_data_offset(src, e), e["csize"]), e["method"])
+    items = update_app_items(rd, set(ERECOVERY_ITEMS))
+    for name in ERECOVERY_ITEMS:
+        data = items[name]
+        if sha256(data) != PINS[name]:
+            die(f"{name} sha256 mismatch: {sha256(data)}")
+        open(os.path.join(out, name + ".img"), "wb").write(data)
+        print(f"{name} ok ({len(data)} bytes, sha256 {PINS[name]})")
+
+
 def part_size(parts, name):
     for p in parts:
         if p["name"] in (name, name + "_a"):
@@ -550,6 +586,8 @@ def main(a):
         sys.exit(__doc__)
     if a[0] == "fetch" and len(a) in (2, 4):
         return cmd_fetch(a[1], a[3] if len(a) == 4 and a[2] == "--zip" else None)
+    if a[0] == "erecovery" and len(a) in (2, 4):
+        return cmd_erecovery(a[1], a[3] if len(a) == 4 and a[2] == "--zip" else None)
     if a[0] == "gpt" and len(a) == 2:
         return cmd_gpt(a[1])
     if a[0] == "check" and len(a) >= 3:

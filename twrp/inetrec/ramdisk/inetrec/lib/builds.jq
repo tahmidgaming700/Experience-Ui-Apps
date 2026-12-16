@@ -7,11 +7,13 @@
 # Anything else is refused. Written without regular expressions (the static jq on the phone is
 # built without oniguruma).
 #
-# Output, one line per build, 17 tab-separated fields, never empty ("-" = none):
+# Output, one line per build, 19 tab-separated fields, never empty ("-" = none):
 #   key src channel title android size sha256 url data from_sdk exp_ui self_erasing status reason
-#   changelog extra date
-#   data:   keep | erase | unknown (schema 1 does not say)
-#   status: ok | refuse (refuse: shown, but cannot be installed; reason says why)
+#   changelog extra date boot_tested sdk
+#   data:        keep | erase | unknown (schema 1 does not say)
+#   status:      ok | refuse (refuse: shown, but cannot be installed; reason says why)
+#   boot_tested: yes | no | - (the manifest's boot_tested: true only after a recorded boot)
+#   sdk:         the build's own Android API level, or -
 # Errors: lines starting with "#ERR<TAB>". Entries with a bad url/sha256/size are dropped with
 # an #ERR line: they are never offered.
 
@@ -62,7 +64,10 @@ def row($src; $channel; $b; $url; $sha; $size; $data; $schema):
       (($problems | join("; ")) | clean | cap(400) | nz),
       (($b.changelog // "") | clean | cap(3900) | nz),
       ((if ($b.extra_flash | type) == "array" then ($b.extra_flash | map(clean) | join(" | ")) else "" end) | cap(3900) | nz),
-      (($b.date // "") | clean | cap(20) | nz)
+      (($b.date // "") | clean | cap(20) | nz),
+      (if $b.boot_tested == true then "yes" elif $b.boot_tested == false then "no" else "-" end),
+      (if ($b.sdk | type) == "number" and $b.sdk == ($b.sdk | floor) and $b.sdk > 0 and $b.sdk < 1000
+       then ($b.sdk | tostring) else "-" end)
     ] | join("\t");
 
 def entry($src; $prefix; $channel; $b; $schema):

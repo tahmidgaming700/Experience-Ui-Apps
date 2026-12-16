@@ -18,6 +18,7 @@
 #   INETREC_ROOT (/inetrec)  INETREC_TMP (/tmp/inetrec)  INETREC_SD (/external_sd)
 #   INETREC_BYNAME (/dev/block/bootdevice/by-name)  INETREC_NO_SETTIME=1 (never set the clock)
 #   INETREC_NO_MOUNT=1 (do not mount partitions)  INETREC_WIFI_WAIT (20: seconds to wait for wlan0)
+#   INETREC_WIFI_CONF_ONLY=1 (wifi_connect stops after writing wpa.conf)
 set -u
 umask 077
 
@@ -73,7 +74,11 @@ ui() {
   log "$*"
 }
 setp() { [ -n "$OUTFD" ] && printf 'set_progress %s\n' "$1" >&"$OUTFD"; return 0; }
-die() { rm -f "$VARS/tw_inetrec_psk"; ui "ERROR: $*"; setout tw_inetrec_err "$*"; exit 1; }
+die() {
+  rm -f "$VARS/tw_inetrec_psk"
+  if [ -e "$T/wpa.plain" ]; then wpa_base; rm -f "$T/wpa.plain"; fi
+  ui "ERROR: $*"; setout tw_inetrec_err "$*"; exit 1
+}
 
 # One line for the theme (importvar reads the first line, at most 4096 bytes).
 setout() {
@@ -146,6 +151,24 @@ settime() {
 
 net_ready() { [ -s "$T/iface" ] && [ -s "$T/dns" ]; }
 
+# A release download of this repository: GitHub answers with a redirect to a signed,
+# short-lived URL on one of its download hosts. Prints "<code> <url>": code 302 and the
+# checked URL, or the HTTP code and nothing. Returns 1 for a redirect to another host.
+gh_location() { # release URL
+  r=$(https -sS -o /dev/null -w '%{http_code} %{redirect_url}' --max-redirs 0 --max-time 60 "$1" 2>> "$LOG")
+  code=${r%% *}; loc=${r#* }; [ "$loc" = "$r" ] && loc=""
+  case "$code" in
+    301|302|303|307|308) ;;
+    *) printf '%s \n' "${code:-000}"; return 0 ;;
+  esac
+  host=$(printf '%s' "$loc" | sed -n 's#^https://\([A-Za-z0-9.-]*\)/.*#\1#p')
+  for h in $REDIRECT_HOSTS; do
+    if [ "$host" = "$h" ]; then printf '302 %s\n' "$loc"; return 0; fi
+  done
+  printf 'bad %s\n' "${host:-?}"
+  return 1
+}
+
 dhcp() { # iface
   rm -f "$T/dns" "$T/lease"
   ip link set "$1" up 2>/dev/null
@@ -216,8 +239,10 @@ EOF
 wifi_start() {
   wifi_prepare
   if ! wifi_power; then
-    diag_save "wifi"
-    die "Wi-Fi did not start (no wlan0). Diagnostics were saved to the microSD card (InternetRecovery/). Try USB tethering instead."
+    if diag_save "wifi"; then
+      die "Wi-Fi did not start (no wlan0). Diagnostics were saved to the microSD card (InternetRecovery/). Try USB tethering instead."
+    fi
+    die "Wi-Fi did not start (no wlan0). Insert a microSD card and tap Diagnostics to save a report. Try USB tethering instead."
   fi
   ip link set wlan0 up 2>/dev/null
   if ! wpacli ping >/dev/null 2>&1; then
@@ -226,7 +251,10 @@ wifi_start() {
     "$WPAS" -B -i wlan0 -D nl80211 -c "$T/wpa.conf" -P "$T/wpa.pid" -f "$T/wpa.log" >> "$LOG" 2>&1
     i=0
     while [ $i -lt 10 ] && ! wpacli ping >/dev/null 2>&1; do sleep 1; i=$((i + 1)); done
-    wpacli ping >/dev/null 2>&1 || { diag_save "wpa"; die "wpa_supplicant did not start (see diagnostics on the microSD card)."; }
+    if ! wpacli ping >/dev/null 2>&1; then
+      diag_save "wpa" && die "wpa_supplicant did not start (diagnostics were saved to the microSD card)."
+      die "wpa_supplicant did not start. Insert a microSD card and tap Diagnostics to save a report."
+    fi
   fi
 }
 
@@ -309,7 +337,7 @@ cmd_wifi_connect() {
     sec=$(getvar tw_inetrec_hsec)
     label="hidden network"
   else
-    sel=$(getvar tw_inetrec_netsel); idx=${sel##*/}; idx=$(printf '%s' "$idx" | cut -c1-2)
+    idx=$(list_idx "$(getvar tw_inetrec_netsel)")
     isnum "$idx" || die "Pick a network from the list first."
     line=$(awk -F'\t' -v i="$idx" '$1 == i' "$T/nets.tsv" 2>/dev/null)
     [ -n "$line" ] || die "That network is no longer in the list; scan again."
@@ -317,6 +345,7 @@ cmd_wifi_connect() {
   fi
   case "$hex" in ''|*[!0-9a-f]*) die "Bad network name." ;; esac
   pw="$VARS/tw_inetrec_psk"
+  rm -f "$T/wpa.plain"
   {
     cat <<EOF
 ctrl_interface=DIR=$T/wpa
@@ -351,11 +380,13 @@ EOF
         if [ -n "$psk" ]; then
           printf '\tkey_mgmt=WPA-PSK\n\tieee80211w=1\n\tpsk=%s\n' "$psk"
         else
+          : > "$T/wpa.plain"
           printf '\tkey_mgmt=WPA-PSK\n\tieee80211w=1\n\tpsk="%s"\n' "$(cat "$pw")"
         fi ;;
       sae)
         [ -s "$pw" ] || die "Type the password first."
         [ "$(tr -d '\n\r' < "$pw" | wc -c)" -eq "$(filesize "$pw")" ] || die "The password cannot contain line breaks."
+        : > "$T/wpa.plain"   # SAE needs the password itself: see the scrub below
         printf '\tkey_mgmt=SAE\n\tieee80211w=2\n\tsae_password="%s"\n' "$(cat "$pw")" ;;
       *)
         die "This network's security (enterprise/WEP/OWE) is not supported. Use a WPA2/WPA3 password network or USB tethering." ;;
@@ -364,6 +395,8 @@ EOF
   } > "$T/wpa.conf.new"
   rm -f "$pw"
   chmod 600 "$T/wpa.conf.new" && mv -f "$T/wpa.conf.new" "$T/wpa.conf"
+  # tests only: stop here so the written config can be checked (never set on the phone)
+  [ "${INETREC_WIFI_CONF_ONLY:-0}" = 1 ] && { rm -f "$T/wpa.plain"; log "wifi config written (test)"; exit 0; }
   wifi_start
   ui "Connecting to $label..."
   wpacli reconfigure >/dev/null 2>&1
@@ -373,6 +406,10 @@ EOF
     [ "$st" = COMPLETED ] && break
     sleep 1; i=$((i + 1))
   done
+  # A WPA3 password (or a WPA2 one for an SSID with a NUL or newline byte) had to be written as plain text
+  # (RAM, 0600). wpa_supplicant has read it by now and keeps it in memory, so the file goes back
+  # to the base config without any network.
+  if [ -e "$T/wpa.plain" ]; then wpa_base; rm -f "$T/wpa.plain"; fi
   if [ "$st" != COMPLETED ]; then
     reason=$(grep -o 'reason=[0-9]*\|WRONG_KEY\|auth_failures=[0-9]*' "$T/wpa.log" 2>/dev/null | tail -n 1)
     die "Could not join $label (state $st${reason:+, $reason}). Check the password."
@@ -413,7 +450,14 @@ sysinfo() {
     break
   done
   [ "$ok" = 1 ] && umount "$T/sys" 2>/dev/null
-  printf 'sdk=%s\nexp=%s\n' "$sdk" "$exp" > "$T/sysinfo"
+  # Is the shared kernel partition the stock EMUI 9.1 kernel? (PixelOS 14 replaces it.)
+  # stock | other | "" (cannot be read)
+  kern=""
+  if [ -r "$BYNAME/kernel" ]; then
+    k=$(head -c "$STOCK_KERNEL_SIZE" "$BYNAME/kernel" 2>/dev/null | sha256sum | cut -c1-64)
+    if [ "$k" = "$STOCK_KERNEL_SHA" ]; then kern=stock; else kern=other; fi
+  fi
+  printf 'sdk=%s\nexp=%s\nkern=%s\n' "$sdk" "$exp" "$kern" > "$T/sysinfo"
 }
 
 # ------------------------------------------------------------------ manifests -> build list
@@ -423,7 +467,7 @@ MODE_AWK='
 BEGIN { FS = OFS = "\t" }
 function inlist(x, l,   a, n, i) { if (l == "-") return 1; n = split(l, a, ","); for (i = 1; i <= n; i++) if (a[i] == x) return 1; return 0 }
 {
-  data = $9; froms = $10; expui = $11; selferase = $12; status = $13
+  data = $9; froms = $10; expui = $11; selferase = $12; status = $13; bsdk = $19
   if (sdk == "") sys = "the installed system could not be read"
   else { sys = "your system: Android SDK " sdk; if (isexp == 1) sys = sys ", Experience UI" }
   if (status != "ok") { mode = "refuse"; why = "not supported by this Internet Recovery: " $14 }
@@ -437,6 +481,13 @@ function inlist(x, l,   a, n, i) { if (l == "-") return 1; n = split(l, a, ",");
     else if (expui == "true" && isexp != 1) { mode = "format"; why = "ERASES THE PHONE: Format Data runs first, because this build keeps data only when coming from Experience UI (" sys ")" }
     else { mode = "keep"; why = "Keeps your data (" sys ", supported)" }
   } else { mode = "format"; why = "ERASES THE PHONE: Format Data runs first, because Internet Recovery cannot check this build (older manifest format)" }
+  # The updater app offers a build only when from_sdk holds the installed API level. Here it
+  # is still offered (with the phone erased), but the difference is said.
+  if (mode != "refuse" && data != "keep" && sdk != "" && froms != "-" && !inlist(sdk, froms))
+    why = why ". The updater app offers it only from SDK " froms " (" sys ")"
+  # Android 12/13 builds and Experience UI run on the stock EMUI 9.1 kernel; PixelOS 14 replaces it.
+  if (mode != "refuse" && kern == "other" && bsdk != "-" && bsdk + 0 < 34)
+    why = "WARNING: the kernel partition does not hold the stock EMUI 9.1 kernel (PixelOS 14 replaces it), and this Android SDK " bsdk " build may not start without it: use Repair kernel first. " why
   idx = sprintf("%02d", NR)
   print idx, mode, why, $0
 }'
@@ -451,7 +502,10 @@ cmd_fetch() {
   : > "$T/all.tsv"; got=0
   for m in $MANIFESTS; do
     ui "Downloading $m..."
-    if https -fsS -L --max-redirs 3 --max-time 90 --max-filesize 1048576 -o "$T/m/$m" "$MANIFEST_BASE$m" 2>> "$LOG"; then
+    got_loc=$(gh_location "$MANIFEST_BASE$m") || { ui "  refused $m: GitHub redirected to an unexpected host '${got_loc#bad }'."; continue; }
+    loc=${got_loc#302 }
+    if [ "${got_loc%% *}" = 302 ] && [ -n "$loc" ] \
+      && https -fsS --max-redirs 0 --max-time 90 --max-filesize 1048576 -o "$T/m/$m" "$loc" 2>> "$LOG"; then
       "$JQ" -r -f "$R/lib/builds.jq" --arg src "$m" --arg prefix "$PREFIX" --arg device "$DEVICE" "$T/m/$m" \
         > "$T/m/$m.tsv" 2>> "$LOG" || { ui "  $m is not valid JSON; skipped."; continue; }
       grep '^#ERR' "$T/m/$m.tsv" | cut -f2- | while IFS= read -r e; do ui "  skipped: $e"; done
@@ -463,7 +517,13 @@ cmd_fetch() {
   done
   [ $got -gt 0 ] || die "No manifest could be downloaded. Check the connection and the clock ($(date -u))."
   # the same zip can be listed by several manifests: keep the first (richest) entry
-  awk -F'\t' '!seen[$1]++' "$T/all.tsv" | awk -v sdk="$sdk" -v isexp="$exp" "$MODE_AWK" > "$T/builds.tsv"
+  kern=$(sed -n 's/^kern=//p' "$T/sysinfo")
+  [ "$kern" = other ] && ui "The kernel partition does not hold the stock EMUI 9.1 kernel."
+  # The list index has two digits: at most 99 builds are offered.
+  awk -F'\t' '!seen[$1]++' "$T/all.tsv" > "$T/uniq.tsv"
+  total=$(wc -l < "$T/uniq.tsv" | tr -d ' ')
+  [ "$total" -gt 99 ] && ui "The manifests list $total builds; only the first 99 are shown."
+  head -n 99 "$T/uniq.tsv" | awk -v sdk="$sdk" -v isexp="$exp" -v kern="$kern" "$MODE_AWK" > "$T/builds.tsv"
   rm -rf "$T/ui/builds"; mkdir -p "$T/ui/builds"
   n=0
   while IFS="$(printf '\t')" read -r idx mode _why _key src ch title android size rest; do
@@ -481,11 +541,18 @@ field() { printf '%s\n' "$1" | cut -f"$2"; }
 
 # builds.tsv fields: 1 idx 2 mode 3 why 4 key 5 src 6 channel 7 title 8 android 9 size 10 sha256
 # 11 url 12 data 13 from_sdk 14 exp_ui 15 self_erasing 16 status 17 reason 18 changelog 19 extra 20 date
+# 21 boot_tested 22 sdk
+
+# A list entry is "NN  label": the index is exactly the two digits before two spaces.
+list_idx() { # selected path
+  n=${1##*/}
+  case "$n" in [0-9][0-9]"  "*) printf '%s' "$n" | cut -c1-2 ;; *) return 0 ;; esac
+}
 cmd_pick_build() {
   # nothing from an earlier choice may survive a failed pick
   rm -f "$T/picked" "$T/job"
-  for v in title meta mode compat changelog extra target; do rm -f "$VARS/tw_inetrec_$v.out"; done
-  sel=$(getvar tw_inetrec_buildsel); idx=$(printf '%s' "${sel##*/}" | cut -c1-2)
+  for v in title meta mode compat tested changelog extra target; do rm -f "$VARS/tw_inetrec_$v.out"; done
+  idx=$(list_idx "$(getvar tw_inetrec_buildsel)")
   isnum "$idx" || die "Pick a build from the list."
   row=$(row_by_idx "$idx"); [ -n "$row" ] || die "That build is no longer listed; reload the list."
   printf '%s\n' "$idx" > "$T/picked"
@@ -495,6 +562,11 @@ cmd_pick_build() {
   setout tw_inetrec_meta "$(human "$(field "$row" 9)") - $(field "$row" 20) - from $(field "$row" 5)"
   setout tw_inetrec_mode "$(field "$row" 2)"
   setout tw_inetrec_compat "$(field "$row" 3)"
+  case $(field "$row" 21) in
+    yes) setout tw_inetrec_tested "Boot-tested: yes (the manifest records a boot on a JKM-LX2)." ;;
+    no) setout tw_inetrec_tested "NOT BOOT-TESTED: nobody has confirmed that this build starts on a JKM-LX2." ;;
+    *) setout tw_inetrec_tested "Boot-tested: unknown (the manifest does not say)." ;;
+  esac
   setout tw_inetrec_changelog "$(field "$row" 18)"
   x=$(field "$row" 19); [ "$x" = - ] && x="(no extra steps)"
   setout tw_inetrec_extra "After installing: $x"
@@ -601,16 +673,13 @@ cmd_download() {
     [ $attempt -le $MAX_ATTEMPTS ] || die "Download failed after $MAX_ATTEMPTS attempts. Run it again to resume."
     # GitHub answers with a redirect to a signed, short-lived URL: take a fresh one each time
     # and accept only GitHub's download hosts.
-    r=$(https -sS -o /dev/null -w '%{http_code} %{redirect_url}' --max-redirs 0 --max-time 60 "$url" 2>> "$LOG")
+    r=$(gh_location "$url") || die "Refused: GitHub redirected to an unexpected host '${r#bad }'."
     code=${r%% *}; loc=${r#* }
     case "$code" in
-      301|302|303|307|308) ;;
+      302) [ -n "$loc" ] || { ui "No download address from GitHub (attempt $attempt); retrying..."; sleep 5; continue; } ;;
       404) die "The file is not on GitHub any more (404). Reload the list." ;;
       *) ui "GitHub answered '$code' (attempt $attempt); retrying..."; sleep $((attempt * 5 > 60 ? 60 : attempt * 5)); continue ;;
     esac
-    host=$(printf '%s' "$loc" | sed -n 's#^https://\([A-Za-z0-9.-]*\)/.*#\1#p')
-    ok=0; for h in $REDIRECT_HOSTS; do [ "$host" = "$h" ] && ok=1; done
-    [ $ok = 1 ] || die "Refused: GitHub redirected to an unexpected host '${host:-?}'."
     [ $have -gt 0 ] && ui "Resuming at $(human "$have") (attempt $attempt)..." || ui "Downloading (attempt $attempt)..."
     if [ "$have" -gt 0 ]; then
       https -fsS -C - --speed-limit 4096 --speed-time 60 --max-redirs 0 -o "$part" "$loc" 2>> "$LOG" &
@@ -660,7 +729,7 @@ cmd_verify() {
   case "$name" in ''|*[!A-Za-z0-9._-]*|.*) die "Bad job." ;; esac
   target="$DLDIR/$name"
   queued=$(getvar tw_inetrec_target)
-  [ -z "$queued" ] || [ "$queued" = "$target" ] || die "Refused: the queued file is not the verified download."
+  [ "$queued" = "$target" ] || die "Refused: the queued file (${queued:-none}) is not the verified download $target; nothing was installed."
   [ -f "$target" ] || die "The download is gone from the microSD card ($target)."
   printf 'progress 1.0 0\n' >&"${OUTFD:-1}"
   ui "Checking $name once more before installing..."
@@ -699,8 +768,8 @@ cmd_kernel() {
 
 # ------------------------------------------------------------------ diagnostics
 
-diag_save() { # tag
-  sd_ready || return 0
+diag_save() { # tag; returns 1 when there is no microSD card to save to
+  sd_ready || { log "diagnostics ($1) not saved: no microSD card"; return 1; }
   f="$DLDIR/diag-$(date -u +%Y%m%d-%H%M%S)-$1.txt"
   {
     echo "Internet Recovery diagnostics ($1), $(date -u)"; cat "$R/etc/version" 2>/dev/null
@@ -718,7 +787,7 @@ diag_save() { # tag
   ui "Diagnostics saved: $f"
 }
 
-cmd_diag() { sd_ready || die "Insert a microSD card."; diag_save manual; }
+cmd_diag() { diag_save manual || die "Insert a microSD card."; }
 
 # ------------------------------------------------------------------ boot service
 

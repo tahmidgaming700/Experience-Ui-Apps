@@ -27,9 +27,10 @@ The home screen (the logo, then seven buttons):
   does not work.
 - **Reinstall OS**: reads the OTA manifests published in this repository
   (`pixel-experience-jkm-lx2.json`, `experience-ui-11-jkm-lx2.json`,
-  `experience-ui-12-jkm-lx2.json`, release `ota`), shows every build for `jkm-lx2` with its
-  size, date, changelog and extra steps, and says before anything happens whether installing it
-  **keeps your data** or **erases the phone**:
+  `experience-ui-12-jkm-lx2.json`, release `ota`), shows every build for `jkm-lx2` (at most
+  99) with its size, date, changelog, extra steps and whether it was **boot-tested** (the
+  manifest's `boot_tested`; today every published build says *not boot-tested*), and says
+  before anything happens whether installing it **keeps your data** or **erases the phone**:
   - *keeps data* only when the manifest says so and the installed system matches its
     conditions (Android version, Experience UI or not);
   - *erases the phone* (TWRP **Format Data**, the only safe wipe of this phone's encrypted
@@ -37,9 +38,15 @@ The home screen (the logo, then seven buttons):
     manifest is in the older format that cannot say. You must type `ERASE` to go on.
   Builds the manifest marks in a way this recovery cannot handle are listed as "not supported"
   and cannot be installed.
+  Unlike the updater app, it also offers builds whose `requires.from_sdk` does not include the
+  installed Android version (a recovery is for phones that no longer start): those always
+  erase the phone, and the details say that the app would not offer them. When the kernel
+  partition does not hold the stock EMUI 9.1 kernel (PixelOS 14 replaces it), the details of
+  every Android 12/13 or Experience UI build warn to run **Repair kernel** first.
 - **Repair kernel**: writes the stock EMUI 9.1 kernel back (from `erecovery_kernel` when it is
   that exact kernel, else from a `backup-kernel-stock-*.img` on the microSD card). Type `KERNEL`.
-- **Diagnostics**: saves network/Wi-Fi state and logs to the microSD card (no passwords).
+- **Diagnostics**: saves network/Wi-Fi state and logs to the microSD card (no passwords). If
+  Wi-Fi fails to start and a card is mounted, a report is saved automatically.
 - **Classic TWRP**: the normal ExperienceTWRP menus (backup, wipe, install, file manager...).
   Finishing an action there returns to this home screen.
 - **Reboot**: system, recovery, bootloader or power off (TWRP's reboot menu).
@@ -50,10 +57,16 @@ An interrupted download resumes where it stopped.
 ## How the download is checked
 
 - Only HTTPS, TLS 1.2 or newer, certificates checked against the Mozilla CA list built into
-  the image. The clock is set from two servers first when it is off (TLS needs a sane clock).
+  the image. TLS needs a sane clock, so when the clock is more than 5 minutes off it is set
+  from the `Date` header of two servers (github.com and cloudflare.com) that must agree within
+  2 minutes. That request is **plain HTTP** (no certificate can be checked before the clock is
+  right), so someone controlling your network could move the clock, but only to a time
+  between one day before this image was built and 10 years after. Certificates are still
+  checked; the clock only decides whether an expired or not-yet-valid certificate is accepted.
 - The manifests come from this repository's `ota` release; a build is accepted only if its URL
   is a release download of this repository and the manifest gives its exact size and SHA-256.
-  GitHub's redirect is followed only to GitHub's own download hosts.
+  For the manifests and the zips, GitHub's redirect is followed only to GitHub's own download
+  hosts (`release-assets.githubusercontent.com`, `objects.githubusercontent.com`).
 - After the download the file's size and SHA-256 must equal the manifest's. If not, the file is
   **deleted and nothing is installed**. Right before installing, the zip is checked a second
   time, then TWRP installs it.
@@ -84,10 +97,12 @@ back.
       sha256sum /sdcard/erecovery_ramdisk-backup.img
 
   (the by-name link may be called `erecovery_ramdisk_a` on this phone), then `adb pull` it.
-- **Without either**: on 9.1.0.373 the stock eRecovery ramdisk (`ERECOVERY_RAMDIS` in the
-  official update package) is byte-identical to the stock `RECOVERY_RAMDISK`, sha256
-  `0d50aafaab5272b9970fcd6458a5459e03528e479905d8a179cdbec97fd92cc9`;
-  `python3 scripts/twrp/jkm_stock.py fetch <dir>` downloads and verifies it from Huawei's CDN.
+- **Without either**: `python3 scripts/twrp/jkm_stock.py erecovery <dir>` downloads the stock
+  eRecovery images of 9.1.0.373 from Huawei's CDN (HTTP range requests, about 200 MB read) and
+  checks each against a sha256 pin. `<dir>/ERECOVERY_RAMDIS.img` is the stock
+  `erecovery_ramdisk`, sha256 `0d50aafaab5272b9970fcd6458a5459e03528e479905d8a179cdbec97fd92cc9`
+  (on this firmware it is byte-identical to the stock `RECOVERY_RAMDISK`; both pins are in
+  `jkm_stock.py`). This only matches a phone on 9.1.0.373; a backup of your own phone is better.
 
 ## 2. Flash
 
@@ -108,10 +123,14 @@ back.
 - With the keys: power off, connect a USB cable to a computer or charger, then hold
   **Power + Volume Up**. On Huawei phones of this generation Power + Volume Up *with* USB goes
   to eRecovery and *without* USB to recovery (ExperienceTWRP). **Unverified on this phone.**
-- The phone also enters eRecovery by itself after repeated failed boots.
+- Huawei phones usually enter eRecovery by themselves after repeated failed boots.
+  **Unverified on this phone with this image.**
 
-On start it clears a pending "boot-erecovery" request (and nothing else), so "Reboot > System"
-does not land here again.
+On start it clears a pending `boot-erecovery` command in the `misc` partition (the first 32
+bytes, only when they say exactly that; nothing else), so "Reboot > System" does not land
+here again. **Unverified:** whether the bootloader of this
+phone uses that command, so "Reboot > System" may still come back here; then use
+**Reboot > Recovery** or power off and start normally.
 
 ## 4. Use it
 
@@ -130,8 +149,20 @@ report to `InternetRecovery/` on the card that helps find out why.
 
     fastboot flash erecovery_ramdisk erecovery_ramdisk-backup.img
 
-(or the stock `RECOVERY_RAMDISK` / `ERECOVERY_RAMDIS` image named above). Nothing else is
-changed by this image, so that one command undoes it.
+(or `ERECOVERY_RAMDIS.img` from `jkm_stock.py erecovery`, see above). Flashing this image
+changes only `erecovery_ramdisk`, so that one command puts Huawei eRecovery back.
+
+It does **not** undo what you did while using Internet Recovery. These write to other
+partitions:
+
+| Action | Writes |
+|---|---|
+| Install (Reinstall OS) | whatever the build's zip installs (system, vendor, boot pieces...; see its extra steps) |
+| Erase phone (Format Data) | `userdata` (everything on internal storage) |
+| Repair kernel | `kernel` (the stock kernel, only after typing `KERNEL`; read back and checked) |
+| Start of Internet Recovery | at most 32 bytes of `misc` (see section 3) |
+| Wi-Fi | nothing: the Wi-Fi board config is copied into the RAM-only `/vendor`; the vendor partition is mounted read-only |
+| Classic TWRP | anything TWRP can do (install, wipe, flash images, restore backups) |
 
 ## Risks and unknowns
 
@@ -147,7 +178,13 @@ changed by this image, so that one command undoes it.
   touched. Back up first (Classic TWRP > Backup cannot back up encrypted `/data`; copy your
   files off the phone).
 - **Builds** are only as good as the manifests: compatibility rules come from them, and some
-  builds need extra manual steps that are shown but not performed.
+  builds need extra manual steps that are shown but not performed. No published build is
+  boot-tested yet (the details page says so).
+- **Wi-Fi password**: for WPA2 the key is derived on the phone and the password itself is not
+  written to the Wi-Fi config. A WPA3 password (and a WPA2 password for a network name with a
+  NUL or line-break byte) has to be handed to `wpa_supplicant` as plain text: it is written to
+  `/tmp/inetrec/wpa.conf` (RAM, readable only by root) and removed from it as soon as the
+  connection attempt ends. It never goes to the microSD card, the logs or Diagnostics.
 - You lose Huawei eRecovery's own "download latest version and recovery" until you restore it.
 - This recovery adds no fingerprint or Play Integrity spoofing and changes nothing in the
   builds: it installs each zip exactly as published, and the changelog shown before downloading

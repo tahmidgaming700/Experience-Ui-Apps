@@ -27,11 +27,19 @@ TWRP's console and progress bar through the normal `flash` action).
 - An OS zip is installed only after its size and SHA-256 equal the manifest's, checked after the
   download and again as the first zip of the install batch (`verify` step). A mismatch deletes
   the file.
+- Downloads (manifests and zips) come only from this repository's release URLs; GitHub's
+  redirect is followed by hand (`--max-redirs 0`) and only to GitHub's download hosts.
+- The details page always shows the manifest's `boot_tested`, the data rule and, when the
+  kernel partition is not the stock kernel, a Repair kernel warning for Android 12/13 builds.
 - Erasing needs the typed word `ERASE`. The theme passes what was typed to the engine through
   `exportvar`, and the download step checks the word again before it starts.
 - Threaded TWRP actions (`flash`, `wipe`, `cmd`) start only from a tap or Enter; actions that
   run at the end of an operation only change page (TWRP runs one threaded batch at a time).
   `pack_inetrec.py` checks this (`thread_check`).
+- The list selections (`tw_inetrec_buildsel`, `tw_inetrec_netsel`) are emptied before their
+  list page opens, so tapping the same entry again always opens it.
+- A WPA3 password is the only secret written as plain text (`/tmp/inetrec/wpa.conf`, RAM,
+  0600), and only until the connection attempt ends.
 - Public images use `branding/logo.png` (`pack_inetrec.py check --default-logo`). For a personal
   copy with another logo: `pack_inetrec.py relogo IN.img OUT.img --logo FILE`.
 
