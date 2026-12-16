@@ -1,0 +1,812 @@
+<?xml version="1.0"?>
+<!--
+  Internet Recovery for the Huawei Y9 2019 (JKM-LX2) - TWRP theme pages (unofficial).
+  Added to the ExperienceTWRP theme by scripts/inetrec/pack_inetrec.py: ui.xml includes this
+  file, TWRP's own home page "main2" is renamed "twrp_main" (Classic TWRP button) and the page
+  "main2" below becomes the home page. Engine: /inetrec/bin/inetrec (twrp/inetrec/ramdisk).
+  exportvar/importvar are GUI actions added by twrp/inetrec/patches/0003.
+  Long steps run as small zips (/inetrec/engine/*.zip) through TWRP's own "flash" action, so
+  they get TWRP's console and progress bar; the OS zip is then installed by TWRP itself.
+  The logo (images/inetrec_logo.png) is twrp/inetrec/branding/logo.png.
+-->
+<recovery>
+	<resources>
+		<image name="inetrec_logo" filename="inetrec_logo" retainaspect="1"/>
+	</resources>
+
+	<variables>
+		<variable name="inetrec_logo_y" value="280"/>
+		<variable name="inetrec_btn_row1_y" value="660"/>
+		<variable name="inetrec_btn_row2_y" value="870"/>
+		<variable name="inetrec_btn_row3_y" value="1080"/>
+		<variable name="inetrec_btn_row4_y" value="1290"/>
+		<variable name="inetrec_status_y" value="1520"/>
+		<variable name="inetrec_run_text_y" value="600"/>
+		<variable name="inetrec_console_y" value="680"/>
+		<variable name="inetrec_console_h" value="880"/>
+		<variable name="inetrec_progress_y" value="1600"/>
+		<variable name="inetrec_list_y" value="384"/>
+		<variable name="inetrec_list_h" value="1100"/>
+		<variable name="inetrec_bottom_btn_y" value="1590"/>
+		<variable name="tw_inetrec_net" value="not connected"/>
+		<variable name="tw_inetrec_err" value=""/>
+		<variable name="tw_inetrec_running" value=""/>
+		<variable name="tw_inetrec_next" value="main2"/>
+		<variable name="tw_inetrec_netdir" value="/inetrec/ui/empty"/>
+		<variable name="tw_inetrec_builddir" value="/inetrec/ui/empty"/>
+		<variable name="tw_inetrec_netsel" value=""/>
+		<variable name="tw_inetrec_netname" value=""/>
+		<variable name="tw_inetrec_buildsel" value=""/>
+		<variable name="tw_inetrec_hidden" value="0"/>
+		<variable name="tw_inetrec_hssid" value=""/>
+		<variable name="tw_inetrec_hsec" value="psk"/>
+		<variable name="tw_inetrec_psk" value=""/>
+		<variable name="tw_inetrec_psk_display" value=""/>
+		<variable name="tw_inetrec_confirm" value=""/>
+		<variable name="tw_inetrec_title" value=""/>
+		<variable name="tw_inetrec_meta" value=""/>
+		<variable name="tw_inetrec_mode" value=""/>
+		<variable name="tw_inetrec_compat" value=""/>
+		<variable name="tw_inetrec_changelog" value=""/>
+		<variable name="tw_inetrec_extra" value=""/>
+		<variable name="tw_inetrec_target" value=""/>
+		<variable name="tw_inetrec_needformat" value="0"/>
+	</variables>
+
+	<templates>
+		<!-- Shared header: Experience page template, title, network state. -->
+		<template name="inetrec_header">
+			<template name="page"/>
+
+			<text style="text_l">
+				<placement x="%col1_x_header%" y="%row3_header_y%"/>
+				<text>Internet Recovery</text>
+			</text>
+
+			<text style="text_m">
+				<placement x="%col1_x_header%" y="%row4_header_y%"/>
+				<text>Network: %tw_inetrec_net%</text>
+			</text>
+		</template>
+
+		<!-- Start an engine step: set tw_inetrec_step_zip etc. first (see the buttons). -->
+		<template name="inetrec_logo_big">
+			<image>
+				<placement x="%center_x%" y="%inetrec_logo_y%" placement="5"/>
+				<image resource="inetrec_logo"/>
+			</image>
+		</template>
+	</templates>
+
+	<pages>
+		<!-- ===================================================== home -->
+		<page name="main2">
+			<template name="inetrec_header"/>
+			<template name="inetrec_logo_big"/>
+
+			<button style="main_button_half_height">
+				<placement x="%indent%" y="%inetrec_btn_row1_y%"/>
+				<text>Wi-Fi</text>
+				<actions>
+					<action function="set">tw_inetrec_running=Starting Wi-Fi and scanning...</action>
+					<action function="set">tw_inetrec_next=inetrec_wifi_list</action>
+					<action function="set">tw_filename=/inetrec/engine/wifi_scan.zip</action>
+					<action function="page">inetrec_step</action>
+				</actions>
+			</button>
+
+			<button style="main_button_half_height">
+				<placement x="%center_x%" y="%inetrec_btn_row1_y%"/>
+				<text>USB network</text>
+				<actions>
+					<action function="set">tw_inetrec_running=Connecting over USB (tethering or Ethernet)...</action>
+					<action function="set">tw_inetrec_next=main2</action>
+					<action function="set">tw_filename=/inetrec/engine/usb_connect.zip</action>
+					<action function="page">inetrec_step</action>
+				</actions>
+			</button>
+
+			<button style="main_button_half_height">
+				<placement x="%indent%" y="%inetrec_btn_row2_y%"/>
+				<text>Reinstall OS</text>
+				<actions>
+					<action function="set">tw_inetrec_running=Reading the build list from GitHub...</action>
+					<action function="set">tw_inetrec_next=inetrec_builds</action>
+					<action function="set">tw_filename=/inetrec/engine/fetch.zip</action>
+					<action function="page">inetrec_step</action>
+				</actions>
+			</button>
+
+			<button style="main_button_half_height">
+				<placement x="%center_x%" y="%inetrec_btn_row2_y%"/>
+				<text>Repair kernel</text>
+				<action function="page">inetrec_kernel</action>
+			</button>
+
+			<button style="main_button_half_height">
+				<placement x="%indent%" y="%inetrec_btn_row3_y%"/>
+				<text>Diagnostics</text>
+				<actions>
+					<action function="mount">/external_sd</action>
+					<action function="set">tw_inetrec_running=Saving diagnostics to the microSD card...</action>
+					<action function="set">tw_inetrec_next=main2</action>
+					<action function="set">tw_filename=/inetrec/engine/diag.zip</action>
+					<action function="page">inetrec_step</action>
+				</actions>
+			</button>
+
+			<button style="main_button_half_height">
+				<placement x="%center_x%" y="%inetrec_btn_row3_y%"/>
+				<text>Classic TWRP</text>
+				<action function="page">twrp_main</action>
+			</button>
+
+			<button style="main_button_half_height">
+				<placement x="%indent%" y="%inetrec_btn_row4_y%"/>
+				<text>Reboot</text>
+				<action function="page">reboot</action>
+			</button>
+
+			<text style="text_s">
+				<placement x="%center_x%" y="%inetrec_status_y%" placement="5"/>
+				<text>Downloads go to the microSD card (InternetRecovery/).</text>
+			</text>
+
+			<text style="text_s">
+				<placement x="%center_x%" y="%row22_y%" placement="5"/>
+				<text>Unofficial. Not tested on a phone.</text>
+			</text>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">main2</action>
+			</action>
+		</page>
+
+		<!-- ===================================================== run one engine step -->
+		<!-- Confirmation-free start page: queues the step zip and flashes it in one batch. -->
+		<page name="inetrec_step">
+			<template name="inetrec_header"/>
+			<template name="inetrec_logo_big"/>
+
+			<text style="text_m">
+				<placement x="%center_x%" y="%inetrec_run_text_y%" placement="5"/>
+				<text>%tw_inetrec_running%</text>
+			</text>
+
+			<action>
+				<actions>
+					<action function="queueclear"/>
+					<action function="queuezip"/>
+					<action function="set">tw_signed_zip_verify=0</action>
+					<action function="set">tw_operation_state=0</action>
+					<action function="set">tw_operation_status=0</action>
+					<action function="flash">inetrec_run</action>
+				</actions>
+			</action>
+		</page>
+
+		<!-- The "updater screen": logo, what is running, console, progress bar. -->
+		<page name="inetrec_run">
+			<template name="inetrec_header"/>
+			<template name="inetrec_logo_big"/>
+
+			<text style="text_m_accent">
+				<placement x="%center_x%" y="%inetrec_run_text_y%" placement="5"/>
+				<text>%tw_inetrec_running%</text>
+			</text>
+
+			<console>
+				<placement x="%indent%" y="%inetrec_console_y%" w="%content_width%" h="%inetrec_console_h%"/>
+			</console>
+
+			<progressbar>
+				<placement x="%indent%" y="%inetrec_progress_y%"/>
+				<resource empty="progress_empty" full="progress_full"/>
+				<data name="ui_progress"/>
+			</progressbar>
+
+			<action>
+				<conditions>
+					<condition var1="tw_operation_state" var2="1"/>
+					<condition var1="tw_operation_status" var2="0"/>
+				</conditions>
+				<actions>
+					<action function="importvar">tw_inetrec_net</action>
+					<action function="importvar">tw_inetrec_target</action>
+					<action function="importvar">tw_inetrec_needformat</action>
+					<action function="set">tw_inetrec_netdir=/inetrec/ui/empty</action>
+					<action function="set">tw_inetrec_netdir=/tmp/inetrec/ui/nets</action>
+					<action function="set">tw_inetrec_builddir=/inetrec/ui/empty</action>
+					<action function="set">tw_inetrec_builddir=/tmp/inetrec/ui/builds</action>
+					<action function="page">%tw_inetrec_next%</action>
+				</actions>
+			</action>
+
+			<action>
+				<conditions>
+					<condition var1="tw_operation_state" var2="1"/>
+					<condition var1="tw_operation_status" op="!=" var2="0"/>
+				</conditions>
+				<actions>
+					<action function="importvar">tw_inetrec_err</action>
+					<action function="importvar">tw_inetrec_net</action>
+					<action function="page">inetrec_error</action>
+				</actions>
+			</action>
+		</page>
+
+		<page name="inetrec_error">
+			<template name="inetrec_header"/>
+
+			<text style="text_m_fail">
+				<placement x="%indent%" y="%row2_y%"/>
+				<text>Stopped: nothing was installed.</text>
+			</text>
+
+			<textbox>
+				<placement x="%indent%" y="%row3_y%" w="%content_width%" h="300"/>
+				<font resource="font_m"/>
+				<text>%tw_inetrec_err%</text>
+			</textbox>
+
+			<console>
+				<placement x="%indent%" y="720" w="%content_width%" h="820"/>
+			</console>
+
+			<button style="main_button_half_height_full_width">
+				<placement x="%indent%" y="%inetrec_bottom_btn_y%"/>
+				<text>Back to Internet Recovery</text>
+				<action function="page">main2</action>
+			</button>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">main2</action>
+			</action>
+		</page>
+
+		<!-- ===================================================== Wi-Fi -->
+		<page name="inetrec_wifi_list">
+			<template name="inetrec_header"/>
+
+			<fileselector>
+				<placement x="%indent%" y="%inetrec_list_y%" w="%content_width%" h="%inetrec_list_h%"/>
+				<text>Pick your Wi-Fi network</text>
+				<filter extn="" folders="0" files="1" nav="0"/>
+				<path name="tw_inetrec_netdir" default="/inetrec/ui/empty"/>
+				<data name="tw_inetrec_netsel"/>
+				<selection name="tw_inetrec_netname"/>
+			</fileselector>
+
+			<button style="main_button_half_height">
+				<placement x="%indent%" y="%inetrec_bottom_btn_y%"/>
+				<text>Other network</text>
+				<actions>
+					<action function="set">tw_inetrec_hidden=1</action>
+					<action function="set">tw_inetrec_hssid=</action>
+					<action function="page">inetrec_hidden</action>
+				</actions>
+			</button>
+
+			<button style="main_button_half_height">
+				<placement x="%center_x%" y="%inetrec_bottom_btn_y%"/>
+				<text>Scan again</text>
+				<actions>
+					<action function="set">tw_inetrec_running=Scanning...</action>
+					<action function="set">tw_inetrec_next=inetrec_wifi_list</action>
+					<action function="set">tw_filename=/inetrec/engine/wifi_scan.zip</action>
+					<action function="page">inetrec_step</action>
+				</actions>
+			</button>
+
+			<action>
+				<condition var1="tw_inetrec_netsel" op="modified"/>
+				<actions>
+					<action function="set">tw_inetrec_hidden=0</action>
+					<action function="set">tw_inetrec_psk=</action>
+					<action function="set">tw_inetrec_psk_display=</action>
+					<action function="page">inetrec_wifi_pw</action>
+				</actions>
+			</action>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">main2</action>
+			</action>
+		</page>
+
+		<page name="inetrec_hidden">
+			<template name="inetrec_header"/>
+
+			<text style="text_m">
+				<placement x="%indent%" y="%row2_y%"/>
+				<text>Network name (SSID), then Enter:</text>
+			</text>
+
+			<input>
+				<placement x="%indent%" y="%row4_input_y%" w="%content_width%" h="%input_height%"/>
+				<text>%tw_inetrec_hssid%</text>
+				<data name="tw_inetrec_hssid"/>
+				<restrict minlen="1" maxlen="32"/>
+				<action function="page">inetrec_hidden_sec</action>
+			</input>
+
+			<fill color="%accent_color%">
+				<placement x="%indent%" y="row5a_y" w="%content_width%" h="input_line_width" placement="1"/>
+			</fill>
+
+			<template name="keyboardtemplate"/>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">inetrec_wifi_list</action>
+			</action>
+		</page>
+
+		<page name="inetrec_hidden_sec">
+			<template name="inetrec_header"/>
+
+			<text style="text_m">
+				<placement x="%indent%" y="%row2_y%"/>
+				<text>Security of "%tw_inetrec_hssid%":</text>
+			</text>
+
+			<button style="main_button_half_height_full_width">
+				<placement x="%indent%" y="%inetrec_btn_row1_y%"/>
+				<text>WPA2 password</text>
+				<actions>
+					<action function="set">tw_inetrec_hsec=psk</action>
+					<action function="set">tw_inetrec_netname=%tw_inetrec_hssid%</action>
+					<action function="page">inetrec_wifi_pw</action>
+				</actions>
+			</button>
+
+			<button style="main_button_half_height_full_width">
+				<placement x="%indent%" y="%inetrec_btn_row2_y%"/>
+				<text>WPA3 password</text>
+				<actions>
+					<action function="set">tw_inetrec_hsec=sae</action>
+					<action function="set">tw_inetrec_netname=%tw_inetrec_hssid%</action>
+					<action function="page">inetrec_wifi_pw</action>
+				</actions>
+			</button>
+
+			<button style="main_button_half_height_full_width">
+				<placement x="%indent%" y="%inetrec_btn_row3_y%"/>
+				<text>Open (no password)</text>
+				<actions>
+					<action function="set">tw_inetrec_hsec=open</action>
+					<action function="set">tw_inetrec_netname=%tw_inetrec_hssid%</action>
+					<action function="page">inetrec_wifi_pw</action>
+				</actions>
+			</button>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">inetrec_hidden</action>
+			</action>
+		</page>
+
+		<page name="inetrec_wifi_pw">
+			<template name="inetrec_header"/>
+
+			<text style="text_m">
+				<placement x="%indent%" y="%row2_y%"/>
+				<text>%tw_inetrec_netname%</text>
+			</text>
+
+			<text style="text_s">
+				<placement x="%indent%" y="%row3_y%"/>
+				<text>Password, then Enter (empty for an open network):</text>
+			</text>
+
+			<input>
+				<placement x="%indent%" y="%row4_input_y%" w="%content_width%" h="%input_height%"/>
+				<text>%tw_inetrec_psk_display%</text>
+				<data name="tw_inetrec_psk" mask="*" maskvariable="tw_inetrec_psk_display"/>
+				<restrict minlen="0" maxlen="64"/>
+				<actions>
+					<action function="exportvar">tw_inetrec_hidden</action>
+					<action function="exportvar">tw_inetrec_hssid</action>
+					<action function="exportvar">tw_inetrec_hsec</action>
+					<action function="exportvar">tw_inetrec_netsel</action>
+					<action function="exportvar">tw_inetrec_psk</action>
+					<action function="set">tw_inetrec_psk=</action>
+					<action function="set">tw_inetrec_psk_display=</action>
+					<action function="set">tw_inetrec_running=Connecting to Wi-Fi...</action>
+					<action function="set">tw_inetrec_next=main2</action>
+					<action function="set">tw_filename=/inetrec/engine/wifi_connect.zip</action>
+					<action function="page">inetrec_step</action>
+				</actions>
+			</input>
+
+			<fill color="%accent_color%">
+				<placement x="%indent%" y="row5a_y" w="%content_width%" h="input_line_width" placement="1"/>
+			</fill>
+
+			<template name="keyboardtemplate"/>
+
+			<action>
+				<touch key="back"/>
+				<actions>
+					<action function="set">tw_inetrec_psk=</action>
+					<action function="set">tw_inetrec_psk_display=</action>
+					<action function="page">inetrec_wifi_list</action>
+				</actions>
+			</action>
+		</page>
+
+		<!-- ===================================================== builds -->
+		<page name="inetrec_builds">
+			<template name="inetrec_header"/>
+
+			<fileselector>
+				<placement x="%indent%" y="%inetrec_list_y%" w="%content_width%" h="%inetrec_list_h%"/>
+				<text>Builds on GitHub (tap one for details)</text>
+				<filter extn="" folders="0" files="1" nav="0"/>
+				<path name="tw_inetrec_builddir" default="/inetrec/ui/empty"/>
+				<data name="tw_inetrec_buildsel"/>
+				<selection name="tw_inetrec_buildname"/>
+			</fileselector>
+
+			<button style="main_button_half_height_full_width">
+				<placement x="%indent%" y="%inetrec_bottom_btn_y%"/>
+				<text>Back</text>
+				<action function="page">main2</action>
+			</button>
+
+			<action>
+				<condition var1="tw_inetrec_buildsel" op="modified"/>
+				<actions>
+					<action function="set">tw_inetrec_mode=</action>
+					<action function="set">tw_inetrec_confirm=</action>
+					<action function="exportvar">tw_inetrec_buildsel</action>
+					<action function="cmd">/inetrec/bin/busybox sh /inetrec/bin/inetrec pick-build</action>
+					<action function="importvar">tw_inetrec_title</action>
+					<action function="importvar">tw_inetrec_meta</action>
+					<action function="importvar">tw_inetrec_mode</action>
+					<action function="importvar">tw_inetrec_compat</action>
+					<action function="importvar">tw_inetrec_changelog</action>
+					<action function="importvar">tw_inetrec_extra</action>
+					<action function="importvar">tw_inetrec_err</action>
+					<action function="page">inetrec_confirm</action>
+				</actions>
+			</action>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">main2</action>
+			</action>
+		</page>
+
+		<!-- Details: compatibility, size, the full changelog and the extra steps, always shown. -->
+		<page name="inetrec_confirm">
+			<template name="inetrec_header"/>
+
+			<text style="text_m_accent">
+				<placement x="%indent%" y="%row1_y%"/>
+				<text>%tw_inetrec_title%</text>
+			</text>
+
+			<textbox>
+				<condition var1="tw_inetrec_mode" var2="keep"/>
+				<placement x="%indent%" y="%row2_y%" w="%content_width%" h="1200"/>
+				<font resource="font_s"/>
+				<text>%tw_inetrec_compat%</text>
+				<text>%tw_inetrec_meta%</text>
+				<text> </text>
+				<text>%tw_inetrec_changelog%</text>
+				<text> </text>
+				<text>%tw_inetrec_extra%</text>
+			</textbox>
+
+			<textbox>
+				<condition var1="tw_inetrec_mode" op="!=" var2="keep"/>
+				<placement x="%indent%" y="%row2_y%" w="%content_width%" h="650"/>
+				<font resource="font_s"/>
+				<text>%tw_inetrec_err%</text>
+				<text>%tw_inetrec_compat%</text>
+				<text>%tw_inetrec_meta%</text>
+				<text> </text>
+				<text>%tw_inetrec_changelog%</text>
+				<text> </text>
+				<text>%tw_inetrec_extra%</text>
+			</textbox>
+
+			<!-- keeps data: a plain button, below every row of the build list -->
+			<button style="main_button_half_height">
+				<condition var1="tw_inetrec_mode" var2="keep"/>
+				<placement x="%indent%" y="%inetrec_bottom_btn_y%"/>
+				<text>Back</text>
+				<action function="page">inetrec_builds</action>
+			</button>
+
+			<button style="main_button_half_height">
+				<condition var1="tw_inetrec_mode" var2="keep"/>
+				<placement x="%center_x%" y="%inetrec_bottom_btn_y%"/>
+				<text>Download</text>
+				<actions>
+					<action function="mount">/external_sd</action>
+					<action function="set">tw_inetrec_confirm=</action>
+					<action function="exportvar">tw_inetrec_confirm</action>
+					<action function="set">tw_inetrec_running=Downloading and verifying...</action>
+					<action function="set">tw_inetrec_next=inetrec_downloaded</action>
+					<action function="set">tw_filename=/inetrec/engine/download.zip</action>
+					<action function="page">inetrec_step</action>
+				</actions>
+			</button>
+
+			<!-- erases the phone: the word ERASE must be typed -->
+			<text style="text_m_fail">
+				<conditions>
+					<condition var1="tw_inetrec_mode" op="!=" var2="keep"/>
+					<condition var1="tw_inetrec_mode" op="!=" var2="refuse"/>
+					<condition var1="tw_inetrec_mode" op="!=" var2=""/>
+				</conditions>
+				<placement x="%indent%" y="1000"/>
+				<text>Type ERASE, then Enter, to download it:</text>
+			</text>
+
+			<input>
+				<conditions>
+					<condition var1="tw_inetrec_mode" op="!=" var2="keep"/>
+					<condition var1="tw_inetrec_mode" op="!=" var2="refuse"/>
+					<condition var1="tw_inetrec_mode" op="!=" var2=""/>
+				</conditions>
+				<placement x="%indent%" y="1060" w="%content_width%" h="%input_height%"/>
+				<text>%tw_inetrec_confirm%</text>
+				<data name="tw_inetrec_confirm"/>
+				<restrict minlen="5" maxlen="5" allow="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"/>
+				<actions>
+					<action function="mount">/external_sd</action>
+					<action function="exportvar">tw_inetrec_confirm</action>
+					<action function="set">tw_inetrec_confirm=</action>
+					<action function="set">tw_inetrec_running=Downloading and verifying...</action>
+					<action function="set">tw_inetrec_next=inetrec_downloaded</action>
+					<action function="set">tw_filename=/inetrec/engine/download.zip</action>
+					<action function="page">inetrec_step</action>
+				</actions>
+			</input>
+
+			<fill color="%text_fail_color%">
+				<conditions>
+					<condition var1="tw_inetrec_mode" op="!=" var2="keep"/>
+					<condition var1="tw_inetrec_mode" op="!=" var2="refuse"/>
+					<condition var1="tw_inetrec_mode" op="!=" var2=""/>
+				</conditions>
+				<placement x="%indent%" y="1127" w="%content_width%" h="input_line_width"/>
+			</fill>
+
+			<template name="keyboardtemplate"/>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">inetrec_builds</action>
+			</action>
+		</page>
+
+		<!-- Downloaded and verified (size + SHA-256). Nothing has been written to the phone yet. -->
+		<page name="inetrec_downloaded">
+			<template name="inetrec_header"/>
+			<template name="inetrec_logo_big"/>
+
+			<text style="text_m_accent">
+				<placement x="%center_x%" y="%inetrec_run_text_y%" placement="5"/>
+				<text>Downloaded and verified</text>
+			</text>
+
+			<textbox>
+				<placement x="%indent%" y="%inetrec_console_y%" w="%content_width%" h="800"/>
+				<font resource="font_s"/>
+				<text>%tw_inetrec_title%</text>
+				<text>%tw_inetrec_target%</text>
+				<text>%tw_inetrec_compat%</text>
+				<text> </text>
+				<text>%tw_inetrec_extra%</text>
+			</textbox>
+
+			<button style="main_button_half_height">
+				<placement x="%indent%" y="%inetrec_bottom_btn_y%"/>
+				<text>Cancel</text>
+				<action function="page">main2</action>
+			</button>
+
+			<button style="main_button_half_height">
+				<condition var1="tw_inetrec_needformat" var2="0"/>
+				<placement x="%center_x%" y="%inetrec_bottom_btn_y%"/>
+				<text>Install now</text>
+				<action function="page">inetrec_install</action>
+			</button>
+
+			<button style="main_button_half_height">
+				<condition var1="tw_inetrec_needformat" var2="1"/>
+				<placement x="%center_x%" y="%inetrec_bottom_btn_y%"/>
+				<text>Erase + install</text>
+				<actions>
+					<action function="set">tw_operation_state=0</action>
+					<action function="set">tw_operation_status=0</action>
+					<action function="page">inetrec_formatting</action>
+					<action function="wipe">DATAMEDIA</action>
+				</actions>
+			</button>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">main2</action>
+			</action>
+		</page>
+
+		<!-- TWRP Format Data (the only safe wipe of this phone's encrypted /data). -->
+		<page name="inetrec_formatting">
+			<template name="inetrec_header"/>
+
+			<text style="text_m_fail">
+				<placement x="%center_x%" y="%row2_y%" placement="5"/>
+				<text>Formatting Data (erases the phone)...</text>
+			</text>
+
+			<console>
+				<placement x="%indent%" y="%inetrec_console_y%" w="%content_width%" h="%inetrec_console_h%"/>
+			</console>
+
+			<action>
+				<conditions>
+					<condition var1="tw_operation_state" var2="1"/>
+					<condition var1="tw_operation_status" var2="0"/>
+				</conditions>
+				<action function="page">inetrec_install</action>
+			</action>
+
+			<action>
+				<conditions>
+					<condition var1="tw_operation_state" var2="1"/>
+					<condition var1="tw_operation_status" op="!=" var2="0"/>
+				</conditions>
+				<actions>
+					<action function="set">tw_inetrec_err=Format Data failed, so the OS was not installed. The verified zip is still on the microSD card.</action>
+					<action function="page">inetrec_error</action>
+				</actions>
+			</action>
+		</page>
+
+		<!-- Install the verified zip with TWRP's own installer. TWRP re-checks the SHA-256 from
+		     the .sha256 file next to the zip just before it installs (digest check on). -->
+		<page name="inetrec_install">
+			<template name="inetrec_header"/>
+			<template name="inetrec_logo_big"/>
+
+			<text style="text_m_accent">
+				<placement x="%center_x%" y="%inetrec_run_text_y%" placement="5"/>
+				<text>Installing %tw_inetrec_title%</text>
+			</text>
+
+			<action>
+				<actions>
+					<action function="set">tw_signed_zip_verify=0</action>
+					<action function="set">tw_skip_digest_check_zip=0</action>
+					<action function="queueclear"/>
+					<action function="set">tw_filename=%tw_inetrec_target%</action>
+					<action function="queuezip"/>
+					<action function="set">tw_operation_state=0</action>
+					<action function="set">tw_operation_status=0</action>
+					<action function="flash">inetrec_installing</action>
+				</actions>
+			</action>
+		</page>
+
+		<page name="inetrec_installing">
+			<template name="inetrec_header"/>
+			<template name="inetrec_logo_big"/>
+
+			<text style="text_m_accent">
+				<placement x="%center_x%" y="%inetrec_run_text_y%" placement="5"/>
+				<text>Installing %tw_inetrec_title%</text>
+			</text>
+
+			<console>
+				<placement x="%indent%" y="%inetrec_console_y%" w="%content_width%" h="%inetrec_console_h%"/>
+			</console>
+
+			<progressbar>
+				<placement x="%indent%" y="%inetrec_progress_y%"/>
+				<resource empty="progress_empty" full="progress_full"/>
+				<data name="ui_progress"/>
+			</progressbar>
+
+			<action>
+				<condition var1="tw_operation_state" var2="1"/>
+				<actions>
+					<action function="set">tw_skip_digest_check_zip=1</action>
+					<action function="page">inetrec_done</action>
+				</actions>
+			</action>
+		</page>
+
+		<page name="inetrec_done">
+			<template name="inetrec_header"/>
+
+			<text style="text_m_accent">
+				<condition var1="tw_operation_status" var2="0"/>
+				<placement x="%indent%" y="%row1_y%"/>
+				<text>Installed. Read the steps below.</text>
+			</text>
+
+			<text style="text_m_fail">
+				<condition var1="tw_operation_status" op="!=" var2="0"/>
+				<placement x="%indent%" y="%row1_y%"/>
+				<text>The installer reported an error (see the log).</text>
+			</text>
+
+			<textbox>
+				<placement x="%indent%" y="%row2_y%" w="%content_width%" h="400"/>
+				<font resource="font_s"/>
+				<text>%tw_inetrec_extra%</text>
+			</textbox>
+
+			<console>
+				<placement x="%indent%" y="760" w="%content_width%" h="780"/>
+			</console>
+
+			<button style="main_button_half_height">
+				<placement x="%indent%" y="%inetrec_bottom_btn_y%"/>
+				<text>Home</text>
+				<action function="page">main2</action>
+			</button>
+
+			<button style="main_button_half_height">
+				<placement x="%center_x%" y="%inetrec_bottom_btn_y%"/>
+				<text>Reboot</text>
+				<action function="page">reboot</action>
+			</button>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">main2</action>
+			</action>
+		</page>
+
+		<!-- ===================================================== repair -->
+		<page name="inetrec_kernel">
+			<template name="inetrec_header"/>
+
+			<textbox>
+				<placement x="%indent%" y="%row2_y%" w="%content_width%" h="560"/>
+				<font resource="font_s"/>
+				<text>Restore stock kernel: writes the stock EMUI 9.1 kernel (9.1.0.373, sha256 67af454f...) to the kernel partition. Source: this phone's erecovery_kernel when it is that exact kernel, else Download/ExperienceUpdates/backup-kernel-stock-*.img on the microSD card. Use it when Android and the normal recovery no longer start after a kernel change (PixelOS 14 replaces the kernel). Android 14 does NOT start with the stock kernel: reinstall an Android 12/13 build or EMUI afterwards.</text>
+			</textbox>
+
+			<text style="text_m_fail">
+				<placement x="%indent%" y="1000"/>
+				<text>Type KERNEL, then Enter:</text>
+			</text>
+
+			<input>
+				<placement x="%indent%" y="1060" w="%content_width%" h="%input_height%"/>
+				<text>%tw_inetrec_confirm%</text>
+				<data name="tw_inetrec_confirm"/>
+				<restrict minlen="6" maxlen="6" allow="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"/>
+				<actions>
+					<action function="mount">/external_sd</action>
+					<action function="exportvar">tw_inetrec_confirm</action>
+					<action function="set">tw_inetrec_confirm=</action>
+					<action function="set">tw_inetrec_running=Restoring the stock kernel...</action>
+					<action function="set">tw_inetrec_next=main2</action>
+					<action function="set">tw_filename=/inetrec/engine/kernel.zip</action>
+					<action function="page">inetrec_step</action>
+				</actions>
+			</input>
+
+			<fill color="%text_fail_color%">
+				<placement x="%indent%" y="1127" w="%content_width%" h="input_line_width"/>
+			</fill>
+
+			<template name="keyboardtemplate"/>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">main2</action>
+			</action>
+		</page>
+	</pages>
+</recovery>

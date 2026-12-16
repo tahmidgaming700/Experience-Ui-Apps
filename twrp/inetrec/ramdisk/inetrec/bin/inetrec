@@ -73,7 +73,7 @@ ui() {
   log "$*"
 }
 setp() { [ -n "$OUTFD" ] && printf 'set_progress %s\n' "$1" >&"$OUTFD"; return 0; }
-die() { ui "ERROR: $*"; setout tw_inetrec_err "$*"; exit 1; }
+die() { rm -f "$VARS/tw_inetrec_psk"; ui "ERROR: $*"; setout tw_inetrec_err "$*"; exit 1; }
 
 # One line for the theme (importvar reads the first line, at most 4096 bytes).
 setout() {
@@ -334,16 +334,26 @@ EOF
         if [ "$len" -eq 64 ] && grep -qx '[0-9a-fA-F]\{64\}' "$pw"; then
           psk=$(tr 'A-F' 'a-f' < "$pw")
         else
-          { [ "$len" -ge 8 ] && [ "$len" -le 63 ]; } || { rm -f "$pw"; die "A WPA2 password has 8 to 63 characters."; }
-          case "$hex" in *00*|*0a*) ;; esac
-          ssid_raw=$(printf "$(hex_to_oct "$hex")")
-          psk=$("$WPAP" "$ssid_raw" < "$pw" 2>/dev/null | sed -n 's/^[[:space:]]*psk=\([0-9a-f]\{64\}\)$/\1/p')
+          { [ "$len" -ge 8 ] && [ "$len" -le 63 ]; } || die "A WPA2 password has 8 to 63 characters."
+          if printf '%s\n' "$hex" | fold -w 2 | grep -qx '00\|0a'; then
+            psk=""   # NUL/newline in the SSID cannot go through argv: let wpa_supplicant derive the key
+          else
+            # The key is derived here (PBKDF2, like Android does) so the plain password is not
+            # kept; wpa_passphrase reads it from stdin. Only the psk= line is used.
+            ssid_raw=$(printf "$(hex_to_oct "$hex")")
+            psk=$("$WPAP" "$ssid_raw" < "$pw" 2>/dev/null | sed -n 's/^[[:space:]]*psk=\([0-9a-f]\{64\}\)$/\1/p')
+            [ ${#psk} -eq 64 ] || die "Could not use that password (8 to 63 plain characters)."
+          fi
         fi
-        [ ${#psk} -eq 64 ] || { rm -f "$pw"; die "Could not use that password."; }
-        printf '\tkey_mgmt=WPA-PSK\n\tieee80211w=1\n\tpsk=%s\n' "$psk" ;;
+        if [ -n "$psk" ]; then
+          printf '\tkey_mgmt=WPA-PSK\n\tieee80211w=1\n\tpsk=%s\n' "$psk"
+        else
+          [ "$(tr -d '\n\r' < "$pw" | wc -c)" -eq "$len" ] || die "The password cannot contain line breaks."
+          printf '\tkey_mgmt=WPA-PSK\n\tieee80211w=1\n\tpsk="%s"\n' "$(cat "$pw")"
+        fi ;;
       sae)
         [ -s "$pw" ] || die "Type the password first."
-        if tr -d '\n\r' < "$pw" | cmp -s - "$pw"; then :; else rm -f "$pw"; die "The password cannot contain line breaks."; fi
+        [ "$(tr -d '\n\r' < "$pw" | wc -c)" -eq "$(filesize "$pw")" ] || die "The password cannot contain line breaks."
         printf '\tkey_mgmt=SAE\n\tieee80211w=2\n\tsae_password="%s"\n' "$(cat "$pw")" ;;
       *)
         die "This network's security (enterprise/WEP/OWE) is not supported. Use a WPA2/WPA3 password network or USB tethering." ;;
@@ -456,7 +466,7 @@ cmd_fetch() {
   while IFS="$(printf '\t')" read -r idx mode why key src ch title android size rest; do
     n=$((n + 1))
     case $mode in keep) tag="keeps data" ;; refuse) tag="not supported" ;; *) tag="ERASES PHONE" ;; esac
-    lbl=$(printf '%s  [%s] %s - %s - %s' "$idx" "$ch" "$title" "$(human "$size")" "$tag" | tr -c 'A-Za-z0-9 ._()+,\[\]-' '_' | cut -c1-120)
+    lbl=$(printf '%s  %s: %s - %s - %s' "$idx" "$ch" "$title" "$(human "$size")" "$tag" | tr -c 'A-Za-z0-9 ._()+,:-' '_' | cut -c1-120)
     : > "$T/ui/builds/$lbl"
   done < "$T/builds.tsv"
   [ $n -gt 0 ] || die "The manifests list no builds for $DEVICE."

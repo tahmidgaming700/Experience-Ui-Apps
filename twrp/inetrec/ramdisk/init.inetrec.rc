@@ -1,0 +1,13 @@
+# Internet Recovery (JKM-LX2, unofficial; twrp/inetrec). Imported from init.recovery.kirin710.rc
+# by scripts/inetrec/pack_inetrec.py. One boot-time step: clear a "boot-erecovery" command in
+# misc (as Huawei's own eRecovery does) so that "Reboot system" does not come back here.
+
+on boot
+    start inetrec_boot
+
+service inetrec_boot /inetrec/bin/busybox sh /inetrec/bin/inetrec boot
+    oneshot
+    disabled
+    user root
+    group root
+    seclabel u:r:recovery:s0
