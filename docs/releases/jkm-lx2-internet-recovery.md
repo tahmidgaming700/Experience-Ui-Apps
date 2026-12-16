@@ -19,7 +19,7 @@ Release: pre-release **`jkm-lx2-internet-recovery`** of this repository, file
 
 ## What it does
 
-The home screen (the logo, then six buttons):
+The home screen (the logo, then seven buttons):
 
 - **Wi-Fi**: scans, lists networks (WPA2/WPA3 personal or open; no enterprise/802.1X), asks
   for the password, connects, gets an address by DHCP and sets the clock from the network.
@@ -41,6 +41,8 @@ The home screen (the logo, then six buttons):
   that exact kernel, else from a `backup-kernel-stock-*.img` on the microSD card). Type `KERNEL`.
 - **Diagnostics**: saves network/Wi-Fi state and logs to the microSD card (no passwords).
 - **Classic TWRP**: the normal ExperienceTWRP menus (backup, wipe, install, file manager...).
+  Finishing an action there returns to this home screen.
+- **Reboot**: system, recovery, bootloader or power off (TWRP's reboot menu).
 
 Downloads go to `InternetRecovery/` on the **microSD card** (internal storage may be erased).
 An interrupted download resumes where it stopped.

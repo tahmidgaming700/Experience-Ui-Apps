@@ -27,7 +27,8 @@ TWRP's console and progress bar through the normal `flash` action).
 - An OS zip is installed only after its size and SHA-256 equal the manifest's, checked after the
   download and again as the first zip of the install batch (`verify` step). A mismatch deletes
   the file.
-- Erasing needs the typed word `ERASE`; the engine re-checks it (it reads it with `exportvar`).
+- Erasing needs the typed word `ERASE`. The theme passes what was typed to the engine through
+  `exportvar`, and the download step checks the word again before it starts.
 - Threaded TWRP actions (`flash`, `wipe`, `cmd`) start only from a tap or Enter; actions that
   run at the end of an operation only change page (TWRP runs one threaded batch at a time).
   `pack_inetrec.py` checks this (`thread_check`).

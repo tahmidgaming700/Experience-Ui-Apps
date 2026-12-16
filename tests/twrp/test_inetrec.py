@@ -1,0 +1,877 @@
+"""Tests for Internet Recovery (twrp/inetrec, scripts/inetrec).
+
+  python3 -m unittest discover -s tests/twrp -p 'test_inetrec.py' -v
+
+Engine tests run twrp/inetrec/ramdisk/inetrec/bin/inetrec under the host's busybox with a fake
+curl (no network): a fake root, fake microSD card and fake partitions in a temporary dir.
+They need `busybox` and `jq` on PATH (skipped otherwise); the patch test needs g++.
+"""
+import gzip
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+import textwrap
+import unittest
+import xml.etree.ElementTree as ET
+import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+INETREC = os.path.join(REPO, "twrp", "inetrec")
+ENGINE = os.path.join(INETREC, "ramdisk", "inetrec", "bin", "inetrec")
+BUILDS_JQ = os.path.join(INETREC, "ramdisk", "inetrec", "lib", "builds.jq")
+THEME = os.path.join(INETREC, "theme", "inetrec.xml")
+PATCH = os.path.join(INETREC, "patches", "0003-gui-exportvar-importvar.patch")
+WORKFLOW = os.path.join(REPO, ".github", "workflows", "jkm-lx2-internet-recovery.yml")
+FIX = os.path.join(HERE, "fixtures", "inetrec")
+PREFIX = "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/"
+MANIFESTS = ("pixel-experience-jkm-lx2.json", "experience-ui-11-jkm-lx2.json", "experience-ui-12-jkm-lx2.json")
+BUSYBOX = shutil.which("busybox")
+JQ = shutil.which("jq")
+
+
+def slurp(path, mode="r"):
+    with open(path, mode) as f:
+        return f.read()
+
+
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+pack = load(os.path.join(REPO, "scripts", "inetrec", "pack_inetrec.py"), "pack_inetrec")
+
+
+def jq_rows(manifest_text, src="m.json"):
+    r = subprocess.run([JQ, "-r", "-f", BUILDS_JQ, "--arg", "src", src, "--arg", "prefix", PREFIX,
+                        "--arg", "device", "jkm-lx2"], input=manifest_text, capture_output=True, text=True,
+                       check=True)
+    return [line.split("\t") for line in r.stdout.splitlines()]
+
+
+# ------------------------------------------------------------------ manifest program
+
+@unittest.skipUnless(JQ, "jq not installed")
+class BuildsJq(unittest.TestCase):
+    def test_published_manifests(self):
+        rows = {}
+        for m in MANIFESTS:
+            with open(os.path.join(FIX, m)) as f:
+                for r in jq_rows(f.read(), m):
+                    self.assertNotEqual(r[0], "#ERR", r)
+                    self.assertEqual(len(r), 17, r)
+                    self.assertTrue(all(x != "" for x in r), r)
+                    rows[(m, r[2], r[3])] = r
+        pe = [r for (m, _c, _t), r in rows.items() if m == MANIFESTS[0]]
+        self.assertGreaterEqual(len(pe), 3)
+        for r in rows.values():
+            self.assertTrue(r[7].startswith(PREFIX) and r[7].endswith(".zip"))
+            self.assertRegex(r[6], r"^[0-9a-f]{64}$")
+            self.assertEqual(r[0], r[6])
+            self.assertEqual(r[12], "ok")
+            self.assertIn(r[8], ("keep", "erase", "unknown"))
+        pe121 = next(r for r in pe if r[3] == "Pixel Experience 12.1")
+        self.assertEqual((pe121[8], pe121[11], pe121[9]), ("erase", "1", "28,30,32"))
+        for m in MANIFESTS[1:]:
+            self.assertTrue(all(r[8] == "unknown" for (mm, _c, _t), r in rows.items() if mm == m))
+
+    def manifest(self, **over):
+        b = dict(version="Test OS 1", android_version="13", date="2026-12-01", data="keep",
+                 url=PREFIX + "tag-1/Test-OS-1.zip", size=1234, sha256="ab" * 32, changelog="Fine.",
+                 requires={"from_sdk": [33]})
+        b.update(over)
+        return json.dumps({"schema_version": 2, "device": "jkm-lx2", "channels": {"stable": [b]}})
+
+    def test_refusals(self):
+        bad_entries = {
+            "other repo": dict(url="https://github.com/someone/else/releases/download/t/x.zip"),
+            "not a zip": dict(url=PREFIX + "t/x.img"),
+            "dot dot": dict(url=PREFIX + "../x/evil.zip"),
+            "query": dict(url=PREFIX + "t/x.zip?a=b"),
+            "deep path": dict(url=PREFIX + "t/u/x.zip"),
+            "upper sha": dict(sha256="AB" * 32),
+            "short sha": dict(sha256="ab" * 31),
+            "size string": dict(size="1234"),
+            "size zero": dict(size=0),
+            "size float": dict(size=12.5),
+            "size huge": dict(size=9 * 2 ** 30),
+        }
+        for why, over in bad_entries.items():
+            rows = jq_rows(self.manifest(**over))
+            self.assertEqual(len(rows), 1, why)
+            self.assertEqual(rows[0][0], "#ERR", why)
+        refuse = {
+            "unknown requirement": dict(requires={"from_sdk": [33], "bootloader": "x"}),
+            "from_sdk text": dict(requires={"from_sdk": "33"}),
+            "data missing": dict(data=None),
+            "data other": dict(data="wipe"),
+            "extra_flash text": dict(extra_flash="vbmeta"),
+            "self_erasing text": dict(self_erasing="yes"),
+        }
+        for why, over in refuse.items():
+            rows = jq_rows(self.manifest(**over))
+            self.assertEqual(rows[0][12], "refuse", why)
+            self.assertNotEqual(rows[0][13], "-", why)
+        for doc, why in (({"schema_version": 2, "device": "jkm-lx1", "channels": {}}, "device"),
+                         ({"schema_version": 3, "device": "jkm-lx2", "channels": {}}, "schema"),
+                         ([1, 2], "not an object")):
+            rows = jq_rows(json.dumps(doc))
+            self.assertEqual(rows[0][0], "#ERR", why)
+
+    def test_text_is_sanitised(self):
+        rows = jq_rows(self.manifest(changelog="a\tb\nc\r%tw_x% {@lang}", version="V\t1",
+                                     extra_flash=["step\none", "two"]))
+        r = rows[0]
+        self.assertEqual(len(r), 17)
+        self.assertNotIn("%", r[14])
+        self.assertNotIn("{@", r[14])
+        self.assertEqual(r[3], "V 1")
+        self.assertEqual(r[15], "step one | two")
+        long = jq_rows(self.manifest(changelog="é" * 5000))[0][14]
+        self.assertLessEqual(len(long.encode()), 3900)
+        self.assertTrue(long.endswith("..."))
+
+
+# ------------------------------------------------------------------ engine
+
+FAKE_CURL = r'''#!/bin/sh
+# fake curl for the Internet Recovery tests: no network, files from $FAKE_DIR
+echo "curl $*" >> "$FAKE_DIR/curl.log"
+out=""; fmt=""; resume=0; head=0; url=""; proto=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -k|--insecure) echo "INSECURE" >> "$FAKE_DIR/curl.log"; exit 99 ;;
+    -o) out=$2; shift ;;
+    -w) fmt=$2; shift ;;
+    -C) resume=1; shift ;;
+    -I) head=1 ;;
+    --proto) proto=$2; shift ;;
+    --proto-redir|--cacert|-A|--connect-timeout|--dns-servers|--dns-interface|--max-redirs|--max-time|--max-filesize|--speed-limit|--speed-time) shift ;;
+    -*) ;;
+    *) url=$1 ;;
+  esac
+  shift
+done
+if [ "$head" = 1 ]; then [ -n "${FAKE_DATE:-}" ] && printf 'HTTP/1.1 301\r\nDate: %s\r\n\r\n' "$FAKE_DATE"; exit 0; fi
+[ "$proto" = "=https" ] || { echo "NOT HTTPS ONLY" >> "$FAKE_DIR/curl.log"; exit 98; }
+case "$url" in
+  https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/*)
+    f="$FAKE_DIR/manifests/${url##*/}"; [ -f "$f" ] || exit 22; cat "$f" > "$out"; exit 0 ;;
+  https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/*)
+    name=${url##*/}
+    if [ ! -f "$FAKE_DIR/assets/$name" ]; then printf '404 ' ; exit 0; fi
+    printf '%s https://%s/dl/%s' "${FAKE_CODE:-302}" "${FAKE_HOST:-release-assets.githubusercontent.com}" "$name"; exit 0 ;;
+  https://*/dl/*)
+    src="$FAKE_DIR/assets/${url##*/}"
+    if [ "$resume" = 1 ] && [ -n "${FAKE_NO_RESUME:-}" ]; then exit 33; fi
+    have=0; [ "$resume" = 1 ] && [ -f "$out" ] && have=$(wc -c < "$out")
+    if [ -n "${FAKE_CORRUPT:-}" ]; then
+      { head -c 100 "$src"; printf 'X'; tail -c +102 "$src"; } > "$FAKE_DIR/served"
+    else
+      cp "$src" "$FAKE_DIR/served"
+    fi
+    if [ -n "${FAKE_CUT:-}" ] && [ ! -f "$FAKE_DIR/cut-done" ]; then
+      : > "$FAKE_DIR/cut-done"
+      head -c "$FAKE_CUT" "$FAKE_DIR/served" > "$out"; exit 18
+    fi
+    if [ "$resume" = 1 ]; then tail -c +$((have + 1)) "$FAKE_DIR/served" >> "$out"; else cat "$FAKE_DIR/served" > "$out"; fi
+    exit 0 ;;
+esac
+exit 6
+'''
+
+
+FAKE_WPA_PASSPHRASE = """#!/usr/bin/env python3
+# fake wpa_passphrase: the real PBKDF2, the real output format, password from argv only
+import hashlib, sys
+ssid, pw = sys.argv[1].encode("utf-8", "surrogateescape"), sys.argv[2].encode("utf-8", "surrogateescape")
+if not 8 <= len(pw) <= 63:
+    print("Passphrase must be 8..63 characters"); sys.exit(1)
+print("network={"); print("\\tssid=\\"%s\\"" % sys.argv[1]); print("\\t#psk=\\"%s\\"" % sys.argv[2])
+print("\\tpsk=" + hashlib.pbkdf2_hmac("sha1", pw, ssid, 4096, 32).hex()); print("}")
+"""
+
+
+def make_zip(payload_size=300000, extra=b""):
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_STORED) as z:
+        z.writestr("META-INF/com/google/android/update-binary", "#!/sbin/sh\necho test\n")
+        z.writestr("payload.bin", os.urandom(payload_size) + extra)
+    return b.getvalue()
+
+
+@unittest.skipUnless(BUSYBOX and JQ, "busybox and jq needed")
+class Engine(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="inetrec-test-")
+        t = self.tmp
+        self.R, self.T, self.SD, self.BY, self.F = (os.path.join(t, d) for d in ("root", "tmp", "sd", "byname", "fake"))
+        for d in (self.R + "/bin", self.R + "/etc", self.R + "/lib", self.SD, self.BY, self.F + "/manifests",
+                  self.F + "/assets"):
+            os.makedirs(d)
+        os.symlink(BUSYBOX, self.R + "/bin/busybox")
+        os.symlink(JQ, self.R + "/bin/jq")
+        shutil.copy(BUILDS_JQ, self.R + "/lib/builds.jq")
+        with open(self.R + "/bin/curl", "w") as f:
+            f.write(FAKE_CURL)
+        os.chmod(self.R + "/bin/curl", 0o755)
+        for name, body in (("cacert.pem", "x\n"), ("build-epoch", "0\n"), ("version", "test\n")):
+            with open(self.R + "/etc/" + name, "w") as f:
+                f.write(body)
+        self.zip, self.zip2 = make_zip(), make_zip(extra=b"2")
+        self.sha, self.sha2 = hashlib.sha256(self.zip).hexdigest(), hashlib.sha256(self.zip2).hexdigest()
+        for name, body in (("Test-OS-1.zip", self.zip), ("Test-OS-2.zip", self.zip2)):
+            with open(self.F + "/assets/" + name, "wb") as f:
+                f.write(body)
+        self.manifest_entries = [
+            dict(version="Test OS keep", android_version="13", date="2026-12-01", data="keep",
+                 url=PREFIX + "tag-1/Test-OS-1.zip", size=len(self.zip), sha256=self.sha, changelog="Keeps.",
+                 requires={"from_sdk": [33], "experience_ui": False}, extra_flash=["Flash vbmeta later."]),
+            dict(version="Test OS erase", android_version="13", date="2026-12-02", data="erase",
+                 url=PREFIX + "tag-2/Test-OS-2.zip", size=len(self.zip2), sha256=self.sha2, changelog="Erases."),
+            dict(version="Test OS gone", android_version="13", date="2026-12-03", data="keep",
+                 url=PREFIX + "tag-3/Missing.zip", size=10, sha256="cd" * 32, requires={"from_sdk": [33]}),
+            dict(version="Test OS odd", data="keep", url=PREFIX + "tag-4/Odd.zip", size=10, sha256="ef" * 32,
+                 requires={"bootloader": "x"}),
+        ]
+        self.write_manifest()
+        os.makedirs(self.T + "/sys/system")
+        self.set_system(sdk=33, exp=False)
+        os.makedirs(self.T, exist_ok=True)
+        with open(self.T + "/iface", "w") as f:
+            f.write("wlan0\n")
+        with open(self.T + "/dns", "w") as f:
+            f.write("192.0.2.53\n")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write_manifest(self):
+        with open(self.F + "/manifests/pixel-experience-jkm-lx2.json", "w") as f:
+            json.dump({"schema_version": 2, "device": "jkm-lx2", "channels": {"stable": self.manifest_entries}}, f)
+
+    def set_system(self, sdk, exp):
+        with open(self.T + "/sys/system/build.prop", "w") as f:
+            f.write(f"ro.build.version.sdk={sdk}\n" + ("ro.experience.version=2.0\n" if exp else ""))
+
+    def env(self, **extra):
+        e = {"PATH": "/usr/bin:/bin", "INETREC_ROOT": self.R, "INETREC_TMP": self.T, "INETREC_SD": self.SD,
+             "INETREC_BYNAME": self.BY, "INETREC_NO_SETTIME": "1", "INETREC_NO_MOUNT": "1", "FAKE_DIR": self.F}
+        e.update(extra)
+        return e
+
+    def run_engine(self, *args, outfd=False, **extra):
+        cmd = [BUSYBOX, "sh", ENGINE] + list(args)
+        if not outfd:
+            return subprocess.run(cmd, env=self.env(**extra), capture_output=True, text=True, timeout=120), ""
+        path = os.path.join(self.tmp, "outfd.txt")
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.dup2(fd, 43)
+        os.close(fd)
+        try:
+            r = subprocess.run([BUSYBOX, "sh", ENGINE, "zip", args[0], "43", "/inetrec/engine/x.zip"],
+                               env=self.env(**extra), capture_output=True, text=True, timeout=120, pass_fds=(43,))
+        finally:
+            os.close(43)
+        with open(path) as f:
+            return r, f.read()
+
+    def var(self, name, value):
+        os.makedirs(self.T + "/vars", mode=0o700, exist_ok=True)
+        with open(f"{self.T}/vars/{name}", "w") as f:
+            f.write(value)
+
+    def out(self, name):
+        try:
+            with open(f"{self.T}/vars/{name}.out") as f:
+                return f.read().rstrip("\n")
+        except FileNotFoundError:
+            return None
+
+    def fetch_and_pick(self, idx):
+        r, ui = self.run_engine("fetch", outfd=True)
+        self.assertEqual(r.returncode, 0, r.stderr + ui)
+        labels = sorted(os.listdir(self.T + "/ui/builds"))
+        pick = next(x for x in labels if x.startswith(f"{idx:02d}  "))
+        self.var("tw_inetrec_buildsel", self.T + "/ui/builds/" + pick)
+        r, _ = self.run_engine("pick-build")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return labels
+
+    def download(self, confirm="", **extra):
+        self.var("tw_inetrec_confirm", confirm)
+        return self.run_engine("download", outfd=True, **extra)
+
+    # -- build list
+    def test_fetch_lists_builds_with_modes(self):
+        labels = self.fetch_and_pick(1)
+        self.assertEqual(len(labels), 4)  # the refused ("odd") build is listed too, as not supported
+        self.assertTrue(any("not supported" in x for x in labels))
+        rows = [line.split("\t") for line in slurp(self.T + "/builds.tsv").splitlines()]
+        modes = {r[6]: r[1] for r in rows}
+        self.assertEqual(modes["Test OS keep"], "keep")
+        self.assertEqual(modes["Test OS erase"], "format")
+        self.assertEqual(modes["Test OS odd"], "refuse")
+        self.assertEqual(self.out("tw_inetrec_mode"), "keep")
+        self.assertIn("Flash vbmeta later.", self.out("tw_inetrec_extra"))
+        for lab in labels:
+            self.assertRegex(lab, r"^[A-Za-z0-9 ._()+,:-]+$")
+        log = slurp(self.F + "/curl.log")
+        self.assertNotIn("INSECURE", log)
+        self.assertIn("--cacert", log)
+
+    def test_mode_depends_on_installed_system(self):
+        self.set_system(sdk=30, exp=False)
+        self.fetch_and_pick(1)
+        self.assertEqual(self.out("tw_inetrec_mode"), "format")
+        self.assertIn("SDK 33", self.out("tw_inetrec_compat"))
+        self.set_system(sdk=33, exp=True)
+        self.fetch_and_pick(1)
+        self.assertEqual(self.out("tw_inetrec_mode"), "format")
+        os.remove(self.T + "/sys/system/build.prop")
+        self.fetch_and_pick(1)
+        self.assertEqual(self.out("tw_inetrec_mode"), "format")
+
+    def test_failed_pick_leaves_nothing_behind(self):
+        self.fetch_and_pick(1)
+        self.var("tw_inetrec_buildsel", self.T + "/ui/builds/zz-not-a-build")
+        r, _ = self.run_engine("pick-build")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIsNone(self.out("tw_inetrec_mode"))
+        self.assertIsNone(self.out("tw_inetrec_title"))
+        self.assertFalse(os.path.exists(self.T + "/picked"))
+        r, ui = self.download()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(os.path.exists(self.SD + "/InternetRecovery/Test-OS-1.zip"))
+
+    # -- download + verification
+    def test_download_keep_verifies_and_installs_nothing(self):
+        self.fetch_and_pick(1)
+        r, ui = self.download()
+        self.assertEqual(r.returncode, 0, ui)
+        target = self.SD + "/InternetRecovery/Test-OS-1.zip"
+        self.assertEqual(slurp(target, "rb"), self.zip)
+        self.assertEqual(slurp(target + ".sha256"), f"{self.sha}  Test-OS-1.zip\n")
+        self.assertEqual(self.out("tw_inetrec_target"), target)
+        self.assertEqual(self.out("tw_inetrec_needformat"), "0")
+        self.assertEqual([f for f in os.listdir(self.SD + "/InternetRecovery") if f.endswith(".part")], [])
+        for line in ui.splitlines():
+            self.assertRegex(line, r"^(ui_print( .*)?|progress [0-9.]+ [0-9]+|set_progress [0-9.]+)$")
+        self.assertIn("Verified: size", ui)
+        # verify step (first zip of the install batch) passes and keeps the file
+        self.var("tw_inetrec_target", target)
+        r, ui = self.run_engine("verify", outfd=True)
+        self.assertEqual(r.returncode, 0, ui)
+        self.assertTrue(os.path.exists(target))
+        # a second download of the same build re-checks the file instead of downloading again
+        n = slurp(self.F + "/curl.log").count("/dl/")
+        self.var("tw_inetrec_confirm", "")
+        r, ui = self.download()
+        self.assertEqual(r.returncode, 0, ui)
+        self.assertIn("Already downloaded and verified", ui)
+        self.assertEqual(slurp(self.F + "/curl.log").count("/dl/"), n)
+
+    def test_checksum_mismatch_deletes_and_refuses(self):
+        self.fetch_and_pick(1)
+        r, ui = self.download(FAKE_CORRUPT="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("checksum mismatch", self.out("tw_inetrec_err"))
+        self.assertEqual(os.listdir(self.SD + "/InternetRecovery"), [])
+        self.assertEqual(self.out("tw_inetrec_target"), "")
+
+    def test_resume_after_interruption(self):
+        self.fetch_and_pick(1)
+        r, ui = self.download(FAKE_CUT="100000")
+        self.assertEqual(r.returncode, 0, ui)
+        self.assertIn("Resuming at", ui)
+        self.assertEqual(slurp(self.SD + "/InternetRecovery/Test-OS-1.zip", "rb"), self.zip)
+        self.assertRegex(slurp(self.F + "/curl.log"), r"-C - ")
+
+    def test_server_without_resume_restarts(self):
+        self.fetch_and_pick(1)
+        r, ui = self.download(FAKE_CUT="100000", FAKE_NO_RESUME="1")
+        self.assertEqual(r.returncode, 0, ui)
+        self.assertIn("starting over", ui)
+        self.assertEqual(slurp(self.SD + "/InternetRecovery/Test-OS-1.zip", "rb"), self.zip)
+
+    def test_redirect_to_other_host_refused(self):
+        self.fetch_and_pick(1)
+        r, ui = self.download(FAKE_HOST="evil.example.com")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("unexpected host", self.out("tw_inetrec_err"))
+        self.assertNotIn("evil.example.com/dl", slurp(self.F + "/curl.log"))
+        self.assertEqual([f for f in os.listdir(self.SD + "/InternetRecovery") if f.endswith(".zip")], [])
+
+    def test_missing_file_404(self):
+        labels = self.fetch_and_pick(1)
+        gone = next(x for x in labels if "gone" in x)
+        self.var("tw_inetrec_buildsel", self.T + "/ui/builds/" + gone)
+        self.run_engine("pick-build")
+        r, ui = self.download()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("404", self.out("tw_inetrec_err"))
+
+    def test_erase_needs_typed_confirmation(self):
+        labels = self.fetch_and_pick(1)
+        erase = next(x for x in labels if "erase" in x)
+        self.var("tw_inetrec_buildsel", self.T + "/ui/builds/" + erase)
+        self.run_engine("pick-build")
+        self.assertEqual(self.out("tw_inetrec_mode"), "format")
+        for word in ("", "erase", "ERASED", "KERNEL"):
+            r, _ = self.download(confirm=word)
+            self.assertNotEqual(r.returncode, 0, word)
+            self.assertIn("Type ERASE", self.out("tw_inetrec_err"))
+            self.assertFalse(os.path.exists(self.SD + "/InternetRecovery/Test-OS-2.zip"))
+        r, ui = self.download(confirm="ERASE")
+        self.assertEqual(r.returncode, 0, ui)
+        self.assertEqual(self.out("tw_inetrec_needformat"), "1")
+        self.assertFalse(os.path.exists(f"{self.T}/vars/tw_inetrec_confirm"))
+
+    def test_refused_build_cannot_be_downloaded(self):
+        labels = self.fetch_and_pick(1)
+        odd = next(x for x in labels if "odd" in x)
+        self.var("tw_inetrec_buildsel", self.T + "/ui/builds/" + odd)
+        self.run_engine("pick-build")
+        self.assertEqual(self.out("tw_inetrec_mode"), "refuse")
+        r, _ = self.download(confirm="ERASE")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("cannot be installed", self.out("tw_inetrec_err"))
+
+    def test_verify_refuses_changed_or_other_file(self):
+        self.fetch_and_pick(1)
+        r, ui = self.download()
+        self.assertEqual(r.returncode, 0, ui)
+        target = self.SD + "/InternetRecovery/Test-OS-1.zip"
+        self.var("tw_inetrec_target", self.SD + "/other.zip")
+        r, _ = self.run_engine("verify", outfd=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not the verified download", self.out("tw_inetrec_err"))
+        with open(target + ".sha2", "w") as f:
+            f.write("0" * 64)
+        with open(target, "r+b") as f:
+            f.seek(200)
+            f.write(b"Z")
+        self.var("tw_inetrec_target", target)
+        r, _ = self.run_engine("verify", outfd=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("changed on the microSD card", self.out("tw_inetrec_err"))
+        self.assertFalse(os.path.exists(target))
+        self.assertFalse(os.path.exists(target + ".sha2"))
+
+    def test_no_connection(self):
+        os.remove(self.T + "/dns")
+        r, _ = self.run_engine("fetch", outfd=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Connect to the internet", self.out("tw_inetrec_err"))
+
+    # -- other steps
+    def test_boot_clears_only_boot_erecovery(self):
+        for cmd, cleared in ((b"boot-erecovery", True), (b"boot-recovery", False), (b"boot-erecoveryX", False)):
+            misc = cmd + b"\0" * (32 - len(cmd)) + b"recovery\n--x" + b"\0" * 64
+            with open(self.BY + "/misc", "wb") as f:
+                f.write(misc)
+            r, _ = self.run_engine("boot")
+            self.assertEqual(r.returncode, 0)
+            got = slurp(self.BY + "/misc", "rb")
+            self.assertEqual(len(got), len(misc))
+            self.assertEqual(got[32:], misc[32:])
+            self.assertEqual(got[:32], b"\0" * 32 if cleared else misc[:32], cmd)
+
+    def test_kernel_needs_confirmation_and_stock_kernel(self):
+        with open(self.BY + "/kernel", "wb") as f:
+            f.write(b"K" * 4096)
+        with open(self.BY + "/erecovery_kernel", "wb") as f:
+            f.write(b"not stock" * 100)
+        r, _ = self.run_engine("kernel", outfd=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Type KERNEL", self.out("tw_inetrec_err"))
+        self.var("tw_inetrec_confirm", "KERNEL")
+        r, _ = self.run_engine("kernel", outfd=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("No stock kernel", self.out("tw_inetrec_err"))
+        self.assertEqual(slurp(self.BY + "/kernel", "rb"), b"K" * 4096)
+
+    def test_die_removes_password_file(self):
+        self.var("tw_inetrec_psk", "secret")
+        os.remove(self.T + "/dns")
+        r, _ = self.run_engine("fetch", outfd=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(os.path.exists(f"{self.T}/vars/tw_inetrec_psk"))
+
+    # -- Wi-Fi configuration (written before the radio is started, so it can be checked here)
+    def wifi_conf(self, sec, password, hidden=False, ssid_hex="436166c3a9"):
+        if os.path.isdir("/sys/class/net/wlan0"):
+            self.skipTest("this machine has a wlan0; the Wi-Fi tests rely on its absence")
+        with open(self.R + "/bin/wpa_passphrase", "w") as f:
+            f.write(FAKE_WPA_PASSPHRASE)
+        os.chmod(self.R + "/bin/wpa_passphrase", 0o755)
+        os.makedirs(self.T, exist_ok=True)
+        with open(self.T + "/nets.tsv", "w") as f:
+            f.write(f"01\t{ssid_hex}\t{sec}\tCaf_\n")
+        self.var("tw_inetrec_hidden", "1" if hidden else "0")
+        self.var("tw_inetrec_hssid", bytes.fromhex(ssid_hex).decode("utf-8", "replace") if hidden else "")
+        self.var("tw_inetrec_hsec", sec)
+        self.var("tw_inetrec_netsel", self.T + "/ui/nets/01  Caf_  (-40 dBm, WPA2)")
+        with open(f"{self.T}/vars/tw_inetrec_psk", "wb") as f:
+            f.write(password.encode())
+        for f in ("wpa.conf", "wpa.conf.new"):
+            if os.path.exists(f"{self.T}/{f}"):
+                os.remove(f"{self.T}/{f}")
+        r, ui = self.run_engine("wifi_connect", outfd=True, INETREC_WIFI_WAIT="0")
+        self.assertNotEqual(r.returncode, 0)  # no wlan0 on the test machine
+        self.assertFalse(os.path.exists(f"{self.T}/vars/tw_inetrec_psk"), "password file must be removed")
+        conf = self.T + "/wpa.conf"
+        return (slurp(conf) if os.path.exists(conf) else None), self.out("tw_inetrec_err")
+
+    def test_wifi_psk_is_derived_not_stored(self):
+        pw = 'pass word"123'
+        conf, err = self.wifi_conf("psk", pw)
+        self.assertIn("Wi-Fi did not start", err)
+        want = hashlib.pbkdf2_hmac("sha1", pw.encode(), "Café".encode(), 4096, 32).hex()
+        self.assertIn("\tssid=436166c3a9\n", conf)
+        self.assertIn(f"\tpsk={want}\n", conf)
+        self.assertIn("key_mgmt=WPA-PSK", conf)
+        self.assertNotIn("pass word", conf)
+        self.assertEqual(os.stat(self.T + "/wpa.conf").st_mode & 0o777, 0o600)
+        conf, _ = self.wifi_conf("psk", "AB" * 32)
+        self.assertIn("\tpsk=" + "ab" * 32 + "\n", conf)
+
+    def test_wifi_other_security(self):
+        conf, _ = self.wifi_conf("sae", "wpa3 secret", hidden=True)
+        self.assertIn('\tsae_password="wpa3 secret"\n', conf)
+        self.assertIn("\tieee80211w=2\n", conf)
+        self.assertIn("\tscan_ssid=1\n", conf)
+        self.assertIn("key_mgmt=SAE", conf)
+        conf, _ = self.wifi_conf("open", "")
+        self.assertIn("key_mgmt=NONE", conf)
+        conf, err = self.wifi_conf("psk", "short")
+        self.assertIsNone(conf)
+        self.assertIn("8 to 63", err)
+        conf, err = self.wifi_conf("unsupported", "whatever12")
+        self.assertIsNone(conf)
+        self.assertIn("not supported", err)
+
+    def test_theme_and_engine_agree_on_variables(self):
+        theme = slurp(THEME)
+        engine = slurp(ENGINE)
+        imported = set(re.findall(r'function="importvar">(tw_inetrec_[a-z0-9_]+)<', theme))
+        exported = set(re.findall(r'function="exportvar">(tw_inetrec_[a-z0-9_]+)<', theme))
+        written = set(re.findall(r"setout (tw_inetrec_[a-z0-9_]+)", engine))
+        read = set(re.findall(r"getvar (tw_inetrec_[a-z0-9_]+)", engine))
+        self.assertEqual(imported - written, set())
+        self.assertEqual(read - exported, set())
+        for n in imported | exported:
+            self.assertRegex(n, r"^tw_inetrec_[a-z0-9_]{1,32}$")
+        steps = set(re.findall(r"/inetrec/engine/([a-z_]+)\.zip", theme))
+        self.assertEqual(steps - set(pack.STEPS), set())
+        for s in pack.STEPS:
+            self.assertRegex(engine, rf"\n    {s}\) cmd_")
+
+
+# ------------------------------------------------------------------ TWRP patch 0003
+
+HARNESS = r'''
+#include <string>
+#include <map>
+#include <cstdio>
+#include <cstdlib>
+#include <cassert>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#define LOGERR(...) fprintf(stderr, __VA_ARGS__)
+static std::map<std::string, std::string> vars;
+struct DM {
+  static void GetValue(const std::string& n, std::string& v) { auto i = vars.find(n); if (i != vars.end()) v = i->second; }
+  static void SetValue(const std::string& n, const std::string& v) { vars[n] = v; }
+};
+#define DataManager DM
+struct GUIAction { int exportvar(std::string arg); int importvar(std::string arg); };
+#include "block.inc"
+static std::string slurp(const std::string& p) {
+  FILE* f = fopen(p.c_str(), "rb"); std::string s; if (!f) return "<none>";
+  char b[8192]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); fclose(f); return s;
+}
+int main() {
+  GUIAction a; const std::string V = std::string(BASE) + "/vars/";
+  std::string pw = "p@ss'w\"rd; $(reboot) `id` \\ %tw_x% {@x}";
+  vars["tw_inetrec_psk"] = pw;
+  assert(a.exportvar("tw_inetrec_psk") == 0);
+  assert(slurp(V + "tw_inetrec_psk") == pw);
+  struct stat st; stat((V + "tw_inetrec_psk").c_str(), &st); assert((st.st_mode & 0777) == 0600);
+  stat(V.c_str(), &st); assert((st.st_mode & 0777) == 0700);
+  vars["tw_inetrec_psk"] = "second"; assert(a.exportvar("tw_inetrec_psk") == 0);
+  assert(slurp(V + "tw_inetrec_psk") == "second");
+  std::string victim = std::string(BASE) + "-victim";
+  symlink(victim.c_str(), (V + "tw_inetrec_x").c_str()); vars["tw_inetrec_x"] = "v";
+  assert(a.exportvar("tw_inetrec_x") == 0); assert(slurp(victim) == "<none>");
+  for (const char* bad : {"tw_inetrec_", "tw_other", "tw_inetrec_A", "tw_inetrec_../x", "tw_inetrec_a/b",
+                          "tw_inetrec_0123456789012345678901234567890123", "x", "tw_inetrec_a b"})
+    assert(a.exportvar(bad) == -1 && a.importvar(bad) == -1);
+  assert(a.exportvar("tw_inetrec_01234567890123456789012345678901") == 0);
+  FILE* f = fopen((V + "tw_inetrec_t.out").c_str(), "w"); fputs("line one %x%\nline two\n", f); fclose(f);
+  assert(a.importvar("tw_inetrec_t") == 0 && vars["tw_inetrec_t"] == "line one %x%");
+  std::string big(5000, 'a'); f = fopen((V + "tw_inetrec_b.out").c_str(), "w"); fputs(big.c_str(), f); fclose(f);
+  assert(a.importvar("tw_inetrec_b") == 0 && vars["tw_inetrec_b"].size() == 4096);
+  vars["tw_inetrec_m"] = "old"; assert(a.importvar("tw_inetrec_m") == 0 && vars["tw_inetrec_m"] == "");
+  puts("ok"); return 0;
+}
+'''
+
+
+class Patch0003(unittest.TestCase):
+    def added_block(self):
+        text = slurp(PATCH)
+        m = re.search(r"\n\+// Internet Recovery.*?(?=\n \#ifndef TW_EXCLUDE_NANO)", text, re.S)
+        self.assertIsNotNone(m)
+        return "\n".join(line[1:] for line in m.group(0).strip("\n").splitlines())
+
+    def test_patch_shape(self):
+        text = slurp(PATCH)
+        self.assertIn("+\t\tADD_ACTION(exportvar);", text)
+        self.assertIn("+\t\tADD_ACTION(importvar);", text)
+        self.assertIn("+\tint exportvar(std::string arg);", text)
+        block = self.added_block()
+        self.assertNotRegex(block, r"LOG\w+\([^)]*value")  # values are never logged
+        self.assertIn("O_NOFOLLOW", block)
+        self.assertIn("0600", block)
+
+    @unittest.skipUnless(shutil.which("g++"), "g++ not installed")
+    def test_harness(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = os.path.join(d, "inetrec")
+            block = self.added_block().replace('"/tmp/inetrec/vars"', 'BASE "/vars"') \
+                .replace('mkdir("/tmp/inetrec", 0700)', "mkdir(BASE, 0700)")
+            self.assertNotIn("/tmp/inetrec", block)
+            with open(os.path.join(d, "block.inc"), "w") as f:
+                f.write(block)
+            with open(os.path.join(d, "h.cpp"), "w") as f:
+                f.write(HARNESS)
+            exe = os.path.join(d, "h")
+            subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", f'-DBASE="{base}"',
+                            "-o", exe, os.path.join(d, "h.cpp")], check=True, cwd=d)
+            r = subprocess.run([exe], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout.strip(), "ok")
+
+
+# ------------------------------------------------------------------ theme
+
+class Theme(unittest.TestCase):
+    def setUp(self):
+        self.xml = slurp(THEME, "rb")
+        self.root = ET.fromstring(self.xml)
+        self.pages = {p.get("name") for p in self.root.iter("page")}
+
+    def test_threading_rule(self):
+        self.assertEqual(pack.thread_check(self.xml), [])
+        # the rule catches the mistake it exists for
+        bad = self.xml.replace(b'<action function="page">inetrec_install</action>\n\t\t\t</action>',
+                               b'<action function="page">inetrec_step</action>\n\t\t\t</action>')
+        self.assertNotEqual(bad, self.xml)
+        self.assertTrue(pack.thread_check(bad))
+
+    def test_page_targets_exist(self):
+        known = self.pages | {"twrp_main", "reboot"}
+        sets = {}
+        for a in self.root.iter("action"):
+            if a.get("function") == "set" and "=" in (a.text or ""):
+                k, v = a.text.split("=", 1)
+                sets.setdefault(k, set()).add(v)
+        for a in self.root.iter("action"):
+            if a.get("function") in ("page", "flash"):
+                arg = a.text.strip()
+                for t in (sets.get(arg.strip("%"), set()) if arg.startswith("%") else {arg}):
+                    self.assertIn(t, known, arg)
+
+    def test_installs_only_after_verify_zip(self):
+        install = next(p for p in self.root.iter("page") if p.get("name") == "inetrec_install")
+        btn = next(b for b in install.iter("button") if b.findtext("text") == "Install")
+        acts = [(a.get("function"), (a.text or "").strip()) for a in btn.iter("action") if a.get("function")]
+        zips = []
+        for i, (f, arg) in enumerate(acts):
+            if f == "queuezip":
+                zips.append(next(v for g, v in reversed(acts[:i]) if g == "set" and v.startswith("tw_filename=")))
+        self.assertEqual(zips, ["tw_filename=/inetrec/engine/verify.zip", "tw_filename=%tw_inetrec_target%"])
+        self.assertEqual(acts[-1], ("flash", "inetrec_installing"))
+        self.assertNotIn(b"tw_skip_digest_check_zip", self.xml)
+
+    def test_erase_paths_need_typed_word(self):
+        wipes = [p.get("name") for p in self.root.iter("page")
+                 if any(a.get("function") == "wipe" for a in p.iter("action"))]
+        self.assertEqual(wipes, ["inetrec_downloaded"])
+        dl = next(p for p in self.root.iter("page") if p.get("name") == "inetrec_downloaded")
+        btn = [b for b in dl.iter("button") if any(a.get("function") == "wipe" for a in b.iter("action"))][0]
+        self.assertEqual(btn.find("condition").attrib, {"var1": "tw_inetrec_needformat", "var2": "1"})
+        erase = next(p for p in self.root.iter("page") if p.get("name") == "inetrec_confirm_erase")
+        r = erase.find("input/restrict")
+        self.assertEqual((r.get("minlen"), r.get("maxlen")), ("5", "5"))
+
+    def test_logo_is_the_experience_mark(self):
+        b = slurp(pack.DEFAULT_LOGO, "rb")
+        self.assertEqual(b[:8], b"\x89PNG\r\n\x1a\n")
+        w, h = struct.unpack(">II", b[16:24])
+        self.assertLessEqual((w, h), pack.LOGO_BOX)
+        self.assertEqual(b[25], 6)  # RGBA
+
+
+# ------------------------------------------------------------------ packing (synthetic image)
+
+def cpio_entry(ino, mode, name, body=b""):
+    return [[ino, mode, 0, 0, 1, 0, len(body), 0, 0, 0, 0, len(name) + 1, 0], name.encode(), body]
+
+
+def fake_elf():
+    eh = bytearray(64)
+    eh[:4] = b"\x7fELF"; eh[4] = 2; eh[5] = 1; eh[6] = 1
+    struct.pack_into("<HHI", eh, 16, 2, 183, 1)
+    struct.pack_into("<Q", eh, 32, 64)            # phoff
+    struct.pack_into("<HH", eh, 54, 56, 1)        # phentsize, phnum
+    ph = struct.pack("<IIQQQQQQ", 1, 5, 0, 0, 0, 0, 0, 0)  # PT_LOAD only: static
+    return bytes(eh) + ph
+
+
+class Packing(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="inetrec-pack-")
+        ui = ('<?xml version="1.0"?>\n<recovery>\n\t<include>\n\t\t<xmlfile name="portrait.xml"/>\n'
+              '\t</include>\n</recovery>\n')
+        portrait = '<?xml version="1.0"?>\n<recovery>\n\t<pages>\n\t\t<page name="main2">\n\t\t</page>\n\t</pages>\n</recovery>\n'
+        ents = [cpio_entry(1, 0o040755, "twres"), cpio_entry(2, 0o100644, "twres/ui.xml", ui.encode()),
+                cpio_entry(3, 0o100644, "twres/portrait.xml", portrait.encode()),
+                cpio_entry(4, 0o040755, "twres/images"),
+                cpio_entry(5, 0o100750, "init.recovery.kirin710.rc", b"on boot\n    start fixlinks\n"),
+                cpio_entry(6, 0o040755, "system"), cpio_entry(7, 0o040755, "system/bin"),
+                cpio_entry(8, 0o100755, "system/bin/recovery", b"TWRP exportvar importvar /tmp/inetrec/vars"),
+                cpio_entry(9, 0o040755, "licenses")]
+        for i, n in enumerate(("GPL-2.0.txt", "LGPL-2.1.txt", "Apache-2.0.txt")):
+            ents.append(cpio_entry(20 + i, 0o100644, "licenses/" + n, b"licence"))
+        ents.append(cpio_entry(99, 0, "TRAILER!!!"))
+        rd = gzip.compress(pack.ss.write_cpio(ents), mtime=0)
+        hdr = pack.bootimg.HDR.pack(b"ANDROID!", 0, 0x10008000, len(rd), 0x11000000, 0, 0, 0x10000100, 2048, 0,
+                                    0, b"", b"", b"\0" * 32, b"")
+        img = hdr + b"\0" * (2048 - len(hdr)) + rd + b"\0" * ((2048 - len(rd) % 2048) % 2048)
+        self.base = os.path.join(self.d, "base.img")
+        with open(self.base, "wb") as f:
+            f.write(img)
+        self.tools = os.path.join(self.d, "tools")
+        os.makedirs(self.tools + "/licenses")
+        for t in pack.TOOLS:
+            with open(f"{self.tools}/{t}", "wb") as f:
+                f.write(fake_elf() + t.encode())
+        with open(self.tools + "/cacert.pem", "w") as f:
+            f.write("-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n" * 60)
+        with open(self.tools + "/tools.json", "w") as f:
+            f.write("{}\n")
+        for n in ("README.txt", "curl-COPYING.txt", "jq-COPYING.txt", "wpa_supplicant-COPYING.txt"):
+            with open(f"{self.tools}/licenses/{n}", "w") as f:
+                f.write("x\n")
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_pack_check_relogo(self):
+        out = os.path.join(self.d, "out.img")
+        pack.main(["pack", self.base, out, "--tools", self.tools, "--build-epoch", "1800000000"])
+        rep = pack.check_image(out, self.tools, default_logo=True)
+        self.assertTrue(rep["recovery_has_exportvar_importvar"])
+        self.assertLessEqual(rep["image_bytes"], 33554432)
+        _o, _h, _rd, ents = pack.ss.read_image(out)
+        by = {e[1].decode(): e for e in ents}
+        self.assertIn(b'<page name="twrp_main">', by["twres/portrait.xml"][2])
+        self.assertIn(b'<xmlfile name="inetrec.xml"/>', by["twres/ui.xml"][2])
+        self.assertTrue(by["init.recovery.kirin710.rc"][2].endswith(b"import /init.inetrec.rc\n"))
+        self.assertEqual(by["inetrec/etc/build-epoch"][2], b"1800000000\n")
+        self.assertEqual(by["inetrec/bin/inetrec"][0][1], 0o100755)
+        self.assertEqual(by["inetrec/ui/empty"][0][1], 0o040755)
+        with zipfile.ZipFile(io.BytesIO(by["inetrec/engine/verify.zip"][2])) as z:
+            ub = z.read("META-INF/com/google/android/update-binary").decode()
+        self.assertIn('inetrec zip verify "$2" "$3"', ub)
+        self.assertEqual(pack.step_zip("verify"), pack.step_zip("verify"))  # reproducible
+        # packing twice is refused
+        with self.assertRaises(SystemExit):
+            pack.main(["pack", out, os.path.join(self.d, "again.img"), "--tools", self.tools])
+        # relogo changes only the logo; the public check then refuses it
+        from PIL import Image
+        logo = os.path.join(self.d, "logo.png")
+        Image.new("RGB", (1200, 300), (10, 20, 30)).save(logo)
+        out2 = os.path.join(self.d, "relogo.img")
+        pack.main(["relogo", out, out2, "--logo", logo])
+        _o, _h, _rd, ents2 = pack.ss.read_image(out2)
+        by2 = {e[1].decode(): e for e in ents2}
+        self.assertEqual(set(by2), set(by))
+        for n in by:
+            if n != "twres/images/inetrec_logo.png":
+                self.assertEqual(by2[n][2], by[n][2], n)
+        b = by2["twres/images/inetrec_logo.png"][2]
+        self.assertEqual(struct.unpack(">II", b[16:24]), (600, 150))
+        with self.assertRaises(SystemExit):
+            pack.check_image(out2, default_logo=True)
+
+    def test_unpatched_recovery_refused(self):
+        _o, h, _rd, ents = pack.ss.read_image(self.base)
+        for e in ents:
+            if e[1] == b"system/bin/recovery":
+                e[2] = b"TWRP"
+        rd = gzip.compress(pack.ss.write_cpio(ents), mtime=0)
+        unpatched = os.path.join(self.d, "unpatched.img")
+        with open(unpatched, "wb") as f:
+            f.write(pack.bootimg.build(slurp(self.base, "rb"), rd))
+        with self.assertRaises(SystemExit):
+            pack.main(["pack", unpatched, os.path.join(self.d, "o.img"), "--tools", self.tools])
+
+    def test_too_big_refused(self):
+        with open(f"{self.tools}/curl", "ab") as f:
+            f.write(os.urandom(34 * 2 ** 20))
+        with self.assertRaises(SystemExit):
+            pack.main(["pack", self.base, os.path.join(self.d, "big.img"), "--tools", self.tools])
+
+
+# ------------------------------------------------------------------ workflow
+
+class Workflow(unittest.TestCase):
+    def setUp(self):
+        self.text = slurp(WORKFLOW)
+
+    def test_dispatch_only_and_publish_off_by_default(self):
+        self.assertRegex(self.text, r"\n  workflow_dispatch:\n    inputs:\n      publish:\n")
+        m = re.search(r"\n      publish:\n((?:        .*\n)+)", self.text)
+        self.assertIn("type: boolean", m.group(1))
+        self.assertIn("default: false", m.group(1))
+        # the push trigger only registers the workflow: every job runs on workflow_dispatch only
+        self.assertRegex(self.text, r"\n  push:\n    paths:\n      - \"\.github/workflows/jkm-lx2-internet-recovery\.yml\"\n")
+        jobs = re.findall(r"\n  ([a-z_-]+):\n(?:    .*\n)*?    runs-on:", self.text)
+        self.assertEqual(sorted(jobs), ["build", "tools"])
+        self.assertEqual(self.text.count("if: ${{ github.event_name == 'workflow_dispatch' }}"), 2)
+
+    def test_publishes_only_its_prerelease(self):
+        self.assertIn("  TAG: jkm-lx2-internet-recovery\n", self.text)
+        pub = re.search(r"- name: Publish pre-release.*", self.text, re.S).group(0)
+        self.assertIn("if: ${{ inputs.publish }}", pub)
+        self.assertRegex(pub, r'publish-release\.sh "\$TAG" \\\n\s+".*" \\\n\s+"\$RUNNER_TEMP/notes\.md" "\$OUT" true false')
+        self.assertEqual(self.text.count("publish-release.sh"), 1)
+        self.assertEqual(self.text.count("gh api -X PATCH"), 1)
+        self.assertIn('refs/tags/$TAG"', pub)
+        for forbidden in ("ota/", "pixel-experience-jkm-lx2.json", "gh release delete ", "git push", "--latest=true",
+                          "releases/latest"):
+            self.assertNotIn(forbidden, self.text, forbidden)
+
+    def test_size_checked(self):
+        self.assertIn('test "$size" -le 33554432', self.text)
+        self.assertEqual(pack.ERECOVERY_RAMDISK_BYTES, 33554432)
+        self.assertIn("pack_inetrec.py\" check \"$IMG\" --tools \"$TOOLS\" --default-logo",
+                      slurp(os.path.join(REPO, "scripts", "inetrec", "build-inetrec.sh")))
+
+
+if __name__ == "__main__":
+    unittest.main()

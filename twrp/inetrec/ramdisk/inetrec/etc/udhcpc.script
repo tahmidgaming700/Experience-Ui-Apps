@@ -2,6 +2,8 @@
 # busybox udhcpc hook for Internet Recovery (JKM-LX2). Sets the address and default route on
 # $interface and writes the DNS servers to $INETREC_TMP/dns (nothing under /etc is used: the
 # ramdisk's /etc is part of /system and may be replaced by a mounted partition).
+# udhcpc passes the lease in the environment: interface ip subnet mask router dns ...
+# shellcheck disable=SC2154
 T=${INETREC_TMP:-/tmp/inetrec}
 prefix_of() { # dotted netmask -> prefix length
   n=0

@@ -17,7 +17,7 @@
 # Environment (tests only; on the phone the defaults apply):
 #   INETREC_ROOT (/inetrec)  INETREC_TMP (/tmp/inetrec)  INETREC_SD (/external_sd)
 #   INETREC_BYNAME (/dev/block/bootdevice/by-name)  INETREC_NO_SETTIME=1 (never set the clock)
-#   INETREC_NO_MOUNT=1 (do not mount partitions)
+#   INETREC_NO_MOUNT=1 (do not mount partitions)  INETREC_WIFI_WAIT (20: seconds to wait for wlan0)
 set -u
 umask 077
 
@@ -200,7 +200,7 @@ wifi_power() {
   done
   [ -e /proc/wifi_enable/wifi_start ] && { echo 1 > /proc/wifi_enable/wifi_start; } 2>/dev/null
   i=0
-  while [ $i -lt 20 ] && [ ! -d /sys/class/net/wlan0 ]; do sleep 1; i=$((i + 1)); done
+  while [ $i -lt "${INETREC_WIFI_WAIT:-20}" ] && [ ! -d /sys/class/net/wlan0 ]; do sleep 1; i=$((i + 1)); done
   [ -d /sys/class/net/wlan0 ]
 }
 
@@ -331,6 +331,7 @@ EOF
         printf '\tkey_mgmt=NONE\n' ;;
       psk)
         len=$(filesize "$pw")
+        [ "$(tr -d '\n\r' < "$pw" | wc -c)" -eq "$len" ] || die "The password cannot contain line breaks."
         if [ "$len" -eq 64 ] && grep -qx '[0-9a-fA-F]\{64\}' "$pw"; then
           psk=$(tr 'A-F' 'a-f' < "$pw")
         else
@@ -339,16 +340,17 @@ EOF
             psk=""   # NUL/newline in the SSID cannot go through argv: let wpa_supplicant derive the key
           else
             # The key is derived here (PBKDF2, like Android does) so the plain password is not
-            # kept; wpa_passphrase reads it from stdin. Only the psk= line is used.
+            # kept in wpa.conf. wpa_passphrase 2.11 reads stdin only from a terminal, so the
+            # password goes on its argument list (a process that lives for milliseconds inside the
+            # recovery, where only root runs; nothing logs it). Only the psk= line is used.
             ssid_raw=$(printf "$(hex_to_oct "$hex")")
-            psk=$("$WPAP" "$ssid_raw" < "$pw" 2>/dev/null | sed -n 's/^[[:space:]]*psk=\([0-9a-f]\{64\}\)$/\1/p')
+            psk=$("$WPAP" "$ssid_raw" "$(cat "$pw")" 2>/dev/null | sed -n 's/^[[:space:]]*psk=\([0-9a-f]\{64\}\)$/\1/p')
             [ ${#psk} -eq 64 ] || die "Could not use that password (8 to 63 plain characters)."
           fi
         fi
         if [ -n "$psk" ]; then
           printf '\tkey_mgmt=WPA-PSK\n\tieee80211w=1\n\tpsk=%s\n' "$psk"
         else
-          [ "$(tr -d '\n\r' < "$pw" | wc -c)" -eq "$len" ] || die "The password cannot contain line breaks."
           printf '\tkey_mgmt=WPA-PSK\n\tieee80211w=1\n\tpsk="%s"\n' "$(cat "$pw")"
         fi ;;
       sae)
@@ -422,7 +424,8 @@ BEGIN { FS = OFS = "\t" }
 function inlist(x, l,   a, n, i) { if (l == "-") return 1; n = split(l, a, ","); for (i = 1; i <= n; i++) if (a[i] == x) return 1; return 0 }
 {
   data = $9; froms = $10; expui = $11; selferase = $12; status = $13
-  sys = (sdk == "") ? "the installed system could not be read" : "your system: Android SDK " sdk (exp == 1 ? ", Experience UI" : "")
+  if (sdk == "") sys = "the installed system could not be read"
+  else { sys = "your system: Android SDK " sdk; if (isexp == 1) sys = sys ", Experience UI" }
   if (status != "ok") { mode = "refuse"; why = "not supported by this Internet Recovery: " $14 }
   else if (data == "erase") {
     if (selferase == 1) { mode = "erase_self"; why = "ERASES THE PHONE: this build erases internal storage, apps and accounts itself" }
@@ -430,8 +433,8 @@ function inlist(x, l,   a, n, i) { if (l == "-") return 1; n = split(l, a, ",");
   } else if (data == "keep") {
     if (sdk == "") { mode = "format"; why = "ERASES THE PHONE: Format Data runs first, because " sys }
     else if (!inlist(sdk, froms)) { mode = "format"; why = "ERASES THE PHONE: Format Data runs first, because this build keeps data only when coming from SDK " froms " (" sys ")" }
-    else if (expui == "false" && exp == 1) { mode = "format"; why = "ERASES THE PHONE: Format Data runs first, because this build keeps data only when coming from a non-Experience UI system (" sys ")" }
-    else if (expui == "true" && exp != 1) { mode = "format"; why = "ERASES THE PHONE: Format Data runs first, because this build keeps data only when coming from Experience UI (" sys ")" }
+    else if (expui == "false" && isexp == 1) { mode = "format"; why = "ERASES THE PHONE: Format Data runs first, because this build keeps data only when coming from a non-Experience UI system (" sys ")" }
+    else if (expui == "true" && isexp != 1) { mode = "format"; why = "ERASES THE PHONE: Format Data runs first, because this build keeps data only when coming from Experience UI (" sys ")" }
     else { mode = "keep"; why = "Keeps your data (" sys ", supported)" }
   } else { mode = "format"; why = "ERASES THE PHONE: Format Data runs first, because Internet Recovery cannot check this build (older manifest format)" }
   idx = sprintf("%02d", NR)
@@ -460,10 +463,10 @@ cmd_fetch() {
   done
   [ $got -gt 0 ] || die "No manifest could be downloaded. Check the connection and the clock ($(date -u))."
   # the same zip can be listed by several manifests: keep the first (richest) entry
-  awk -F'\t' '!seen[$1]++' "$T/all.tsv" | awk -v sdk="$sdk" -v exp="$exp" "$MODE_AWK" > "$T/builds.tsv"
+  awk -F'\t' '!seen[$1]++' "$T/all.tsv" | awk -v sdk="$sdk" -v isexp="$exp" "$MODE_AWK" > "$T/builds.tsv"
   rm -rf "$T/ui/builds"; mkdir -p "$T/ui/builds"
   n=0
-  while IFS="$(printf '\t')" read -r idx mode why key src ch title android size rest; do
+  while IFS="$(printf '\t')" read -r idx mode _why _key src ch title android size rest; do
     n=$((n + 1))
     case $mode in keep) tag="keeps data" ;; refuse) tag="not supported" ;; *) tag="ERASES PHONE" ;; esac
     lbl=$(printf '%s  %s: %s - %s - %s' "$idx" "$ch" "$title" "$(human "$size")" "$tag" | tr -c 'A-Za-z0-9 ._()+,:-' '_' | cut -c1-120)
