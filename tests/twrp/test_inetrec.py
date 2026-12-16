@@ -735,8 +735,13 @@ class Patch0003(unittest.TestCase):
     def test_harness(self):
         with tempfile.TemporaryDirectory() as d:
             base = os.path.join(d, "inetrec")
-            block = self.added_block().replace('"/tmp/inetrec/vars"', 'BASE "/vars"') \
-                .replace('mkdir("/tmp/inetrec", 0700)', "mkdir(BASE, 0700)")
+            block = self.added_block()
+            # recovery runs as root, so the patch insists on a root-owned directory; CI runners
+            # are not root, so the harness checks ownership against the user running it instead
+            self.assertIn("st.st_uid != 0", block)
+            block = block.replace('"/tmp/inetrec/vars"', 'BASE "/vars"') \
+                .replace('mkdir("/tmp/inetrec", 0700)', "mkdir(BASE, 0700)") \
+                .replace("st.st_uid != 0", "st.st_uid != geteuid()")
             self.assertNotIn("/tmp/inetrec", block)
             with open(os.path.join(d, "block.inc"), "w") as f:
                 f.write(block)
