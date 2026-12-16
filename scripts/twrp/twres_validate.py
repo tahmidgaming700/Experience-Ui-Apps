@@ -49,7 +49,9 @@ ACTIONS = {"reboot", "home", "key", "page", "reload", "readBackup", "set", "clea
            "terminalcommand", "reinjecttwrp", "decrypt", "adbsideload", "openrecoveryscript", "installsu",
            "decrypt_backup", "repair", "resize", "changefilesystem", "flashimage", "twcmd", "setbootslot",
            "installapp", "uninstalltwrpsystemapp", "repackimage", "reflashtwrp", "fixabrecoverybootloop",
-           "applycustomtwrpfolder", "editfile", "mergesnapshots"}
+           "applycustomtwrpfolder", "editfile", "mergesnapshots",
+           # added by twrp/inetrec/patches/0003 (Internet Recovery image only)
+           "exportvar", "importvar"}
 # Pages TWRP's C++ code opens directly (twrp.cpp, gui/gui.cpp, openrecoveryscript.cpp, action.cpp)
 CODE_PAGES = {"main", "decrypt", "fastboot", "system_readonly", "action_page", "singleaction_page",
               "terminalcommand", "lock"}
@@ -447,7 +449,8 @@ def diff(base, new):
             else:
                 N.append("twrp_main is identical to the original main2 (renamed only)")
     for p in added:
-        if not (p.startswith("stock_") or p in ("twrp_main", "main2")):
+        # stock_*: stock-style skin; inetrec_*: Internet Recovery (scripts/inetrec/pack_inetrec.py)
+        if not (p.startswith(("stock_", "inetrec_")) or p in ("twrp_main", "main2")):
             E.append(f"unexpected new page {p}")
     if "action_page" in changed:
         old = [canon(c) for c in bp["action_page"]]

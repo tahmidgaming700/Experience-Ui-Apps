@@ -113,6 +113,12 @@ log "busybox, CA bundle"
 install -m 0755 /bin/busybox.static "$OUT/busybox"
 install -m 0644 /etc/ssl/certs/ca-certificates.crt "$OUT/cacert.pem"
 
+# "name-version-release" of an installed Alpine package
+pkgver() { apk list -I "$1" 2>/dev/null | awk -v p="$1" 'index($1, p "-") == 1 && substr($1, length(p) + 2, 1) ~ /[0-9]/ { print $1; exit }'; }
+for p in busybox-static openssl-libs-static c-ares-static libnl3-static ca-certificates-bundle musl; do
+  [ -n "$(pkgver "$p")" ] || { log "cannot read the version of $p"; exit 1; }
+done
+
 log "licences"
 L="$OUT/licenses"; mkdir -p "$L"
 cp curl/COPYING "$L/curl-COPYING.txt"
@@ -124,12 +130,12 @@ by scripts/inetrec/build-tools.sh in Alpine Linux $(cat /etc/alpine-release):
   curl $CURL_V (curl licence, licenses/curl-COPYING.txt) - $CURL_URL
   jq $JQ_V (MIT, licenses/jq-COPYING.txt) - $JQ_URL
   wpa_supplicant/wpa_cli/wpa_passphrase $WPA_V (BSD-3-Clause, licenses/wpa_supplicant-COPYING.txt) - $WPA_URL
-  busybox (GPL-2.0, /licenses/GPL-2.0.txt; Alpine package $(apk info -v busybox-static 2>/dev/null | head -1);
+  busybox (GPL-2.0, /licenses/GPL-2.0.txt; Alpine package $(pkgver busybox-static);
     source: https://busybox.net and Alpine aports main/busybox)
-Statically linked libraries: OpenSSL (Apache-2.0, $(apk info -v openssl-libs-static 2>/dev/null | head -1)),
-c-ares (MIT, $(apk info -v c-ares-static 2>/dev/null | head -1)), libnl3 (LGPL-2.1, /licenses/LGPL-2.1.txt,
-$(apk info -v libnl3-static 2>/dev/null | head -1)), musl libc (MIT). CA certificates: Mozilla
-(MPL-2.0, $(apk info -v ca-certificates-bundle 2>/dev/null | head -1)).
+Statically linked libraries: OpenSSL (Apache-2.0, $(pkgver openssl-libs-static)),
+c-ares (MIT, $(pkgver c-ares-static)), libnl3 (LGPL-2.1, /licenses/LGPL-2.1.txt,
+$(pkgver libnl3-static)), musl libc (MIT). CA certificates: Mozilla
+(MPL-2.0, /inetrec/licenses/MPL-2.0.txt, $(pkgver ca-certificates-bundle)).
 Corresponding source for the GPL/LGPL parts: the Alpine aports packages named above.
 EOF
 
@@ -152,7 +158,12 @@ done
 {
   printf '{\n  "alpine": "%s",\n' "$(cat /etc/alpine-release)"
   printf '  "curl": "%s", "jq": "%s", "wpa_supplicant": "%s",\n' "$CURL_V" "$JQ_V" "$WPA_V"
-  printf '  "packages": "%s",\n' "$(apk info -v busybox-static openssl-libs-static c-ares-static libnl3-static ca-certificates-bundle musl 2>/dev/null | tr '\n' ' ')"
+  printf '  "packages": ['
+  sep=""
+  for p in busybox-static openssl-libs-static c-ares-static libnl3-static ca-certificates-bundle musl; do
+    printf '%s"%s"' "$sep" "$(pkgver "$p")"; sep=", "
+  done
+  printf '],\n'
   printf '  "sha256": {\n'
   first=1
   for b in busybox curl jq wpa_supplicant wpa_cli wpa_passphrase cacert.pem; do

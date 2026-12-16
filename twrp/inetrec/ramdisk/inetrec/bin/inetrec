@@ -479,6 +479,9 @@ field() { printf '%s\n' "$1" | cut -f"$2"; }
 # builds.tsv fields: 1 idx 2 mode 3 why 4 key 5 src 6 channel 7 title 8 android 9 size 10 sha256
 # 11 url 12 data 13 from_sdk 14 exp_ui 15 self_erasing 16 status 17 reason 18 changelog 19 extra 20 date
 cmd_pick_build() {
+  # nothing from an earlier choice may survive a failed pick
+  rm -f "$T/picked" "$T/job"
+  for v in title meta mode compat changelog extra target; do rm -f "$VARS/tw_inetrec_$v.out"; done
   sel=$(getvar tw_inetrec_buildsel); idx=$(printf '%s' "${sel##*/}" | cut -c1-2)
   isnum "$idx" || die "Pick a build from the list."
   row=$(row_by_idx "$idx"); [ -n "$row" ] || die "That build is no longer listed; reload the list."
@@ -502,15 +505,18 @@ sd_ready() {
   mkdir -p "$DLDIR" 2>/dev/null && [ -w "$DLDIR" ]
 }
 
-cmd_prepare() {
-  setout tw_inetrec_err ""
+# Turns the picked build (and the typed confirmation) into $T/job. Called by the download step,
+# so a download always matches what the details page showed and what was confirmed.
+prepare_job() {
+  rm -f "$T/job"
   idx=$(cat "$T/picked" 2>/dev/null); isnum "$idx" || die "Pick a build first."
   row=$(row_by_idx "$idx"); [ -n "$row" ] || die "Reload the list."
   mode=$(field "$row" 2)
+  confirm=$(getvar tw_inetrec_confirm); rm -f "$VARS/tw_inetrec_confirm"
   case "$mode" in
     refuse) die "This build cannot be installed by Internet Recovery: $(field "$row" 17)" ;;
     format|erase_self)
-      [ "$(getvar tw_inetrec_confirm)" = ERASE ] || die "Type ERASE (capital letters) to confirm that the phone will be erased." ;;
+      [ "$confirm" = ERASE ] || die "Type ERASE (capital letters) to confirm that the phone will be erased." ;;
     keep) ;;
     *) die "Unknown mode." ;;
   esac
@@ -519,15 +525,9 @@ cmd_prepare() {
   case "$name" in ''|*[!A-Za-z0-9._-]*|.*) die "Bad file name in the manifest." ;; esac
   isnum "$size" || die "Bad size in the manifest."
   target="$DLDIR/$name"
-  # A file there that we did not verify for this exact sha256 is removed now; the download
-  # step re-checks any remaining file in full before it is used.
-  if [ -e "$target" ] && [ "$(cat "$target.sha256" 2>/dev/null)" != "$sha  $name" ]; then
-    rm -f "$target" "$target.sha256"
-  fi
   printf 'url=%s\nsha=%s\nsize=%s\nname=%s\nmode=%s\nidx=%s\n' "$url" "$sha" "$size" "$name" "$mode" "$idx" > "$T/job"
-  setout tw_inetrec_target "$target"
   [ "$mode" = format ] && setout tw_inetrec_needformat 1 || setout tw_inetrec_needformat 0
-  rm -f "$VARS/tw_inetrec_confirm"
+  setout tw_inetrec_target ""
 }
 
 jobval() { sed -n "s/^$1=//p" "$T/job" 2>/dev/null | head -n 1; }
@@ -549,8 +549,11 @@ progress_watch() { # pid file total start_bytes
   done
 }
 
+# Digest files TWRP would prefer over ours (twrpDigestDriver looks for .sha2 first).
+clear_digests() { rm -f "$1.sha2" "$1.md5" "$1.md5sum"; }
+
 cmd_download() {
-  [ -s "$T/job" ] || die "Nothing to download; pick a build first."
+  prepare_job
   url=$(jobval url); sha=$(jobval sha); size=$(jobval size); name=$(jobval name)
   case "$sha" in *[!0-9a-f]*|'') die "Bad job." ;; esac
   [ ${#sha} -eq 64 ] || die "Bad job."
@@ -565,7 +568,8 @@ cmd_download() {
   if [ -e "$target" ]; then
     ui "Checking the copy already on the microSD card..."
     if [ "$(filesize "$target")" = "$size" ] && [ "$(sha256 "$target")" = "$sha" ]; then
-      printf '%s  %s\n' "$sha" "$name" > "$target.sha256"
+      clear_digests "$target"; printf '%s  %s\n' "$sha" "$name" > "$target.sha256"
+      setout tw_inetrec_target "$target"
       setp 1
       ui "Already downloaded and verified (size and SHA-256 match)."
       return 0
@@ -633,10 +637,38 @@ cmd_download() {
   else
     ui "(busybox unzip could not list the zip; TWRP will check it.)"
   fi
+  clear_digests "$target"
   mv -f "$part" "$target" || die "Could not rename the download."
   printf '%s  %s\n' "$sha" "$name" > "$target.sha256"
   rm -f "$DLDIR/$sha.json"
+  setout tw_inetrec_target "$target"
   ui "Verified: size $size bytes and SHA-256 match the manifest."
+}
+
+# First zip of the install batch (TWRP stops the batch when it fails): the OS zip is checked
+# against the manifest once more, right before TWRP installs it, whatever TWRP's own
+# digest-check setting is.
+cmd_verify() {
+  [ -s "$T/job" ] || die "Nothing to install; download a build first."
+  sha=$(jobval sha); size=$(jobval size); name=$(jobval name)
+  case "$sha" in *[!0-9a-f]*|'') die "Bad job." ;; esac
+  [ ${#sha} -eq 64 ] || die "Bad job."
+  isnum "$size" || die "Bad job."
+  case "$name" in ''|*[!A-Za-z0-9._-]*|.*) die "Bad job." ;; esac
+  target="$DLDIR/$name"
+  queued=$(getvar tw_inetrec_target)
+  [ -z "$queued" ] || [ "$queued" = "$target" ] || die "Refused: the queued file is not the verified download."
+  [ -f "$target" ] || die "The download is gone from the microSD card ($target)."
+  printf 'progress 1.0 0\n' >&"${OUTFD:-1}"
+  ui "Checking $name once more before installing..."
+  got=$(sha256 "$target")
+  if [ "$(filesize "$target")" != "$size" ] || [ "$got" != "$sha" ]; then
+    rm -f "$target" "$target.sha256"; clear_digests "$target"
+    die "Refused: $name changed on the microSD card since it was verified. It was deleted; nothing was installed."
+  fi
+  clear_digests "$target"; printf '%s  %s\n' "$sha" "$name" > "$target.sha256"
+  setp 1
+  ui "OK: size and SHA-256 still match. TWRP installs it now."
 }
 
 # ------------------------------------------------------------------ repair: stock kernel
@@ -719,6 +751,7 @@ run_step() {
     usb_connect) cmd_usb_connect ;;
     fetch) cmd_fetch ;;
     download) cmd_download ;;
+    verify) cmd_verify ;;
     kernel) cmd_kernel ;;
     diag) cmd_diag ;;
     *) die "unknown step $1" ;;
@@ -737,12 +770,11 @@ main() {
       cmd_status
       ;;
     pick-build) cmd_pick_build ;;
-    prepare) cmd_prepare ;;
     status) cmd_status ;;
     boot) cmd_boot ;;
     clearsecrets) rm -f "$VARS/tw_inetrec_psk" "$VARS/tw_inetrec_confirm" ;;
     run) shift; run_step "${1:-}"; cmd_status ;;  # from a terminal: inetrec run <step>
-    *) echo "usage: inetrec zip <step> <outfd> <zip> | pick-build | prepare | status | boot | run <step>" >&2; exit 2 ;;
+    *) echo "usage: inetrec zip <step> <outfd> <zip> | pick-build | status | boot | run <step>" >&2; exit 2 ;;
   esac
 }
 

@@ -8,6 +8,12 @@
   Long steps run as small zips (/inetrec/engine/*.zip) through TWRP's own "flash" action, so
   they get TWRP's console and progress bar; the OS zip is then installed by TWRP itself.
   The logo (images/inetrec_logo.png) is twrp/inetrec/branding/logo.png.
+
+  Threading rule (TWRP gui/action.cpp): a batch that holds a threaded action (flash, wipe, cmd)
+  runs whole in TWRP's single action thread, and a second threaded batch is refused while one
+  runs. End-of-operation actions run inside that busy thread, so they never start a threaded
+  batch (directly or through the page-load action of the page they open): every flash/wipe/cmd
+  starts from a tap or an Enter key. inetrec_step is only opened from taps or Enter keys.
 -->
 <recovery>
 	<resources>
@@ -15,7 +21,7 @@
 	</resources>
 
 	<variables>
-		<variable name="inetrec_logo_y" value="280"/>
+		<variable name="inetrec_logo_y" value="400"/>
 		<variable name="inetrec_btn_row1_y" value="660"/>
 		<variable name="inetrec_btn_row2_y" value="870"/>
 		<variable name="inetrec_btn_row3_y" value="1080"/>
@@ -37,6 +43,8 @@
 		<variable name="tw_inetrec_netsel" value=""/>
 		<variable name="tw_inetrec_netname" value=""/>
 		<variable name="tw_inetrec_buildsel" value=""/>
+		<variable name="tw_inetrec_buildname" value=""/>
+		<variable name="tw_inetrec_sigsave" value="0"/>
 		<variable name="tw_inetrec_hidden" value="0"/>
 		<variable name="tw_inetrec_hssid" value=""/>
 		<variable name="tw_inetrec_hsec" value="psk"/>
@@ -174,10 +182,23 @@
 				<text>%tw_inetrec_running%</text>
 			</text>
 
+			<!-- Only seen if TWRP refused to start the step (another action still running). -->
+			<button style="main_button_half_height_full_width">
+				<placement x="%indent%" y="%inetrec_bottom_btn_y%"/>
+				<text>Back</text>
+				<action function="page">main2</action>
+			</button>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">main2</action>
+			</action>
+
 			<action>
 				<actions>
 					<action function="queueclear"/>
 					<action function="queuezip"/>
+					<action function="set">tw_inetrec_sigsave=%tw_signed_zip_verify%</action>
 					<action function="set">tw_signed_zip_verify=0</action>
 					<action function="set">tw_operation_state=0</action>
 					<action function="set">tw_operation_status=0</action>
@@ -212,6 +233,7 @@
 					<condition var1="tw_operation_status" var2="0"/>
 				</conditions>
 				<actions>
+					<action function="set">tw_signed_zip_verify=%tw_inetrec_sigsave%</action>
 					<action function="importvar">tw_inetrec_net</action>
 					<action function="importvar">tw_inetrec_target</action>
 					<action function="importvar">tw_inetrec_needformat</action>
@@ -229,6 +251,7 @@
 					<condition var1="tw_operation_status" op="!=" var2="0"/>
 				</conditions>
 				<actions>
+					<action function="set">tw_signed_zip_verify=%tw_inetrec_sigsave%</action>
 					<action function="importvar">tw_inetrec_err</action>
 					<action function="importvar">tw_inetrec_net</action>
 					<action function="page">inetrec_error</action>
@@ -490,20 +513,7 @@
 			</text>
 
 			<textbox>
-				<condition var1="tw_inetrec_mode" var2="keep"/>
-				<placement x="%indent%" y="%row2_y%" w="%content_width%" h="1200"/>
-				<font resource="font_s"/>
-				<text>%tw_inetrec_compat%</text>
-				<text>%tw_inetrec_meta%</text>
-				<text> </text>
-				<text>%tw_inetrec_changelog%</text>
-				<text> </text>
-				<text>%tw_inetrec_extra%</text>
-			</textbox>
-
-			<textbox>
-				<condition var1="tw_inetrec_mode" op="!=" var2="keep"/>
-				<placement x="%indent%" y="%row2_y%" w="%content_width%" h="650"/>
+				<placement x="%indent%" y="%row2_y%" w="%content_width%" h="1220"/>
 				<font resource="font_s"/>
 				<text>%tw_inetrec_err%</text>
 				<text>%tw_inetrec_compat%</text>
@@ -514,14 +524,13 @@
 				<text>%tw_inetrec_extra%</text>
 			</textbox>
 
-			<!-- keeps data: a plain button, below every row of the build list -->
 			<button style="main_button_half_height">
-				<condition var1="tw_inetrec_mode" var2="keep"/>
 				<placement x="%indent%" y="%inetrec_bottom_btn_y%"/>
 				<text>Back</text>
 				<action function="page">inetrec_builds</action>
 			</button>
 
+			<!-- keeps data: download straight away -->
 			<button style="main_button_half_height">
 				<condition var1="tw_inetrec_mode" var2="keep"/>
 				<placement x="%center_x%" y="%inetrec_bottom_btn_y%"/>
@@ -537,23 +546,48 @@
 				</actions>
 			</button>
 
-			<!-- erases the phone: the word ERASE must be typed -->
-			<text style="text_m_fail">
+			<!-- erases the phone: the word ERASE must be typed on the next page -->
+			<button style="main_button_half_height">
 				<conditions>
 					<condition var1="tw_inetrec_mode" op="!=" var2="keep"/>
 					<condition var1="tw_inetrec_mode" op="!=" var2="refuse"/>
 					<condition var1="tw_inetrec_mode" op="!=" var2=""/>
 				</conditions>
+				<placement x="%center_x%" y="%inetrec_bottom_btn_y%"/>
+				<text>Erases phone...</text>
+				<actions>
+					<action function="set">tw_inetrec_confirm=</action>
+					<action function="page">inetrec_confirm_erase</action>
+				</actions>
+			</button>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">inetrec_builds</action>
+			</action>
+		</page>
+
+		<page name="inetrec_confirm_erase">
+			<template name="inetrec_header"/>
+
+			<text style="text_m_accent">
+				<placement x="%indent%" y="%row1_y%"/>
+				<text>%tw_inetrec_title%</text>
+			</text>
+
+			<textbox>
+				<placement x="%indent%" y="%row2_y%" w="%content_width%" h="640"/>
+				<font resource="font_s"/>
+				<text>%tw_inetrec_compat%.</text>
+				<text>Internal storage (photos, downloads), apps and accounts are deleted. Back up what you need first (Classic TWRP, Backup, to the microSD card). The microSD card is not erased.</text>
+			</textbox>
+
+			<text style="text_m_fail">
 				<placement x="%indent%" y="1000"/>
 				<text>Type ERASE, then Enter, to download it:</text>
 			</text>
 
 			<input>
-				<conditions>
-					<condition var1="tw_inetrec_mode" op="!=" var2="keep"/>
-					<condition var1="tw_inetrec_mode" op="!=" var2="refuse"/>
-					<condition var1="tw_inetrec_mode" op="!=" var2=""/>
-				</conditions>
 				<placement x="%indent%" y="1060" w="%content_width%" h="%input_height%"/>
 				<text>%tw_inetrec_confirm%</text>
 				<data name="tw_inetrec_confirm"/>
@@ -570,11 +604,6 @@
 			</input>
 
 			<fill color="%text_fail_color%">
-				<conditions>
-					<condition var1="tw_inetrec_mode" op="!=" var2="keep"/>
-					<condition var1="tw_inetrec_mode" op="!=" var2="refuse"/>
-					<condition var1="tw_inetrec_mode" op="!=" var2=""/>
-				</conditions>
 				<placement x="%indent%" y="1127" w="%content_width%" h="input_line_width"/>
 			</fill>
 
@@ -582,7 +611,10 @@
 
 			<action>
 				<touch key="back"/>
-				<action function="page">inetrec_builds</action>
+				<actions>
+					<action function="set">tw_inetrec_confirm=</action>
+					<action function="page">inetrec_confirm</action>
+				</actions>
 			</action>
 		</page>
 
@@ -615,14 +647,15 @@
 			<button style="main_button_half_height">
 				<condition var1="tw_inetrec_needformat" var2="0"/>
 				<placement x="%center_x%" y="%inetrec_bottom_btn_y%"/>
-				<text>Install now</text>
+				<text>Continue</text>
 				<action function="page">inetrec_install</action>
 			</button>
 
+			<!-- A threaded batch (wipe): it runs in TWRP's action thread, page change included. -->
 			<button style="main_button_half_height">
 				<condition var1="tw_inetrec_needformat" var2="1"/>
 				<placement x="%center_x%" y="%inetrec_bottom_btn_y%"/>
-				<text>Erase + install</text>
+				<text>Erase phone</text>
 				<actions>
 					<action function="set">tw_operation_state=0</action>
 					<action function="set">tw_operation_status=0</action>
@@ -637,7 +670,9 @@
 			</action>
 		</page>
 
-		<!-- TWRP Format Data (the only safe wipe of this phone's encrypted /data). -->
+		<!-- TWRP Format Data (the only safe wipe of this phone's encrypted /data). Its end actions
+		     run in the action thread that is still busy, so they only change page: the install
+		     itself starts from a button on inetrec_install. -->
 		<page name="inetrec_formatting">
 			<template name="inetrec_header"/>
 
@@ -670,28 +705,55 @@
 			</action>
 		</page>
 
-		<!-- Install the verified zip with TWRP's own installer. TWRP re-checks the SHA-256 from
-		     the .sha256 file next to the zip just before it installs (digest check on). -->
+		<!-- Last stop before anything is installed. One batch, started by a tap (TWRP runs it in
+		     its action thread): verify.zip checks size + SHA-256 of the download once more, then
+		     TWRP installs the OS zip. TWRP stops the batch at the first zip that fails. -->
 		<page name="inetrec_install">
 			<template name="inetrec_header"/>
 			<template name="inetrec_logo_big"/>
 
 			<text style="text_m_accent">
 				<placement x="%center_x%" y="%inetrec_run_text_y%" placement="5"/>
-				<text>Installing %tw_inetrec_title%</text>
+				<text>Ready to install</text>
 			</text>
 
-			<action>
+			<textbox>
+				<placement x="%indent%" y="%inetrec_console_y%" w="%content_width%" h="800"/>
+				<font resource="font_s"/>
+				<text>%tw_inetrec_title%</text>
+				<text>%tw_inetrec_target%</text>
+				<text> </text>
+				<text>Do not remove the microSD card or the battery charger until it has finished.</text>
+			</textbox>
+
+			<button style="main_button_half_height">
+				<placement x="%indent%" y="%inetrec_bottom_btn_y%"/>
+				<text>Cancel</text>
+				<action function="page">main2</action>
+			</button>
+
+			<button style="main_button_half_height">
+				<placement x="%center_x%" y="%inetrec_bottom_btn_y%"/>
+				<text>Install</text>
 				<actions>
+					<action function="mount">/external_sd</action>
+					<action function="exportvar">tw_inetrec_target</action>
+					<action function="set">tw_inetrec_sigsave=%tw_signed_zip_verify%</action>
 					<action function="set">tw_signed_zip_verify=0</action>
-					<action function="set">tw_skip_digest_check_zip=0</action>
 					<action function="queueclear"/>
+					<action function="set">tw_filename=/inetrec/engine/verify.zip</action>
+					<action function="queuezip"/>
 					<action function="set">tw_filename=%tw_inetrec_target%</action>
 					<action function="queuezip"/>
 					<action function="set">tw_operation_state=0</action>
 					<action function="set">tw_operation_status=0</action>
 					<action function="flash">inetrec_installing</action>
 				</actions>
+			</button>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">main2</action>
 			</action>
 		</page>
 
@@ -717,7 +779,8 @@
 			<action>
 				<condition var1="tw_operation_state" var2="1"/>
 				<actions>
-					<action function="set">tw_skip_digest_check_zip=1</action>
+					<action function="set">tw_signed_zip_verify=%tw_inetrec_sigsave%</action>
+					<action function="importvar">tw_inetrec_err</action>
 					<action function="page">inetrec_done</action>
 				</actions>
 			</action>
@@ -741,6 +804,7 @@
 			<textbox>
 				<placement x="%indent%" y="%row2_y%" w="%content_width%" h="400"/>
 				<font resource="font_s"/>
+				<text>%tw_inetrec_err%</text>
 				<text>%tw_inetrec_extra%</text>
 			</textbox>
 

@@ -12,9 +12,10 @@ Nothing here executes firmware code: files are only parsed and hashed.
         touch daemon) and stock.json (partition sizes from the GPT + stock recovery header).
       --zip reads a local copy of update_full_base.zip instead of the CDN.
 
-  jkm_stock.py check IMAGE STOCK_JSON [--report REPORT.json] [--require-skin]
+  jkm_stock.py check IMAGE STOCK_JSON [--report REPORT.json] [--require-skin] [--partition erecovery_ramdisk]
       Static checks of a built recovery_ramdisk image against the stock firmware facts:
-      header layout, size vs. the recovery_ramdisk partition, ramdisk contents (TWRP, theme,
+      header layout, size vs. the recovery_ramdisk partition (or --partition erecovery_ramdisk,
+      for the Internet Recovery image), ramdisk contents (TWRP, theme,
       init, fstab entries that must resolve to JKM partitions). Exits non-zero on failure.
 
   jkm_stock.py gpt PTABLE_IMG     print the partition table
@@ -432,7 +433,7 @@ def flags_entries(text):
     return out
 
 
-def cmd_check(image, stock_json, report=None, require_skin=False):
+def cmd_check(image, stock_json, report=None, require_skin=False, partition="recovery_ramdisk"):
     st = json.load(open(stock_json))
     parts = st["partitions"]
     names = {p["name"] for p in parts}
@@ -451,10 +452,10 @@ def cmd_check(image, stock_json, report=None, require_skin=False):
         need(h[k] == sh[k], f"{k} {h[k]:#x} matches stock {sh[k]:#x}" if k != "page_size"
              else f"page_size {h[k]} matches stock {sh[k]}")
     need(boot_id_ok(img, h), "header id (sha1 over payload, as mkbootimg writes it) is consistent")
-    psize = part_size(parts, "recovery_ramdisk")
-    need(psize is not None, "recovery_ramdisk partition found in the stock GPT")
+    psize = part_size(parts, partition)
+    need(psize is not None, f"{partition} partition found in the stock GPT")
     if psize:
-        need(len(img) <= psize, f"image {len(img)} bytes fits recovery_ramdisk ({psize} bytes, "
+        need(len(img) <= psize, f"image {len(img)} bytes fits {partition} ({psize} bytes, "
                                 f"{psize - len(img)} spare)")
     rd = ramdisk_bytes(img, h)
     cpio, comp = decompress_ramdisk(rd)
@@ -554,7 +555,10 @@ def main(a):
     if a[0] == "check" and len(a) >= 3:
         rest = a[3:]
         report = rest[rest.index("--report") + 1] if "--report" in rest else None
-        return cmd_check(a[1], a[2], report, "--require-skin" in rest)
+        partition = rest[rest.index("--partition") + 1] if "--partition" in rest else "recovery_ramdisk"
+        if partition not in ("recovery_ramdisk", "erecovery_ramdisk"):
+            sys.exit("--partition must be recovery_ramdisk or erecovery_ramdisk")
+        return cmd_check(a[1], a[2], report, "--require-skin" in rest, partition)
     sys.exit(__doc__)
 
 

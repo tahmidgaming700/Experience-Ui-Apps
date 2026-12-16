@@ -1,0 +1,187 @@
+name: Internet Recovery JKM-LX2 (erecovery_ramdisk)
+
+# Builds "Internet Recovery" for the Huawei Y9 2019 (JKM-LX2): ExperienceTWRP built from source
+# with twrp/inetrec/patches/0003, plus static arm64 network tools (curl, wpa_supplicant, jq,
+# busybox), the engine in twrp/inetrec and its theme pages, packed for the erecovery_ramdisk
+# partition (must be <= 33554432 bytes). With publish=true it publishes a PRE-RELEASE with the
+# tag jkm-lx2-internet-recovery and nothing else: no other release, tag or OTA manifest is
+# touched. See docs/releases/jkm-lx2-internet-recovery.md. The image is not tested on a phone.
+
+on:
+  # The push trigger (this file only) registers the workflow so it can be dispatched by API;
+  # the jobs only run on workflow_dispatch.
+  push:
+    paths:
+      - ".github/workflows/jkm-lx2-internet-recovery.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the pre-release jkm-lx2-internet-recovery"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jkm-lx2-internet-recovery
+  cancel-in-progress: false
+
+env:
+  TAG: jkm-lx2-internet-recovery
+  NAME: InternetRecovery-jkm-lx2
+
+jobs:
+  tools:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Static arm64 tools (Alpine 3.20 container, pinned sources)
+        run: bash scripts/inetrec/build-inetrec.sh tools "$RUNNER_TEMP/tools"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inetrec-tools-${{ github.run_id }}
+          path: ${{ runner.temp }}/tools/
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    needs: tools
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Tests (engine, manifest program, theme, workflow)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq jq busybox-static python3-pil g++ > /dev/null
+          python3 -m unittest discover -s tests/twrp -p 'test_inetrec.py' -v
+
+      - name: Free disk space
+        run: |
+          set -x
+          df -h / /mnt
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/share/powershell \
+            /usr/share/swift /usr/local/julia* /opt/microsoft /opt/google /usr/lib/jvm || true
+          sudo docker image prune -af >/dev/null || true
+          sudo apt-get clean
+          df -h / /mnt
+
+      - name: Work dir and swap
+        run: |
+          set -euo pipefail
+          root_free=$(df --output=avail -B1G / | tail -1); mnt_free=$(df --output=avail -B1G /mnt | tail -1)
+          if (( mnt_free >= root_free )); then W=/mnt/jkm; SWAP=/swapfile-jkm; else W=$HOME/jkm; SWAP=/mnt/swapfile-jkm; fi
+          sudo mkdir -p "$W" && sudo chown "$(id -u):$(id -g)" "$W"
+          echo "W=$W" >> "$GITHUB_ENV"; echo "OUT=$W/assets" >> "$GITHUB_ENV"; echo "TOOLS=$W/tools" >> "$GITHUB_ENV"
+          sudo swapoff -a || true
+          sudo fallocate -l 16G "$SWAP" && sudo chmod 600 "$SWAP" && sudo mkswap "$SWAP" >/dev/null && sudo swapon "$SWAP"
+          free -g; df -h / /mnt; echo "work dir: $W"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: inetrec-tools-${{ github.run_id }}
+          path: ${{ env.TOOLS }}
+
+      - name: Host tools
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq fonts-inter fontconfig python3-pil > /dev/null
+          mkdir -p "$HOME/bin"
+          curl -fsSL --retry 5 https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod a+x "$HOME/bin/repo"; echo "$HOME/bin" >> "$GITHUB_PATH"
+          chmod 0755 "$TOOLS"/busybox "$TOOLS"/curl "$TOOLS"/jq "$TOOLS"/wpa_*
+          cat "$TOOLS/tools.json"
+
+      - name: Stock firmware pieces (Huawei CDN, sha256-pinned)
+        run: bash scripts/twrp/build-jkm.sh stock "$W"
+
+      - name: Sync TWRP minimal manifest (twrp-11)
+        run: bash scripts/twrp/build-jkm.sh sync "$W"
+
+      - name: Add device tree, patches and patch 0003
+        run: |
+          bash scripts/twrp/build-jkm.sh prepare "$W"
+          bash scripts/inetrec/build-inetrec.sh prepare "$W"
+          df -h "$W"
+
+      - name: Build recoveryimage (Ubuntu 22.04 container)
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$W:$W" -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" -w "$W" \
+            ubuntu:22.04 bash "$GITHUB_WORKSPACE/scripts/twrp/container-build.sh" "$W"
+          ls -la "$W/src/out/target/product/jkm/recovery.img"
+
+      - name: Upload build log on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: jkm-lx2-internet-recovery-build-log
+          path: ${{ env.W }}/build.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Theme, pack, check (size <= erecovery_ramdisk) and package
+        run: |
+          set -euo pipefail
+          bash scripts/inetrec/build-inetrec.sh package "$W" "$TOOLS" "$OUT"
+          size=$(stat -c %s "$OUT/$NAME.img")
+          echo "image $size bytes (erecovery_ramdisk: 33554432)"
+          test "$size" -le 33554432
+          cd "$OUT" && sha256sum -c SHA256SUMS
+
+      - name: Upload assets as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jkm-lx2-internet-recovery-${{ github.run_id }}
+          path: ${{ env.OUT }}/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          sha=$(sha256sum "$OUT/$NAME.img" | cut -d' ' -f1)
+          size=$(stat -c %s "$OUT/$NAME.img")
+          {
+            echo "**Internet Recovery for the Huawei Y9 2019 (JKM-LX2), unofficial.** ExperienceTWRP for the **erecovery_ramdisk** partition: connects over Wi-Fi or USB tethering, lists the builds published in this repository's OTA manifests, downloads one to the microSD card, checks its size and SHA-256 against the manifest, and installs it with TWRP. Not a Huawei or TWRP release."
+            echo
+            echo "> **Not tested on a phone.** Only static checks were run (image layout, partition size, ramdisk contents, theme, scripts on a PC). Wi-Fi bring-up on this phone is unverified. It may not boot or may not get online."
+            echo ">"
+            echo "> **First back up your erecovery_ramdisk** with ExperienceTWRP (Backup, tick eRecovery ramdisk, to the microSD card) or with \`dd\` as root. Restore: \`fastboot flash erecovery_ramdisk <backup>.img\`."
+            echo
+            echo "Flash: \`fastboot flash erecovery_ramdisk $NAME.img\`. Open: \`adb reboot erecovery\`, or Power + Volume Up with a USB cable to a computer or charger (key combination unverified)."
+            echo
+            echo "$NAME.img: $size bytes (erecovery_ramdisk holds 33554432), sha256 \`$sha\`."
+            echo
+            echo "Full instructions and risks: $NAME-README.md. Licences: $NAME-LICENSES.txt. Built from commit $GITHUB_SHA."
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Publish pre-release (only this tag)
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$TAG" = jkm-lx2-internet-recovery
+          if gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null \
+              && echo "tag $TAG -> $GITHUB_SHA" || echo "::warning::could not move tag $TAG to $GITHUB_SHA"
+          fi
+          bash scripts/ci/publish-release.sh "$TAG" \
+            "Internet Recovery for JKM-LX2 (erecovery_ramdisk) - unofficial, untested pre-release" \
+            "$RUNNER_TEMP/notes.md" "$OUT" true false
