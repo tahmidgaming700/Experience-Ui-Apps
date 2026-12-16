@@ -59,7 +59,9 @@ Keep a copy of your **stock recovery_ramdisk** before flashing anything.
 
 Do **not** flash it to `erecovery_ramdisk` (that removes Huawei's eRecovery rescue path) and
 do **not** touch `recovery_vendor`: the phone's stock recovery_vendor provides the touch-screen
-daemon and its libraries that this recovery relies on.
+daemon and its libraries that this recovery relies on. (The separate, experimental
+[Internet Recovery](../releases/jkm-lx2-internet-recovery.md) image is the one build made for
+`erecovery_ramdisk`; back that partition up first, as its page explains.)
 
 ## Partitions TWRP will not flash, and backups you must not cross-restore
 

@@ -3,6 +3,7 @@
 
   pack_inetrec.py pack IN.img OUT.img --tools DIR [--logo PNG] [--version TEXT]
                        [--build-epoch N] [--report JSON] [--allow-unpatched]
+  pack_inetrec.py relogo IN.img OUT.img --logo PICTURE [--allow-unpatched]
   pack_inetrec.py check IMG [--tools DIR] [--default-logo] [--allow-unpatched] [--report JSON]
 
 IN.img is a TWRP image built from this repo (twrp-jkm-lx2 workflow) WITH
@@ -20,8 +21,10 @@ The ramdisk cpio is rewritten in memory. Changes, and nothing else:
 The boot header is reused (scripts/twrp/bootimg_v0.py). The result must fit the
 erecovery_ramdisk partition (33554432 bytes on JKM-LX2, from the stock partition table).
 
---logo: use another picture for the updater screen (any PNG/JPEG; fitted into 600x240). The
-public build always uses twrp/inetrec/branding/logo.png; `check --default-logo` enforces it.
+--logo / relogo: use another picture for the updater screen (any PNG/JPEG; fitted into
+600x240). relogo changes only twres/images/inetrec_logo.png of an already packed image (for
+example the published one). The public build always uses twrp/inetrec/branding/logo.png;
+`check --default-logo` enforces it. Third-party logos are for personal local builds only.
 """
 import argparse
 import gzip
@@ -430,6 +433,24 @@ def pack(a):
           f"{rep['spare_bytes']} bytes spare in erecovery_ramdisk")
 
 
+def relogo(a):
+    """Replace only twres/images/inetrec_logo.png of a packed image (personal builds)."""
+    orig, h, rd, entries = ss.read_image(a.input)
+    by = {e[1].decode(): e for e in entries}
+    if "twres/images/inetrec_logo.png" not in by:
+        raise Fail("not an Internet Recovery image (no twres/images/inetrec_logo.png)")
+    by["twres/images/inetrec_logo.png"][2] = fit_logo(a.logo)
+    new_rd = gzip.compress(ss.write_cpio(entries), compresslevel=9, mtime=0)
+    out = bootimg.build(orig, new_rd)
+    if len(out) > ERECOVERY_RAMDISK_BYTES:
+        raise Fail(f"output {len(out)} bytes does not fit erecovery_ramdisk ({ERECOVERY_RAMDISK_BYTES})")
+    with open(a.output, "wb") as f:
+        f.write(out)
+    rep = check_image(a.output, allow_unpatched=a.allow_unpatched)
+    print(f"wrote {a.output}: {len(out)} bytes, sha256 {rep['image_sha256']}, logo sha256 {rep['logo_sha256']} "
+          "(personal build: do not publish it with a logo you may not redistribute)")
+
+
 def check(a):
     rep = check_image(a.image, a.tools, a.default_logo, a.allow_unpatched)
     if a.report:
@@ -453,6 +474,11 @@ def main(argv=None):
     p.add_argument("--build-epoch", type=int)
     p.add_argument("--report")
     p.add_argument("--allow-unpatched", action="store_true")
+    r = sub.add_parser("relogo")
+    r.add_argument("input")
+    r.add_argument("output")
+    r.add_argument("--logo", required=True)
+    r.add_argument("--allow-unpatched", action="store_true")
     c = sub.add_parser("check")
     c.add_argument("image")
     c.add_argument("--tools")
@@ -460,7 +486,7 @@ def main(argv=None):
     c.add_argument("--allow-unpatched", action="store_true")
     c.add_argument("--report")
     a = ap.parse_args(argv)
-    (pack if a.cmd == "pack" else check)(a)
+    {"pack": pack, "relogo": relogo, "check": check}[a.cmd](a)
 
 
 if __name__ == "__main__":

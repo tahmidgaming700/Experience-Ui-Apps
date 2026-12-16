@@ -1,0 +1,162 @@
+{
+  "schema_version": 2,
+  "product": "Pixel Experience",
+  "device": "jkm-lx2",
+  "device_label": "Huawei Y9 2019 (JKM-LX2)",
+  "channels": {
+    "stable": [
+      {
+        "version": "Pixel Experience 12.1",
+        "android_version": "12",
+        "sdk": 32,
+        "build_number": "EXP2.1.0.202612111755.pe",
+        "date": "2026-12-11",
+        "url": "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/jkm-lx2-personal-pe12.1/ExperienceUpdate-jkm-lx2-pe12.1-personal.zip",
+        "size": 1227039817,
+        "sha256": "80fa39b4c35f9c8887b55a00fc4eb159a117adcc4965bbf8f2d4e17fe01a9c1d",
+        "changelog": "ERASES THE WHOLE PHONE: internal storage, apps and accounts (the microSD card is kept). Pure Pixel Experience 12.1 (Android 12L, security patch 2022-11-05, end of life upstream) with no Experience apps and no root, plus the stock-style recovery. Not boot-tested and not tried on a phone. Needs the stock EMUI 9.1 vendor. Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream) and is a userdebug build with USB debugging on without authorization. Release notes: https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/tag/jkm-lx2-personal-pe12.1",
+        "boot_tested": false,
+        "data": "erase",
+        "requires": {
+          "from_sdk": [
+            28,
+            30,
+            32
+          ]
+        },
+        "system_build_date_utc": 1668678761,
+        "self_erasing": true,
+        "extra_flash": [
+          "This zip restarts the phone into the new recovery by itself, which erases the phone and starts Pixel Experience. Only if it stops in the recovery menu ('Installation failed.'), choose Factory data reset, then Reboot system now."
+        ]
+      },
+      {
+        "version": "Pixel Experience 13",
+        "android_version": "13",
+        "sdk": 33,
+        "build_number": "PE13.202612150836",
+        "date": "2026-12-15",
+        "url": "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/jkm-lx2-personal-pe13/ExperienceUpdate-jkm-lx2-pe13-personal.zip",
+        "size": 1195779557,
+        "sha256": "93645c33f8da268881cbb354ba45d9ac225e9d24f460ceb456e6748bca124740",
+        "changelog": "Pixel Experience 13 (Android 13). Keeps your data - back up first. Writes only the system partition: apps, accounts, internal storage, the recovery and the kernel are kept. Pure Pixel Experience 13 (ponces' last PE 13 GSI, v2023.09.14, security patch 2023-08-05; Pixel Experience 13 is end of life upstream) with no Experience apps and no root; Google TTS, Sound Amplifier, Google Photos and the Google app are not included (install them from the Play Store). Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream; this build adds no spoofing of its own). userdebug build: USB debugging is on without authorization. Not boot-tested: nobody has tried it on a phone. Install with the recovery's Apply update from SD card (the zip goes on the microSD card, about 1.1 GB), then tap Reboot system now. If the phone keeps restarting afterwards: recovery (Power + Volume Up, USB unplugged) > Factory data reset (erases the phone) > Reboot system now. Needs the stock EMUI 9.1 vendor.",
+        "boot_tested": false,
+        "data": "keep",
+        "requires": {
+          "from_sdk": [
+            32,
+            33
+          ],
+          "experience_ui": false
+        },
+        "system_build_date_utc": 1694709585,
+        "extra_flash": [
+          "The zip does not restart the phone: when the recovery says Done, tap Reboot system now. If Android 13 then keeps restarting: recovery > Factory data reset (erases the phone) > Reboot system now."
+        ]
+      },
+      {
+        "version": "PixelOS 14",
+        "android_version": "14",
+        "sdk": 34,
+        "build_number": "PX14.202612151400",
+        "date": "2026-12-15",
+        "url": "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/jkm-lx2-personal-pixelos14/ExperienceUpdate-jkm-lx2-pixelos14-personal.zip",
+        "size": 1605613691,
+        "sha256": "0598040a147684cb7075ac1300bb985609bc2cca76be2b961f298eac8072f5dd",
+        "changelog": "PixelOS 14 (Android 14). Keeps your data - back up first. Also replaces the kernel. Writes the system partition AND the kernel partition (Iceows' patched Kirin 710 kernel, a third-party build; SELinux is permissive). The recovery uses the same kernel: the current kernel is saved to the microSD card first (Download/ExperienceUpdates/backup-kernel-stock-<date>.img when it is the stock kernel); if neither Android nor the recovery starts, restore the stock kernel with a computer: fastboot flash kernel <that file>. Pure PixelOS 14 (MisterZtr's last PixelOS GSI, v2024.08.24, security patch 2024-08-05; the project is archived, no newer patches will come) with no Experience apps and no root. PixelOS reports Pixel device identities to some Google apps and hooks Play Integrity checks (PropImitationHooks, upstream; this build adds no spoofing of its own). userdebug build: USB debugging is on without authorization. Not boot-tested: nobody has tried it on a phone. Android 14 with a new kernel may need a factory reset (erases the phone). Install with the recovery's Apply update from SD card (about 1.5 GB), then tap Reboot system now. Needs the stock EMUI 9.1 vendor. Offered only to pure Pixel Experience 13 (Android 13) and to PixelOS 14 itself (later builds), never to Experience UI.",
+        "boot_tested": false,
+        "data": "keep",
+        "requires": {
+          "from_sdk": [
+            33,
+            34
+          ],
+          "experience_ui": false
+        },
+        "system_build_date_utc": 1724494044,
+        "extra_flash": [
+          "Have a computer with fastboot ready: this zip also replaces the kernel, which the recovery uses too. It saves the current kernel to the microSD card first (Download/ExperienceUpdates/backup-kernel-stock-<date>.img when it is the stock kernel); copy the stock backup to the computer after installing and keep it.",
+          "The zip does not restart the phone: when the recovery says Done, tap Reboot system now. If Android 14 then keeps restarting: recovery > Factory data reset (erases the phone) > Reboot system now.",
+          "If neither Android nor the recovery starts: phone off, hold Volume Down, plug in USB, then on the computer: fastboot flash kernel backup-kernel-stock-<date>.img (the stock backup; the installer's last screen names it). Then install the Pixel Experience 13 zip from the recovery."
+        ]
+      }
+    ],
+    "beta": [
+      {
+        "version": "Pixel Experience 12.1",
+        "android_version": "12",
+        "sdk": 32,
+        "build_number": "EXP2.1.0.202612111755.pe",
+        "date": "2026-12-11",
+        "url": "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/jkm-lx2-personal-pe12.1/ExperienceUpdate-jkm-lx2-pe12.1-personal.zip",
+        "size": 1227039817,
+        "sha256": "80fa39b4c35f9c8887b55a00fc4eb159a117adcc4965bbf8f2d4e17fe01a9c1d",
+        "changelog": "ERASES THE WHOLE PHONE: internal storage, apps and accounts (the microSD card is kept). Pure Pixel Experience 12.1 (Android 12L, security patch 2022-11-05, end of life upstream) with no Experience apps and no root, plus the stock-style recovery. Not boot-tested and not tried on a phone. Needs the stock EMUI 9.1 vendor. Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream) and is a userdebug build with USB debugging on without authorization. Release notes: https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/tag/jkm-lx2-personal-pe12.1",
+        "boot_tested": false,
+        "data": "erase",
+        "requires": {
+          "from_sdk": [
+            28,
+            30,
+            32
+          ]
+        },
+        "system_build_date_utc": 1668678761,
+        "self_erasing": true,
+        "extra_flash": [
+          "This zip restarts the phone into the new recovery by itself, which erases the phone and starts Pixel Experience. Only if it stops in the recovery menu ('Installation failed.'), choose Factory data reset, then Reboot system now."
+        ]
+      },
+      {
+        "version": "Pixel Experience 13",
+        "android_version": "13",
+        "sdk": 33,
+        "build_number": "PE13.202612150836",
+        "date": "2026-12-15",
+        "url": "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/jkm-lx2-personal-pe13/ExperienceUpdate-jkm-lx2-pe13-personal.zip",
+        "size": 1195779557,
+        "sha256": "93645c33f8da268881cbb354ba45d9ac225e9d24f460ceb456e6748bca124740",
+        "changelog": "Pixel Experience 13 (Android 13). Keeps your data - back up first. Writes only the system partition: apps, accounts, internal storage, the recovery and the kernel are kept. Pure Pixel Experience 13 (ponces' last PE 13 GSI, v2023.09.14, security patch 2023-08-05; Pixel Experience 13 is end of life upstream) with no Experience apps and no root; Google TTS, Sound Amplifier, Google Photos and the Google app are not included (install them from the Play Store). Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream; this build adds no spoofing of its own). userdebug build: USB debugging is on without authorization. Not boot-tested: nobody has tried it on a phone. Install with the recovery's Apply update from SD card (the zip goes on the microSD card, about 1.1 GB), then tap Reboot system now. If the phone keeps restarting afterwards: recovery (Power + Volume Up, USB unplugged) > Factory data reset (erases the phone) > Reboot system now. Needs the stock EMUI 9.1 vendor.",
+        "boot_tested": false,
+        "data": "keep",
+        "requires": {
+          "from_sdk": [
+            32,
+            33
+          ],
+          "experience_ui": false
+        },
+        "system_build_date_utc": 1694709585,
+        "extra_flash": [
+          "The zip does not restart the phone: when the recovery says Done, tap Reboot system now. If Android 13 then keeps restarting: recovery > Factory data reset (erases the phone) > Reboot system now."
+        ]
+      },
+      {
+        "version": "PixelOS 14 (phh su)",
+        "android_version": "14",
+        "sdk": 34,
+        "build_number": "PX14S.202612151423",
+        "date": "2026-12-15",
+        "url": "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/jkm-lx2-personal-pixelos14-su/ExperienceUpdate-jkm-lx2-pixelos14-su-personal.zip",
+        "size": 1606787933,
+        "sha256": "96e881f99e922488d7664a808e89faf01cb1e2a60398eab3cbe26a095479b66c",
+        "changelog": "PixelOS 14 (Android 14) with phh su (root). Keeps your data - back up first. Also replaces the kernel. Root: phh su and its Superuser app are added (as in phh's own TrebleDroid builds); the Superuser app is meant to ask before any app gets root (not tried on Android 14; if it cannot run, every request is denied). Only apps that run /system/bin/phh-su can ask (the Experience apps do); apps that look for a plain su command (Termux, most root apps, root checkers) find none. Any app you grant root can do anything on the phone: read every app's data and your accounts, change or break the system. Only allow apps you trust. With USB debugging on (it is, without authorization, in this userdebug build) the adb shell can become root without a prompt. Writes the system partition AND the kernel partition (Iceows' patched Kirin 710 kernel, a third-party build; SELinux is permissive, so it does not limit root either). The recovery uses the same kernel: the current kernel is saved to the microSD card first (Download/ExperienceUpdates/backup-kernel-stock-<date>.img when it is the stock kernel); if neither Android nor the recovery starts, restore the stock kernel with a computer: fastboot flash kernel <that file>. Otherwise the same as the plain PixelOS 14 build: MisterZtr's last PixelOS GSI (v2024.08.24, security patch 2024-08-05; archived), no Experience apps. PixelOS reports Pixel device identities to some Google apps and hooks Play Integrity checks (PropImitationHooks, upstream; this build adds no spoofing of its own); banking apps may still refuse a phone with su. Not boot-tested: nobody has tried it on a phone, and phh su has not been tried on Android 14 on this phone. Android 14 with a new kernel may need a factory reset (erases the phone). Install with the recovery's Apply update from SD card (about 1.5 GB), then tap Reboot system now. To remove root, install the plain PixelOS 14 zip (keeps data). Needs the stock EMUI 9.1 vendor. Offered only to pure Pixel Experience 13 (Android 13) and to PixelOS 14 itself, never to Experience UI.",
+        "boot_tested": false,
+        "data": "keep",
+        "requires": {
+          "from_sdk": [
+            33,
+            34
+          ],
+          "experience_ui": false
+        },
+        "system_build_date_utc": 1724494045,
+        "extra_flash": [
+          "Have a computer with fastboot ready: this zip also replaces the kernel, which the recovery uses too. It saves the current kernel to the microSD card first (Download/ExperienceUpdates/backup-kernel-stock-<date>.img when it is the stock kernel); copy the stock backup to the computer after installing and keep it.",
+          "The zip does not restart the phone: when the recovery says Done, tap Reboot system now. If Android 14 then keeps restarting: recovery > Factory data reset (erases the phone) > Reboot system now.",
+          "If neither Android nor the recovery starts: phone off, hold Volume Down, plug in USB, then on the computer: fastboot flash kernel backup-kernel-stock-<date>.img (the stock backup; the installer's last screen names it). Then install the Pixel Experience 13 zip from the recovery."
+        ]
+      }
+    ]
+  }
+}

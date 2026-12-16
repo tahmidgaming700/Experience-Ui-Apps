@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "product": "Experience UI",
+  "android_version": "11",
+  "sdk": 30,
+  "target": "jkm-lx2",
+  "channels": {
+    "stable": {
+      "version": "2.0.0",
+      "build_number": "EXP2.0.0.202612081634.userdebug",
+      "display": "Experience UI 2.0 (Android 12)",
+      "date": "2026-12-08",
+      "variant": "jkm-lx2",
+      "url": "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/experience-ui-2.0-jkm-lx2/ExperienceUI-2.0-jkm-lx2.zip",
+      "size": 1202841510,
+      "sha256": "5f094c914f2f71e78076d33100614fea84cf86e763b5238f7cdd5a0c7b1a4e1e",
+      "changelog": "Do not wipe data: the 'Coming from a different ROM? Wipe data' step in Settings does not apply to an upgrade from Experience UI 1.x to 2.0, which keeps your apps and data. Experience UI 2.0 is a major upgrade from Android 11 to Android 12L (Pixel Experience 12.1 base, security patch 2022-11-05) with phh-su root built in; Magisk is not included or needed (remove it first if you added it to 1.x). This upgrade has not been tested: back up your files and app data from Android first, to the microSD card or a computer, because this phone's TWRP cannot back up Data. Installs through TWRP: needs Experience UI 1.0.3, a microSD card with about 1.3 GB free, phh's Superuser app (F-Droid or IzzyOnDroid) and the stock EMUI 9.1 vendor. If the phone does not boot afterwards, the last resort is Format Data, which erases everything. The Pixel Experience base reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream, not changed by Experience UI), and 2.0 is a userdebug build with USB debugging on without authorization. Release notes: https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/tag/experience-ui-2.0-jkm-lx2",
+      "boot_tested": false,
+      "android_version": "12",
+      "sdk": 32,
+      "recovery_zip": {
+        "url": "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/experience-ui-2.0-jkm-lx2/ExperienceUI-2.0-jkm-lx2.zip",
+        "sha256": "5f094c914f2f71e78076d33100614fea84cf86e763b5238f7cdd5a0c7b1a4e1e",
+        "size": 1202841510
+      }
+    },
+    "beta": {
+      "version": "2.1",
+      "build_number": "EXP2.1.0.202612111755.pe",
+      "display": "Pixel Experience 12.1 + new recovery (personal, erases the phone)",
+      "date": "2026-12-11",
+      "variant": "jkm-lx2",
+      "url": "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/jkm-lx2-personal-pe12.1/ExperienceUpdate-jkm-lx2-pe12.1-personal.zip",
+      "size": 1227039817,
+      "sha256": "80fa39b4c35f9c8887b55a00fc4eb159a117adcc4965bbf8f2d4e17fe01a9c1d",
+      "changelog": "ERASES THE WHOLE PHONE: internal storage, apps and accounts. Back up first. The microSD card is not erased. A personal build for one JKM-LX2: pure Pixel Experience 12.1 (Android 12L, security patch 2022-11-05) with no Experience apps at all (this Settings app goes too) and no root, plus a new recovery that looks like a stock Android recovery and shows a Pixel-style 'Installing system update' animation. The new recovery is untested, and nothing in this update has been boot-tested or tried on a phone. Install method: TWRP (the zip goes on the microSD card, about 1.2 GB). The zip writes system and the new recovery, then restarts into the new recovery, which runs Format Data and starts Pixel Experience. If the phone stops in the recovery menu instead ('Installation failed.'), the erase did not finish: choose Factory data reset, then Reboot system now. Needs the stock EMUI 9.1 vendor. Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream) and is a userdebug build with USB debugging on without authorization. Release notes: https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/tag/jkm-lx2-personal-pe12.1",
+      "boot_tested": false,
+      "android_version": "12",
+      "sdk": 32,
+      "recovery_zip": {
+        "url": "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/jkm-lx2-personal-pe12.1/ExperienceUpdate-jkm-lx2-pe12.1-personal.zip",
+        "sha256": "80fa39b4c35f9c8887b55a00fc4eb159a117adcc4965bbf8f2d4e17fe01a9c1d",
+        "size": 1227039817
+      }
+    }
+  }
+}
