@@ -36,7 +36,7 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 usage() { sed -n '6,7p' "$0" | sed 's/^# \{0,1\}//'; }
 sha() { sha256sum "$1" | cut -c1-64; }
 
-need_arg() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value (see --help)"; }
+need_arg() { if [ $# -lt 2 ] || [ -z "$2" ]; then die "$1 needs a value (see --help)"; fi; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --image) need_arg "$@"; IMG=$2; shift;;
