@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Experience UI Desktop Kit: an ordinary user app. No INTERNET permission: nothing is
+         downloaded or sent anywhere. -->
+
+    <!-- Normal permission (granted at install): WallpaperManager.setBitmap / clear. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+
+    <!-- Declared only. Android never grants it to a user app at install; the user grants it with
+         "adb shell pm grant com.experience.desktopkit android.permission.WRITE_SECURE_SETTINGS"
+         or with root (KernelSU). Used for two keys only: Settings.Secure
+         theme_customization_overlay_packages (accent) and Settings.Global device_name. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- androidx.core also merges in its signature permission
+         ${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION. It is kept: on Android 11 to
+         12L, ContextCompat.registerReceiver(..., RECEIVER_NOT_EXPORTED) (core-design's power-save
+         listener for the blur) checks that the app holds it and throws otherwise. Signature
+         level, so only this app can hold it. -->
+
+    <!-- No backup anywhere: allowBackup="false" (Android 11) and dataExtractionRules (12+). -->
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        tools:ignore="DataExtractionRules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Experience">
+
+        <!-- configChanges: resizing the freeform desktop window must not recreate the activity
+             (that would cancel a wallpaper or root step in progress); Compose handles these. -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density|keyboard|keyboardHidden|navigation"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

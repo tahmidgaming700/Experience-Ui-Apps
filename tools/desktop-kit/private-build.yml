@@ -1,0 +1,234 @@
+# TEMPLATE: gbOS86 + Experience UI Desktop Kit 1.0, built in YOUR OWN PRIVATE repository.
+#
+# This file lives in tools/desktop-kit/ of Experience-Ui-Apps, outside .github/workflows, so it never runs
+# in that public repository. To use it, copy it into your own PRIVATE repository as
+#   .github/workflows/gbos86-experience.yml
+# and start it from the Actions tab (Run workflow).
+#
+# Read this first:
+#   * The output contains Google's proprietary Googlebook OS (gbOS86's build.sh downloads Google's public
+#     recovery image from dl.google.com). Google's terms apply to it. Keep this repository AND its releases
+#     private, and do not share the images. The first step fails in a public repository, and the upload
+#     step checks again.
+#   * gbOS86 (https://github.com/linuxkid473/gbos-x86) is a third-party project with no licence file; this
+#     workflow only clones it at a pinned commit and runs its own build.sh, unchanged.
+#   * Nothing here is tested: not this workflow, not the image, not on a device.
+#   * It runs on private-repository Actions minutes (billed or from your plan's quota): one run is several
+#     hours on a standard runner (download 7.7 GB, build, zstd -19).
+#   * No identity changes: the Desktop Kit app only sets the device name, wallpaper and accent colour. Never add
+#     gbOS86's --auto, DEVICE_MODEL or DEVICE_SERIAL here (they rewrite ro.product.* / ro.serialno).
+#
+# No download cache (actions/cache): build.sh has no configurable download folder. It always downloads Google's
+# recovery image to lapis/recovery.zip inside the checkout and deletes it after extracting the partitions (unless
+# KEEP_ZIP=1), and at 7.7 GB it nearly fills the 10 GB Actions cache of a repository; restoring it would take
+# about as long as downloading it again, and would keep another copy of Google's image around. So every run
+# downloads it afresh.
+#
+# The images are attached to a release of THIS (private) repository as
+#   gbOS86-YYYYMMDD.img.zst (or gbOS86-YYYYMMDD.img.zst.part00, .part01, ... when over 2 GiB) + SHA256SUMS.
+# Reassemble and unpack:  cat gbOS86-*.img.zst.part* > gbOS86.img.zst && zstd -d --long gbOS86.img.zst
+
+name: gbOS86 + Experience UI Desktop Kit (private build)
+
+on:
+  workflow_dispatch:
+    inputs:
+      gbos_commit:
+        description: "gbOS86 commit (full 40-character SHA; the Desktop Kit is checked against the default)"
+        type: string
+        default: 68f7b82084bf70b62e0d9629dcb76f712c6434ec
+      allow_other_commit:
+        description: "Allow a gbOS86 commit other than the pinned one (apply.sh then only warns; its contract checks still run)"
+        type: boolean
+        default: false
+      kit_ref:
+        description: "Where apply.sh comes from. Default: the release's experience-desktop-kit-apply.sh, checked against its SHA256SUMS. Any other Experience-Ui-Apps ref: tools/desktop-kit/apply.sh at that ref (a full commit SHA is safest)"
+        type: string
+        default: experience-desktop-kit-1.0
+      apply_sh_sha256:
+        description: "Optional SHA-256 of that apply.sh (empty: only the release's SHA256SUMS checks it, and only for the default kit_ref)"
+        type: string
+        default: ""
+      release_tag:
+        description: "Release tag in THIS private repository (empty: gbos86-experience-YYYYMMDD-rRUN)"
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: gbos86-experience
+  cancel-in-progress: false
+
+env:
+  KIT_VERSION: "1.0"
+  KIT_APK: ExperienceDesktopKit-1.0.apk
+  KIT_APPLY: experience-desktop-kit-apply.sh
+  KIT_TAG: experience-desktop-kit-1.0
+  KIT_RELEASE: https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/experience-desktop-kit-1.0
+  KIT_RAW: https://raw.githubusercontent.com/tahmidgaming700/Experience-Ui-Apps
+  GBOS_REPO: https://github.com/linuxkid473/gbos-x86
+  GBOS_PIN: 68f7b82084bf70b62e0d9629dcb76f712c6434ec
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: write
+    env:
+      GBOS_COMMIT: ${{ inputs.gbos_commit }}
+      ALLOW_OTHER_COMMIT: ${{ inputs.allow_other_commit }}
+      KIT_REF: ${{ inputs.kit_ref }}
+      APPLY_SH_SHA256: ${{ inputs.apply_sh_sha256 }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - name: Refuse to run in a public repository
+        env:
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          if [ "$REPO_PRIVATE" != "true" ]; then
+            echo "::error::$GITHUB_REPOSITORY is not private. The output contains Google's proprietary OS: run this only in a PRIVATE repository."
+            exit 1
+          fi
+          echo "$GITHUB_REPOSITORY is private."
+
+      - name: Check the inputs
+        run: |
+          set -eu
+          echo "$GBOS_COMMIT" | grep -Eqx '[0-9a-f]{40}' || { echo "::error::gbos_commit must be a full 40-character commit SHA"; exit 1; }
+          if [ "$GBOS_COMMIT" != "$GBOS_PIN" ] && [ "$ALLOW_OTHER_COMMIT" != "true" ]; then
+            echo "::error::gbos_commit is not the pinned $GBOS_PIN; set allow_other_commit to build another commit"; exit 1
+          fi
+          echo "$KIT_REF" | grep -Eqx '[A-Za-z0-9._/-]+' || { echo "::error::kit_ref has unexpected characters"; exit 1; }
+          # No '..', leading/trailing or doubled '/': curl would resolve them into another repository's URL.
+          case "$KIT_REF" in
+            *..*|/*|*/|*//*) echo "::error::kit_ref must be a plain branch, tag or commit SHA (no '..', no leading, trailing or doubled '/')"; exit 1;;
+          esac
+          [ -z "$APPLY_SH_SHA256" ] || echo "$APPLY_SH_SHA256" | grep -Eqx '[0-9a-f]{64}' || { echo "::error::apply_sh_sha256 must be 64 lowercase hex digits"; exit 1; }
+          tag=${RELEASE_TAG:-gbos86-experience-$(date -u +%Y%m%d)-r$GITHUB_RUN_NUMBER}
+          echo "$tag" | grep -Eqx '[A-Za-z0-9._-]+' || { echo "::error::release_tag has unexpected characters"; exit 1; }
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "gbOS86 $GBOS_COMMIT, apply.sh from $KIT_REF, release $tag"
+
+      - name: Free disk space (needs >= 40 GB)
+        run: |
+          set -eu
+          df -h "$GITHUB_WORKSPACE"
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker image prune -af > /dev/null
+          df -h "$GITHUB_WORKSPACE"
+          avail=$(df -BG --output=avail "$GITHUB_WORKSPACE" | tail -1 | tr -dc '0-9')
+          if [ "$avail" -lt 40 ]; then
+            echo "::error::only $avail GB free in $GITHUB_WORKSPACE; gbOS86's build needs about 35 GB plus room for the compressed image"; exit 1
+          fi
+          echo "$avail GB free"
+
+      - name: Install tools
+        run: |
+          set -eu
+          sudo apt-get update -q
+          sudo apt-get install -y -q mtools dosfstools fdisk zstd xz-utils curl python3
+          docker info > /dev/null
+
+      - name: Clone gbOS86 at the pinned commit
+        run: |
+          set -eu
+          git init -q gbos-x86
+          git -C gbos-x86 remote add origin "$GBOS_REPO"
+          git -C gbos-x86 fetch -q --depth 1 origin "$GBOS_COMMIT"
+          git -C gbos-x86 checkout -q --detach FETCH_HEAD
+          head=$(git -C gbos-x86 rev-parse HEAD)
+          [ "$head" = "$GBOS_COMMIT" ] || { echo "::error::checked out $head, not $GBOS_COMMIT"; exit 1; }
+          echo "gbOS86 at $head"
+
+      - name: Build gbOS86 (standard image, unchanged build.sh)
+        working-directory: gbos-x86
+        run: |
+          set -eu
+          # --standard: the generic live-USB installer image (dist/gbOS86-YYYYMMDD.img); -y: no questions.
+          # Never --auto (it tailors the image to the build machine and its identity).
+          ./build.sh --standard -y
+          ls -la dist/
+
+      - name: Download Experience UI Desktop Kit and apply.sh
+        run: |
+          set -eu
+          mkdir -p kit tool
+          curl -fsSL --retry 5 -o kit/SHA256SUMS "$KIT_RELEASE/SHA256SUMS"
+          # Release assets, each checked against its own line of the release's SHA256SUMS.
+          fetch_checked() {
+            curl -fsSL --retry 5 -o "kit/$1" "$KIT_RELEASE/$1"
+            grep -q "^[0-9a-f]\{64\} [ *]$1\$" kit/SHA256SUMS || { echo "::error::SHA256SUMS does not list $1"; exit 1; }
+            ( cd kit && grep " [ *]$1\$" SHA256SUMS | sha256sum -c - )
+          }
+          fetch_checked "$KIT_APK"
+          if [ "$KIT_REF" = "$KIT_TAG" ]; then
+            # The release's own copy of apply.sh (tools/desktop-kit/apply.sh at that tag).
+            fetch_checked "$KIT_APPLY"
+            cp "kit/$KIT_APPLY" tool/apply.sh
+          else
+            curl -fsSL --retry 5 -o tool/apply.sh "$KIT_RAW/$KIT_REF/tools/desktop-kit/apply.sh"
+            [ -n "$APPLY_SH_SHA256" ] || echo "::warning::apply.sh from $KIT_REF is not checked (no apply_sh_sha256)"
+          fi
+          got=$(sha256sum tool/apply.sh | cut -c1-64)
+          echo "apply.sh from $KIT_REF: sha256 $got"
+          if [ -n "$APPLY_SH_SHA256" ] && [ "$got" != "$APPLY_SH_SHA256" ]; then
+            echo "::error::apply.sh has sha256 $got, not $APPLY_SH_SHA256"; exit 1
+          fi
+
+      - name: Add the Desktop Kit to the image (apply.sh --checkout)
+        run: |
+          set -eu
+          set -- gbos-x86/dist/gbOS86-[0-9]*.img
+          if [ "$#" != 1 ] || [ ! -f "$1" ]; then
+            echo "::error::expected exactly one gbos-x86/dist/gbOS86-YYYYMMDD.img, found: $*"; exit 1
+          fi
+          img=$1
+          # gbOS86 assembles the image inside docker, so it is owned by root: take it back (apply.sh itself never needs root).
+          sudo chown "$(id -u):$(id -g)" "$img"
+          if [ -e "$img.sha256" ]; then sudo chown "$(id -u):$(id -g)" "$img.sha256"; fi
+          extra=""
+          [ "$ALLOW_OTHER_COMMIT" != "true" ] || extra=--allow-other-commit
+          bash tool/apply.sh --image "$img" --apk "kit/$KIT_APK" --checkout gbos-x86 $extra
+          echo "IMG=$img" >> "$GITHUB_ENV"
+
+      - name: Compress, split and checksum
+        run: |
+          set -eu
+          mkdir -p out
+          name=$(basename "$IMG")
+          img_sha=$(sha256sum "$IMG" | cut -c1-64)
+          zstd -T0 -19 --long -q -o "out/$name.zst" "$IMG"
+          rm -f "$IMG"
+          size=$(stat -c %s "out/$name.zst")
+          if [ "$size" -gt 2147483648 ]; then
+            # Release assets are limited to 2 GiB each.
+            split -b 1900M -d -a 2 "out/$name.zst" "out/$name.zst.part"
+            rm -f "out/$name.zst"
+          fi
+          ( cd out && sha256sum -- * > SHA256SUMS && cat SHA256SUMS )
+          {
+            echo "gbOS86 $GBOS_COMMIT (standard image) + Experience UI Desktop Kit $KIT_VERSION (apply.sh from $KIT_REF)."
+            echo
+            echo "PRIVATE: contains Google's proprietary OS; Google's terms apply. Do not share. Not tested on a device."
+            echo
+            echo "Uncompressed image: $name, sha256 $img_sha"
+            echo
+            echo 'Unpack: `sha256sum -c SHA256SUMS`, then `cat '"$name"'.zst.part* > '"$name"'.zst` (if split) and `zstd -d --long '"$name"'.zst`.'
+          } > notes.md
+
+      - name: Publish to a release of this private repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
+          [ "$private" = true ] || { echo "::error::$GITHUB_REPOSITORY is no longer private: not uploading"; exit 1; }
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber out/*
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file notes.md
+          else
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "gbOS86 + Experience UI Desktop Kit $KIT_VERSION ($TAG)" --notes-file notes.md out/*
+          fi

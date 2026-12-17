@@ -309,6 +309,13 @@ fastboot reboot
 - **Experience Virtual OS** (`apps/experience-virtual-os/`, workflow
   `build-experience-virtual-os.yml`) — a rootless QEMU virtual-machine manager app. Unchanged.
 - **Legacy GSI updater** (`app/`) — earlier standalone updater app. Unchanged; see `app/README.md`.
+- **Experience UI Desktop Kit** (`apps/experience-suite/desktopkit/`, `tools/desktop-kit/`, workflow
+  `experience-desktop-kit.yml`) — an unofficial Experience UI branding add-on for a
+  [gbOS86](https://github.com/linuxkid473/gbos-x86) build you make yourself (Google's Googlebook OS
+  on x86 laptops): an ordinary app that sets only the wallpaper, Material You accent and device name,
+  plus a script that adds it to your own image. No identity or `ro.*` changes, and no gbOS86 or
+  Google file or image is in this repository or its releases. Not tested on a device; see
+  `docs/releases/experience-desktop-kit-1.0.md`.
 
 ## Licence
 

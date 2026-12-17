@@ -349,7 +349,9 @@ class UpdaterRelease(unittest.TestCase):
         s = open(os.path.join(REPO, "apps", "experience-suite", "settings.gradle.kts")).read()
         rom_apps = re.search(r"val experienceApps = listOf\((.*?)\)", s, re.S).group(1)
         self.assertNotIn('"updater"', rom_apps)
-        self.assertIn('val experienceStandaloneApps = listOf("updater")', s)
+        self.assertNotIn('"desktopkit"', rom_apps)
+        standalone = re.search(r"val experienceStandaloneApps = listOf\((.*?)\)", s, re.S).group(1)
+        self.assertIn('"updater"', standalone)
         manifest = open(os.path.join(REPO, "apps", "experience-suite", "updater", "src", "main", "AndroidManifest.xml")).read()
         for perm in ("WRITE_SECURE_SETTINGS", "REBOOT", "RECOVERY", "MANAGE_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE"):
             self.assertNotIn(perm, manifest)
