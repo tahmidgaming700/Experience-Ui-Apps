@@ -130,7 +130,8 @@ jobs:
 
       - name: Android SDK packages
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          # yes gets SIGPIPE once sdkmanager has no licence left to ask about; that is not an error
+          { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;$BT_VERSION" > /dev/null
           echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
 
@@ -288,7 +289,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" == "experience-desktop-kit-$VERSION" ]] || { echo "::error::tag $TAG does not match VERSION $VERSION"; exit 1; }
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          # yes gets SIGPIPE once sdkmanager has no licence left to ask about; that is not an error
+          { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BT_VERSION" > /dev/null
           OUT="$RUNNER_TEMP/kit/out"
           echo "OUT=$OUT" >> "$GITHUB_ENV"
