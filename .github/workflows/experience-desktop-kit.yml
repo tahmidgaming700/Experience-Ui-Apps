@@ -206,10 +206,13 @@ jobs:
             || { echo "::error::the APK is not $PACKAGE versionCode $VERSION_CODE versionName $VERSION (desktopkit/build.gradle.kts)"; exit 1; }
           # Permissions: no INTERNET (the app downloads and sends nothing), and only the two it
           # documents: SET_WALLPAPER and WRITE_SECURE_SETTINGS (granted by the user with pm grant).
+          # androidx.core also adds $PACKAGE.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION, a
+          # signature permission of the app's own that keeps its internal receivers private.
           perms="$("$BT/aapt2" dump permissions "out/$APK" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sort -u)"
           echo "uses-permission: ${perms//$'\n'/ }"
           if grep -qx 'android.permission.INTERNET' <<< "$perms"; then echo "::error::the APK requests INTERNET"; exit 1; fi
-          extra="$(grep -vxE 'android\.permission\.(SET_WALLPAPER|WRITE_SECURE_SETTINGS)' <<< "$perms" || true)"
+          extra="$(grep -vxE 'android\.permission\.(SET_WALLPAPER|WRITE_SECURE_SETTINGS)' <<< "$perms" \
+            | grep -vxF "$PACKAGE.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" || true)"
           [[ -z "$extra" ]] || { echo "::error::unexpected permissions: $extra"; exit 1; }
           # Contents: nothing image-like or from gbOS86 inside the APK; the only native code is
           # AndroidX's own (Compose's libandroidx.graphics.path.so).

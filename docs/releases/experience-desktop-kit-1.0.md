@@ -58,7 +58,8 @@ Only user settings, the same ones the system's own Settings and Wallpaper & styl
 - **No boot menu or boot animation**: gbOS86's boot menu is compiled into its kernel, and the boot
   animation of this Google build is unverified, so both stay as they are.
 - **No network**: the app has no INTERNET permission. It asks only for `SET_WALLPAPER` and
-  `WRITE_SECURE_SETTINGS` (the second only after you grant it).
+  `WRITE_SECURE_SETTINGS` (the second only after you grant it), plus the app's own private
+  receiver permission that the AndroidX library adds.
 
 ## Requirements
 
