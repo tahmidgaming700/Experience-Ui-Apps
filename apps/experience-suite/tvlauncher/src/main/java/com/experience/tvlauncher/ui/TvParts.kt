@@ -54,7 +54,7 @@ object TvHomeColors {
     val Ring = Color.White.copy(alpha = 0.6f)
 }
 
-/** Static ambient Liquid Glass backdrop: two soft colour blooms over a deep base. */
+/** Static ambient glass-design backdrop: two soft colour blooms over a deep base. */
 @Composable
 fun TvBackdrop(modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme

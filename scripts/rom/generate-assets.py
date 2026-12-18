@@ -144,7 +144,7 @@ WALLPAPERS = {
 
 
 def glass_wallpaper(size):
-    """experience_glass: the Liquid Glass default. A deep indigo->violet->pink field
+    """experience_glass: the glass-design default. A deep indigo->violet->pink field
     with large blurred colour blooms, and a few translucent glass discs with a specular
     rim, so the launcher's glass dock and drawer have depth to refract."""
     w, h = size

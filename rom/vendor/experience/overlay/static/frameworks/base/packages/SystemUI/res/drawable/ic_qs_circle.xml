@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright (C) 2026 The Experience UI Project. Licensed under the Apache License, Version 2.0. -->
-<!-- Quick settings tile background: a Liquid Glass bead. The tile's state colour is
+<!-- Quick settings tile background: a glass-design bead. The tile's state colour is
      applied as a tint (SRC_IN keeps alpha), so the glass is modelled in alpha only: a
      translucent body, a brighter cap where light enters at the top, and a lit rim.
      Same 2.2 viewport and 0.1 inset as the AOSP circle so tile icons stay centred.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the Experience TWRP look (Liquid Glass controls, colours + logos, same as the chagalllte ExperienceTWRP) to a
+"""Apply the Experience TWRP look (glass-design controls, colours + logos, same as the chagalllte ExperienceTWRP) to a
 built TWRP recovery image, changing nothing else.
 
   reskin_ramdisk.py IN.img OUT.img FONT.otf [--label TEXT]
@@ -86,7 +86,7 @@ def apply_theme(twres, font, label):
         save("logo.png", skin.draw_mark(size("logo.png"), min(size("logo.png"))))
     if has("splashteamwin.png"):  # keep the TWRP credit, say it is unofficial
         save("splashteamwin.png", fit_text(size("splashteamwin.png"), label, font, skin.MUTED))
-    # Liquid Glass controls (pre-rendered at the exact original sizes).
+    # Glass-design controls (pre-rendered at the exact original sizes).
     for n in BUTTONS:
         if has(n):
             save(n, skin.glass_button(size(n)))

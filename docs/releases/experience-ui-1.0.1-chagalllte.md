@@ -1,4 +1,4 @@
-Experience UI 1.0.1 for the **Samsung Galaxy Tab S 10.5 (chagalllte / SM-T805)** — a device build (not a GSI) with the One UI × Liquid Glass design, the One UI Home-style launcher, Desktop Mode and 15 native apps, plus a matching reskinned recovery.
+Experience UI 1.0.1 for the **Samsung Galaxy Tab S 10.5 (chagalllte / SM-T805)** — a device build (not a GSI) with the One UI × glass design, the One UI Home-style launcher, Desktop Mode and 15 native apps, plus a matching reskinned recovery.
 
 ### Files
 - **`ExperienceUI-1.0.1-chagalllte.zip`** — Experience UI added to the unofficial LineageOS 18.1 build `lineage-18.1-20221230-UNOFFICIAL-chagalllte`. Android 11, 32-bit ARM, **Vanilla** (no Google apps). Keeps the Lineage kernel, SM-T805 identity and 2022-12-05 patch level; signed with the AOSP test key using the proper recovery whole-file signature, so **LineageOS recovery and TWRP both accept it**.

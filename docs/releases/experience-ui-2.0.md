@@ -1,6 +1,6 @@
 # Experience UI 2.0 — Android 12L GSI on Pixel Experience 12.1 (ARM64, A/B)
 
-Experience UI 2.0 moves the One UI × Liquid Glass system from LineageOS 18.1 (Android 11) to
+Experience UI 2.0 moves the One UI × glass design system from LineageOS 18.1 (Android 11) to
 **Android 12L**, on **ponces' Pixel Experience 12.1 GSI**: stock Pixel system UI with the
 Experience launcher, Settings, Setup Wizard and the other Experience apps on top, delivered as
 a **generic system image (GSI)** for Project Treble devices.

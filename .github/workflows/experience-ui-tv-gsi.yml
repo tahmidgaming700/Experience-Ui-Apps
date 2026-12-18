@@ -316,6 +316,6 @@ jobs:
           python3 -I scripts/rom/make-ota-manifest.py --file "$img" --target tv --variant tv-a64_bgN \
             --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$(basename "$img")" \
             --repack-manifest assets/repack-manifest.json \
-            --changelog "Experience UI 1.0.1 for Android TV: Experience TV Home, Liquid Glass design, 8 Experience apps on the LineageOS 18.1 Android TV GSI." \
+            --changelog "Experience UI 1.0.1 for Android TV: Experience TV Home, glass design, 8 Experience apps on the LineageOS 18.1 Android TV GSI." \
             --out experience-ui-11-tv.json
           bash scripts/ci/publish-ota.sh experience-ui-11-tv.json "$bn" "$TAG"

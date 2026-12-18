@@ -1,6 +1,6 @@
 # Experience UI 1.0.2 — Android 11 GSI (ARM64, A/B, system-as-root)
 
-Experience UI 1.0.2 turns LineageOS 18.1 into a One UI-inspired system with a **Liquid Glass**
+Experience UI 1.0.2 turns LineageOS 18.1 into a One UI-inspired system with a **glass**
 design, a **One UI Home-style launcher**, **Desktop Mode** and **15 native Experience apps**,
 delivered as a **generic system image (GSI)** for Project Treble devices.
 
@@ -60,7 +60,7 @@ manifest is regenerated and checked end to end every time a build is published.
 
 ## What's new in 1.0
 
-- **One UI × Liquid Glass design** across all 15 apps: tall One UI-style headers that keep
+- **One UI × glass design** across all 15 apps: tall One UI-style headers that keep
   titles in thumb reach, rounded glass cards with a specular sheen, an ambient colour
   backdrop and Poppins headings.
 - **One UI Home-style launcher**: paged home screen, floating glass dock with five
@@ -68,7 +68,7 @@ manifest is regenerated and checked end to end every time a build is published.
 - **Desktop Mode** (Experience Desktop): cast to a TV or a Windows PC and use the phone as
   a trackpad — menu bar, dock, freeform windows and a launchpad. Settings › Desktop Mode.
 - **Android TV-style boot animation** and matching Setup Wizard welcome video.
-- New **Liquid Glass** default wallpaper; dynamic colour on Android 11 from one seed.
+- New **glass-design** default wallpaper; dynamic colour on Android 11 from one seed.
 - Working **OTA updater** with per-device manifests.
 
 ## What's inside

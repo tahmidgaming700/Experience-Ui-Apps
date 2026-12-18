@@ -1,6 +1,6 @@
 # Experience UI 1.0.1 for Android TV — Android 11 GSI (arm32 binder64, A/B)
 
-Experience UI 1.0.1 for Android TV brings the One UI × **Liquid Glass** design to the
+Experience UI 1.0.1 for Android TV brings the One UI × **glass** design to the
 big screen: a new **Experience TV Home** launcher and eight Experience apps adapted for
 the remote, on top of the LineageOS 18.1 Android TV GSI.
 
@@ -60,7 +60,7 @@ the signature check — that is expected.
   in its name it is **LineageOS 18.1 (Android 11) for Android TV**, a phh/TrebleDroid
   `a64_bgN` GSI with Google apps for TV, built 2025-07-16. Its fingerprint, security patch
   level and LineageOS version are unchanged.
-- **Experience TV Home** (new): Liquid Glass home screen for the remote — rows for
+- **Experience TV Home** (new): Glass design home screen for the remote — rows for
   favourites, Experience apps, TV apps (banners) and other apps; search, notifications,
   inputs and settings in a glass top bar; hold OK or press MENU on an app to move, hide or
   favourite it (not yet run on a TV or TV emulator). By Android 11's priority rules applied

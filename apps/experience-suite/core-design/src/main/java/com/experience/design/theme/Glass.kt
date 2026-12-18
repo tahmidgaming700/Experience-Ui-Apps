@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Experience "Liquid Glass" material (second generation, Experience UI 1.0.3).
+ * Experience glass-design material (second generation, Experience UI 1.0.3).
  *
  * Android 11 has no window-level blur for apps (RenderEffect arrives in 12), so the
  * glass is built from what every supported API level can draw, in the order light

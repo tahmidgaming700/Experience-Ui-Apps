@@ -1,6 +1,6 @@
 # Experience UI 1.0.3 — Android 11 GSI (ARM64, A/B, system-as-root)
 
-Experience UI 1.0.3 turns LineageOS 18.1 into a One UI-inspired system with a **Liquid Glass**
+Experience UI 1.0.3 turns LineageOS 18.1 into a One UI-inspired system with a **glass**
 design, a **One UI Home-style launcher**, **Desktop Mode** and **15 native Experience apps**,
 delivered as a **generic system image (GSI)** for Project Treble devices.
 
@@ -32,9 +32,9 @@ Play Integrity may still refuse to run.
 - In dark theme, list titles in Settings and the other Experience apps were drawn almost black
   on the dark glass; they now use the theme's text colour.
 
-### Liquid Glass 2
+### Glass design 2
 
-A design update for the whole system, in the spirit of One UI with a liquid glass material.
+A design update for the whole system, in the spirit of One UI with a glass-design material.
 
 - **Glass that refracts.** Panels are clearer and lit like real glass: a specular band and
   corner glint where light enters, light pooling along the bottom edge, and a rim that is
@@ -49,7 +49,7 @@ A design update for the whole system, in the spirit of One UI with a liquid glas
 - **Quick settings and system UI**: a translucent glass panel with a lit rim, glass-bead
   tiles, a taller pill brightness slider, larger radii on dialogs, notifications and the
   volume panel.
-- **New boot animation**: a liquid glass droplet over a drifting aurora.
+- **New boot animation**: a glass-design droplet over a drifting aurora.
 
 Android 11 has no window blur, so the glass is drawn (translucency, light and rim), not blurred.
 
@@ -109,7 +109,7 @@ manifest is regenerated and checked end to end every time a build is published.
 
 ## What's new in 1.0
 
-- **One UI × Liquid Glass design** across all 15 apps: tall One UI-style headers that keep
+- **One UI × glass design** across all 15 apps: tall One UI-style headers that keep
   titles in thumb reach, rounded glass cards with a specular sheen, an ambient colour
   backdrop and Poppins headings.
 - **One UI Home-style launcher**: paged home screen, floating glass dock with five
@@ -117,7 +117,7 @@ manifest is regenerated and checked end to end every time a build is published.
 - **Desktop Mode** (Experience Desktop): cast to a TV or a Windows PC and use the phone as
   a trackpad — menu bar, dock, freeform windows and a launchpad. Settings › Desktop Mode.
 - **Android TV-style boot animation** and matching Setup Wizard welcome video.
-- New **Liquid Glass** default wallpaper; dynamic colour on Android 11 from one seed.
+- New **glass-design** default wallpaper; dynamic colour on Android 11 from one seed.
 - Working **OTA updater** with per-device manifests.
 
 ## What's inside

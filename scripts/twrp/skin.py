@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reskin a TWRP theme in place: Liquid Glass / One UI-inspired dark look + Experience logo.
+"""Reskin a TWRP theme in place: glass design / One UI-inspired dark look + Experience logo.
 
 Only recolours theme <variable> values and regenerates image assets at their EXACT
 original dimensions. It never changes layout/positions, so the recovery stays
@@ -13,7 +13,7 @@ import sys
 import math
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
-# One UI-style near-black backdrop; controls are pre-rendered Liquid Glass (translucent
+# One UI-style near-black backdrop; controls are pre-rendered glass-design (translucent
 # gradient fill, specular band, bright rim, accent glow). The accent stays Experience blue.
 BG = "#05070D"
 SURFACE = "#141824"
@@ -93,7 +93,7 @@ def _vgrad(size, top, bottom):
 
 
 def glass(size, radius, tint="#FFFFFF", fill=(0.20, 0.07), glow=None, rim=0.85, sheen=0.20):
-    """A Liquid Glass control of exactly `size` on a transparent canvas.
+    """A glass-design control of exactly `size` on a transparent canvas.
 
     tint/fill: body colour and its opacity at the top and bottom; glow: optional colour
     pooled at the bottom edge (light passing through the glass); rim: strength of the

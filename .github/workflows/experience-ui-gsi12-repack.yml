@@ -309,7 +309,7 @@ jobs:
             --android-version 12 --sdk 32 --version 2.0.0 --display "Experience UI 2.0" \
             --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$(basename "$img")" \
             --repack-manifest assets/repack-manifest.json \
-            --changelog "Experience UI 2.0: the Experience apps and Liquid Glass design on Android 12L (Pixel Experience 12.1 base, security patch 2022-11-05) with Material You colours and phh-su root. The installer keeps your data." \
+            --changelog "Experience UI 2.0: the Experience apps and glass design on Android 12L (Pixel Experience 12.1 base, security patch 2022-11-05) with Material You colours and phh-su root. The installer keeps your data." \
             ${{ inputs.boot_tested && '--boot-tested' || '' }} --out experience-ui-12-gsi.json
           bash scripts/ci/publish-ota.sh experience-ui-12-gsi.json "$bn" "$tag"
 

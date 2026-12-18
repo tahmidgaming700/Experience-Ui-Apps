@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Experience UI 1.0.3 boot animation: a Liquid Glass droplet over a drifting aurora.
+"""Experience UI 1.0.3 boot animation: a glass-design droplet over a drifting aurora.
 
   make-liquid-bootanimation.py [--out rom/vendor/experience/bootanimation/bootanimation.zip]
                                [--size 720] [--preview-dir DIR]
@@ -81,7 +81,7 @@ def droplet_mask(size, cx, cy, r, phase, wobble):
 
 
 def glass(frame, mask, cx, cy, r, phase, alpha=1.0):
-    """Composite a liquid glass droplet (shape `mask`) over `frame`."""
+    """Composite a glass-design droplet (shape `mask`) over `frame`."""
     size = frame.size[0]
     if alpha <= 0:
         return frame
@@ -133,14 +133,14 @@ def glass(frame, mask, cx, cy, r, phase, alpha=1.0):
 
 
 def wordmark(size, fonts, alpha):
-    """'Experience UI' under the droplet, with a small 'Liquid Glass' caption."""
+    """'Experience UI' under the droplet, with a small 'Glass design' caption."""
     big, small = fonts
     layer = Image.new("L", (size, size), 0)
     d = ImageDraw.Draw(layer)
     t = "Experience UI"
     bb = d.textbbox((0, 0), t, font=big)
     d.text(((size - (bb[2] - bb[0])) / 2 - bb[0], size * 0.735), t, font=big, fill=int(255 * alpha))
-    t2 = "L I Q U I D   G L A S S"
+    t2 = "G L A S S   D E S I G N"
     bb = d.textbbox((0, 0), t2, font=small)
     d.text(((size - (bb[2] - bb[0])) / 2 - bb[0], size * 0.835), t2, font=small, fill=int(150 * alpha))
     return layer
@@ -194,7 +194,7 @@ def main():
         strip = Image.new("RGB", (t * 4, t), "black")
         for i, f in enumerate(picks):
             strip.paste(f.resize((t, t), Image.LANCZOS), (i * t, 0))
-        strip.save(os.path.join(a.preview_dir, "bootanimation_liquid_glass.jpg"), quality=90)
+        strip.save(os.path.join(a.preview_dir, "bootanimation_glass_design.jpg"), quality=90)
     n = sum(len(f) for f in parts.values())
     print(f"bootanimation {s}x{s}@{FPS}: {n} frames, {os.path.getsize(a.out) // 1024} KiB -> {a.out}")
 

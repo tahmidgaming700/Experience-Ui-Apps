@@ -3,7 +3,7 @@
 
 For each module, reads the adaptive icon (res/mipmap-anydpi[-v26]/ic_launcher.xml: a
 colour background and a vector foreground), and draws a 320x180 px (xhdpi, 160x90 dp)
-banner in the Experience "Liquid Glass" style:
+banner in the Experience glass-design style:
 
   - a diagonal gradient built from the icon's background colour, with two soft blooms
     and a specular sheen (the same recipe as core-design's AmbientBackdrop / glass);

@@ -40,7 +40,7 @@ import androidx.core.content.ContextCompat
 import java.util.function.Consumer
 
 /**
- * What real blur Liquid Glass may use right now (Experience UI 2.0, Android 12+).
+ * What real blur the glass design may use right now (Experience UI 2.0, Android 12+).
  *
  * Android 11 has no blur for apps, so there both flags are always false and every
  * component draws the 1.x glass ([Modifier.glass], [AmbientBackdrop]) unchanged. On
@@ -67,7 +67,7 @@ class ExperienceBlur(val content: Boolean, val crossWindow: Boolean) {
         val Off = ExperienceBlur(content = false, crossWindow = false)
 
         /**
-         * Settings.Secure key, "1" = reduce transparency: Liquid Glass keeps its drawn
+         * Settings.Secure key, "1" = reduce transparency: the glass design keeps its drawn
          * panels but stops blurring (a One UI accessibility option; no permission needed
          * to read it, Experience Settings writes it).
          */
@@ -92,7 +92,7 @@ class ExperienceBlur(val content: Boolean, val crossWindow: Boolean) {
     }
 }
 
-/** The blur Liquid Glass may use; [ExperienceBlur.Off] outside ExperienceTheme and before Android 12. */
+/** The blur the glass design may use; [ExperienceBlur.Off] outside ExperienceTheme and before Android 12. */
 val LocalExperienceBlur = compositionLocalOf { ExperienceBlur.Off }
 
 /**

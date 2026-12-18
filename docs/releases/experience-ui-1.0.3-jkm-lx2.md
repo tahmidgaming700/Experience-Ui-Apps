@@ -31,9 +31,9 @@ Play Integrity may still refuse to run.
 - In dark theme, list titles in Settings and the other Experience apps were drawn almost black
   on the dark glass; they now use the theme's text colour.
 
-### Liquid Glass 2
+### Glass design 2
 
-A design update for the whole system, in the spirit of One UI with a liquid glass material.
+A design update for the whole system, in the spirit of One UI with a glass-design material.
 
 - **Glass that refracts.** Panels are clearer and lit like real glass: a specular band and
   corner glint where light enters, light pooling along the bottom edge, and a rim that is
@@ -48,7 +48,7 @@ A design update for the whole system, in the spirit of One UI with a liquid glas
 - **Quick settings and system UI**: a translucent glass panel with a lit rim, glass-bead
   tiles, a taller pill brightness slider, larger radii on dialogs, notifications and the
   volume panel.
-- **New boot animation**: a liquid glass droplet over a drifting aurora.
+- **New boot animation**: a glass-design droplet over a drifting aurora.
 
 Android 11 has no window blur, so the glass is drawn (translucency, light and rim), not blurred.
 

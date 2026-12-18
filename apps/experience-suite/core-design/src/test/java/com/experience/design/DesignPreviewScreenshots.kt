@@ -82,7 +82,7 @@ class DesignPreviewScreenshots {
     private fun Screen() {
         ExperienceScaffold("Experience") { padding ->
             ScreenColumn(padding) {
-                HeroCard("Liquid Glass", "Experience UI design preview", icon = Icons.Outlined.AutoAwesome)
+                HeroCard("Glass design", "Experience UI design preview", icon = Icons.Outlined.AutoAwesome)
                 SectionHeader("Connections")
                 GroupedRow("Wi-Fi", 0, 3, summary = "Home network", icon = Icons.Outlined.Wifi)
                 GroupedRow("Battery", 1, 3, summary = "82% · about 1 day left", icon = Icons.Outlined.BatteryFull)

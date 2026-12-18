@@ -1,4 +1,4 @@
-Experience UI 1.0.2 for the **Samsung Galaxy Tab S 10.5 (chagalllte / SM-T805)** — a device build (not a GSI) with the One UI × Liquid Glass design, the One UI Home-style launcher, Desktop Mode and 15 native apps, plus a matching reskinned recovery.
+Experience UI 1.0.2 for the **Samsung Galaxy Tab S 10.5 (chagalllte / SM-T805)** — a device build (not a GSI) with the One UI × glass design, the One UI Home-style launcher, Desktop Mode and 15 native apps, plus a matching reskinned recovery.
 
 ### What's new in 1.0.2
 - **Setup Wizard: Google account step.** Setup can now hand over to Google's own sign-in. This tablet build is **Vanilla (no Google apps)**, so the step stays hidden unless you install a GApps package; nothing else changed. The security patch level is unchanged (2022-12-05, from the LineageOS base).

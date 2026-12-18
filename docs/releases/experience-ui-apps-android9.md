@@ -1,4 +1,4 @@
-The 15 Experience apps — including **Experience Desktop** (Desktop Mode) — built for **Android 9 (API 28)** and newer: `minSdk 28`, `targetSdk 30`, with the One UI × Liquid Glass design.
+The 15 Experience apps — including **Experience Desktop** (Desktop Mode) — built for **Android 9 (API 28)** and newer: `minSdk 28`, `targetSdk 30`, with the One UI × glass design.
 
 > These apps are designed to run as **system apps inside Experience UI (Android 11)**. On a
 > plain phone they install and open, but anything that needs Android 10/11 APIs or Experience

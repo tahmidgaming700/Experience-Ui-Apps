@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright (C) 2026 The Experience UI Project. Licensed under the Apache License, Version 2.0. -->
-<!-- Quick settings panel: a Liquid Glass pane. Android 11 cannot blur what is behind the
+<!-- Quick settings panel: a glass-design pane. Android 11 cannot blur what is behind the
      shade, so the glass is a translucent body (denser at the top), a specular band along
      the top edge and a lit rim. Colours are literal (no overlay-internal references);
      the radius follows the framework dialog radius like the AOSP drawable. -->
