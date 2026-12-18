@@ -57,7 +57,7 @@ import com.experience.desktop.PanelType
 import com.experience.design.system.SystemInfo
 import java.io.File
 
-/** A draggable, resizable freeform window with a macOS-style title bar. */
+/** A draggable, resizable freeform window with a desktop-style title bar. */
 @Composable
 fun WindowFrame(win: DeskWindow, displayId: Int) {
     if (win.minimized) return

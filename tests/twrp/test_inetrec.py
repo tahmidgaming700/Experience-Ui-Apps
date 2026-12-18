@@ -50,6 +50,9 @@ def load(path, name):
 
 
 pack = load(os.path.join(REPO, "scripts", "inetrec", "pack_inetrec.py"), "pack_inetrec")
+tv = load(os.path.join(REPO, "scripts", "twrp", "twres_validate.py"), "twres_validate")
+ASSETS = os.path.join(INETREC, "theme", "assets.json")
+DOC = os.path.join(REPO, "docs", "releases", "jkm-lx2-internet-recovery.md")
 
 
 def jq_rows(manifest_text, src="m.json"):
@@ -972,6 +975,112 @@ class Engine(unittest.TestCase):
         self.assertIn("The vendor partition has no CPU_RAM_SCHED.bin.", ui)
         self.assertIn("Missing /vendor/firmware/CPU_RAM_SCHED.bin", ui)
 
+    # -- Recovery Utilities steps
+    def tree(self, *roots):
+        """{path: (mode, bytes, mtime)} of every file under the roots (to prove nothing changed)."""
+        out = {}
+        for root in roots:
+            for d, _dirs, files in os.walk(root):
+                for f in files:
+                    p = os.path.join(d, f)
+                    st = os.lstat(p)
+                    out[p] = (st.st_mode, slurp(p, "rb") if os.path.isfile(p) and not os.path.islink(p) else
+                              os.readlink(p) if os.path.islink(p) else b"", st.st_mtime_ns)
+        return out
+
+    def test_disk_info_writes_nothing(self):
+        S = os.path.join(self.tmp, "sysroot")
+        os.makedirs(S + "/proc")
+        with open(S + "/proc/partitions", "w") as f:
+            f.write("major minor  #blocks  name\n\n   8        0  62533632 sdd\n   8       30     32768 sdd30\n"
+                    "   8       31   7340032 sdd31\n")
+        with open(S + "/proc/mounts", "w") as f:
+            f.write("/dev/block/sdd31 /cache ext4 rw,seclabel 0 0\n/dev/block/mmcblk1p1 /external_sd vfat rw 0 0\n")
+        for name, dev in (("boot", "sdd30"), ("cache", "sdd31")):
+            with open(os.path.join(self.tmp, dev), "wb") as f:
+                f.write(b"\0" * 64)
+            os.symlink(os.path.join(self.tmp, dev), os.path.join(self.BY, name))
+        with open(os.path.join(self.SD, "keep.txt"), "w") as f:
+            f.write("mine\n")
+        before = self.tree(self.SD, self.BY, self.R, S, self.F)
+        devs = {d: slurp(os.path.join(self.tmp, d), "rb") for d in ("sdd30", "sdd31")}
+        r, ui = self.run_engine("disk_info", outfd=True, INETREC_SYSROOT=S)
+        self.assertEqual(r.returncode, 0, r.stderr + ui)
+        self.assertIn("boot: 32 MB (sdd30)", ui)
+        self.assertIn("cache: 7.00 GB (sdd31)", ui)
+        self.assertIn("/cache: ext4 (/dev/block/sdd31, rw)", ui)
+        self.assertIn("Nothing was changed.", ui)
+        self.assertEqual(self.tree(self.SD, self.BY, self.R, S, self.F), before)
+        self.assertEqual({d: slurp(os.path.join(self.tmp, d), "rb") for d in devs}, devs)
+        body = re.search(r"\ncmd_disk_info\(\) \{\n(.*?)\n\}\n", slurp(ENGINE), re.S).group(1)
+        # and the code itself runs no command that writes (redirections only go to /dev/null)
+        self.assertNotRegex(body, r"(?m)(^|[|;&(]|\bthen|\bdo)\s*(mount|umount|dd|rm|mv|cp|mkdir|mkfs\S*|setout|chmod)\b")
+        self.assertEqual(re.findall(r">+\s*([^ &|;)\s]+)", body), ["/dev/null"] * len(re.findall(r">", body)))
+
+    def test_net_down_stops_only_our_network(self):
+        self.wifi_env()
+        r, ui = self.wifi_scan()
+        self.assertEqual(r.returncode, 0, r.stderr + ui)
+        for name, body in (("iface", "wlan0\n"), ("dns", "192.0.2.53\n"), ("lease", "192.0.2.10/24\n"),
+                           ("kind", "wifi\n")):
+            with open(os.path.join(self.T, name), "w") as f:
+                f.write(body)
+        # our supplicant (our config on its command line) is stopped; another one, even with its
+        # pid in our pid file, is left alone
+        os.makedirs(self.F + "/hung", exist_ok=True)
+        with open(self.F + "/hung/wpa_supplicant", "w") as f:
+            f.write("while :; do sleep 1; done\n")
+        ours = subprocess.Popen(["/bin/sh", self.F + "/hung/wpa_supplicant", "-i", "wlan0", "-c", self.T + "/wpa.conf"])
+        other = subprocess.Popen(["/bin/sh", self.F + "/hung/wpa_supplicant", "-i", "wlan0", "-c",
+                                  self.tmp + "/other/wpa.conf"])
+        try:
+            with open(self.T + "/wpa.pid", "w") as f:
+                f.write(f"{ours.pid}\n{other.pid}\n{ours.pid}\n")
+            r, ui = self.run_engine("net_down", outfd=True, INETREC_SYSROOT=self.S)
+            self.assertEqual(r.returncode, 0, r.stderr + ui)
+            self.assertIsNotNone(ours.wait(timeout=10))
+            self.assertIsNone(other.poll())
+        finally:
+            for p in (ours, other):
+                if p.poll() is None:
+                    p.kill()
+                p.wait()
+        self.assertIn("Disconnected (wlan0).", ui)
+        self.assertEqual(ui.count(f"Stopped Wi-Fi (wpa_supplicant {ours.pid})."), 1, ui)
+        self.assertNotIn("did not answer", ui)
+        self.assertNotIn(str(other.pid), ui)
+        ip = self.calls("ip.calls")
+        self.assertIn("ip -4 route del default dev wlan0", ip)
+        self.assertIn("ip -4 addr flush dev wlan0", ip)
+        for name in ("iface", "dns", "lease", "kind", "wpa.pid", "wpa/wlan0"):
+            self.assertFalse(os.path.exists(os.path.join(self.T, name)), name)
+        self.assertEqual(self.out("tw_inetrec_net"), "not connected")
+        # with nothing connected it only says so
+        r, ui = self.run_engine("net_down", outfd=True, INETREC_SYSROOT=self.S)
+        self.assertEqual(r.returncode, 0, r.stderr + ui)
+        self.assertIn("Disconnected.", ui)
+
+    def test_diag_adds_hardware_report(self):
+        S = os.path.join(self.tmp, "sysroot")
+        for d in ("proc/asound", "sys/class/graphics/fb0"):
+            os.makedirs(os.path.join(S, d))
+        for name, body in (("proc/meminfo", "MemTotal: 3880000 kB\nMemAvailable: 2100000 kB\n"),
+                           ("proc/asound/cards", " 0 [hi6555c]: hisi audio\n"),
+                           ("sys/class/graphics/fb0/virtual_size", "1080,4680\n"),
+                           ("proc/bus/input/devices", "N: Name=\"huawei,touchscreen\"\n")):
+            os.makedirs(os.path.dirname(os.path.join(S, name)), exist_ok=True)
+            with open(os.path.join(S, name), "w") as f:
+                f.write(body)
+        r, ui = self.run_engine("diag", outfd=True, INETREC_SYSROOT=S)
+        self.assertEqual(r.returncode, 0, r.stderr + ui)
+        hw = [f for f in os.listdir(self.SD + "/InternetRecovery") if f.endswith("-hardware.txt")]
+        self.assertEqual(len(hw), 1, os.listdir(self.SD + "/InternetRecovery"))
+        text = slurp(os.path.join(self.SD, "InternetRecovery", hw[0]))
+        for want in ("MemAvailable: 2100000 kB", "fb0 virtual_size: 1080,4680", "hisi audio", "huawei,touchscreen",
+                     "no " + S + "/proc/config.gz"):
+            self.assertIn(want, text)
+        self.assertIn("Hardware report saved", ui)
+
     def test_theme_and_engine_agree_on_variables(self):
         theme = slurp(THEME)
         engine = slurp(ENGINE)
@@ -1098,7 +1207,7 @@ class Theme(unittest.TestCase):
         self.assertTrue(pack.thread_check(bad))
 
     def test_page_targets_exist(self):
-        known = self.pages | {"twrp_main", "reboot"}
+        known = self.pages | tv.INETREC_PROMISED
         sets = {}
         for a in self.root.iter("action"):
             if a.get("function") == "set" and "=" in (a.text or ""):
@@ -1158,6 +1267,231 @@ class Theme(unittest.TestCase):
         w, h = struct.unpack(">II", b[16:24])
         self.assertLessEqual((w, h), pack.LOGO_BOX)
         self.assertEqual(b[25], 6)  # RGBA
+
+
+    # ---- Recovery Utilities home (phase 1)
+
+    def page(self, name):
+        return next(p for p in self.root.iter("page") if p.get("name") == name)
+
+    @staticmethod
+    def num(el, attr):
+        v = el.find("placement").get(attr) if el.find("placement") is not None else None
+        return int(v) if v is not None and v.lstrip("-").isdigit() else None
+
+    def rows(self, page):
+        """[(label, [(function, arg)...], button)] for the buttons of a page, labelled by the text inside them."""
+        out = []
+        texts = [t for t in page.findall("text") if self.num(t, "y") is not None]
+        for b in page.findall("button"):
+            y, h = self.num(b, "y"), self.num(b, "h")
+            if y is None or h is None:
+                continue
+            label = next((t.findtext("text") for t in texts if y <= self.num(t, "y") < y + h
+                          and t.find("font").get("resource") in ("inetrec_row", "inetrec_menu")), None)
+            acts = [(a.get("function"), (a.text or "").strip()) for a in b.iter("action") if a.get("function")]
+            out.append((label, acts, b))
+        return out
+
+    def test_home_rows(self):
+        rows = {label: acts for label, acts, _b in self.rows(self.page("main2")) if label}
+        want = {"Reinstall system": "inetrec_step", "Restore from backup": "inetrec_backup_hub",
+                "Disk tools": "inetrec_disk", "Network": "inetrec_net", "Repair and diagnostics": "inetrec_repair",
+                "Terminal": "terminalcommand", "Classic TWRP": "twrp_main"}
+        self.assertEqual(set(rows), set(want))
+        for label, target in want.items():
+            self.assertEqual(rows[label][-1], ("page", target), label)
+        # Reinstall system is the same fetch step as before
+        self.assertIn(("set", "tw_filename=/inetrec/engine/fetch.zip"), rows["Reinstall system"])
+        self.assertIn(("set", "tw_inetrec_next=inetrec_builds"), rows["Reinstall system"])
+        # the sub-pages keep every TWRP tool and every engine flow
+        sub = {n: {a[-1] for _l, acts, _b in self.rows(self.page(n)) for a in acts[-1:]}
+               for n in ("inetrec_backup_hub", "inetrec_disk", "inetrec_net", "inetrec_repair")}
+        self.assertTrue({"restore", "backup"} <= sub["inetrec_backup_hub"])
+        self.assertTrue({"wipe", "formatdata", "advancedwipe", "mount", "inetrec_step"} <= sub["inetrec_disk"])
+        self.assertTrue({"inetrec_step"} <= sub["inetrec_net"])
+        self.assertTrue({"inetrec_kernel", "inetrec_step", "copylog"} <= sub["inetrec_repair"])
+        steps = {a[1] for n in sub for _l, acts, _b in self.rows(self.page(n)) for a in acts
+                 if a[0] == "set" and a[1].startswith("tw_filename=/inetrec/engine/")}
+        self.assertEqual(steps, {f"tw_filename=/inetrec/engine/{s}.zip" for s in
+                                 ("disk_info", "wifi_scan", "usb_connect", "net_down", "diag")})
+        for s in ("disk_info", "net_down", "wifi_scan", "usb_connect", "diag", "fetch"):
+            self.assertIn(s, pack.STEPS)
+        # Advanced wipe opens with its error flag cleared, like TWRP's own Wipe page does
+        disk = {label: acts for label, acts, _b in self.rows(self.page("inetrec_disk"))}
+        adv = next(acts for acts in disk.values() if acts[-1] == ("page", "advancedwipe"))
+        self.assertIn(("set", "partitionlisterror=0"), adv)
+
+    def test_coming_soon_rows_do_nothing(self):
+        home = self.page("main2")
+        texts = {t.findtext("text"): t for t in home.findall("text")}
+        self.assertIn("Coming in the next update", texts)
+        theme = tv.Theme({"ui.xml": b'<recovery><include><xmlfile name="inetrec.xml"/></include></recovery>',
+                          "splash.xml": b"<recovery/>", "inetrec.xml": self.xml})
+        touch = []
+        for n in tv.expand(home, theme):
+            for b in n.iter("button"):
+                pl = b.find("placement")
+                vals = [pl.get(k) for k in ("x", "y", "w", "h")]
+                if all(v and v.isdigit() for v in vals):
+                    touch.append(tuple(map(int, vals)))
+        for label in ("Web browser", "Videos"):
+            t = texts[label]
+            self.assertGreater(self.num(t, "y"), self.num(texts["Coming in the next update"], "y"))
+            x, y = self.num(t, "x"), self.num(t, "y")
+            hit = [r for r in touch if r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]]
+            self.assertEqual(hit, [], label)
+        for icon in ("inetrec_ic_web", "inetrec_ic_video"):
+            self.assertIn(icon.encode(), self.xml)
+
+    def test_startup_menu(self):
+        frame = next(t for t in self.root.iter("template") if t.get("name") == "inetrec_frame")
+        opener = [b for b in frame.iter("button")
+                  if any(a.get("function") == "overlay" and (a.text or "").strip() == "inetrec_startup" for a in b.iter("action"))]
+        self.assertEqual(len(opener), 1)
+        self.assertEqual(opener[0].find("condition").attrib, {"var1": "tw_busy", "var2": "0"})
+        menu = self.page("inetrec_startup")
+        rows = {label: (acts, b) for label, acts, b in self.rows(menu) if label}
+        want = {"Restart": "system", "Restart to recovery": "recovery", "Restart to fastboot": "bootloader",
+                "Power off": "poweroff"}
+        for label, param in want.items():
+            acts, b = rows[label]
+            self.assertEqual(acts[0], ("overlay", ""), label)        # the overlay is closed first
+            self.assertEqual(acts[-1], ("page", "rebootcheck"), label)
+            for kv in ("tw_action=reboot", f"tw_action_param={param}", f"tw_reboot_param={param}", "tw_back=main2"):
+                self.assertIn(("set", kv), acts, label)
+            self.assertEqual(b.find("condition").attrib, {"var1": f"tw_reboot_{param}", "var2": "1"})
+        acts, _b = rows["More restart options"]
+        self.assertEqual((acts[0], acts[-1]), (("overlay", ""), ("page", "reboot")))
+        # every way out of the overlay closes it; nothing in this theme restarts directly
+        for _l, acts, _b in self.rows(menu):
+            self.assertEqual(acts[0], ("overlay", ""))
+        self.assertFalse([a for a in self.root.iter("action") if a.get("function") == "reboot"])
+
+    def test_no_desktop_os_trademark_in_repo(self):
+        # the user's rule: that desktop OS is not named anywhere in the repository (any case);
+        # "macosx" (an Android SDK repository value) is a different word and is not matched
+        if not os.path.isdir(os.path.join(REPO, ".git")) or not shutil.which("git"):
+            self.skipTest("not a git checkout")
+        word = "mac" + "os"
+        r = subprocess.run(["git", "-C", REPO, "grep", "--untracked", "-n", "-I", "-i", "-w", "-e", word, "-e", "mac" + " os",
+                            "--", "."], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)   # 1 = no match
+
+    def test_no_vendor_branding(self):
+        files = [THEME, ENGINE, DOC, ASSETS, os.path.join(INETREC, "README.md"),
+                 os.path.join(REPO, "scripts", "inetrec", "ui_assets.py"),
+                 os.path.join(REPO, "scripts", "inetrec", "preview_inetrec.py"),
+                 os.path.join(REPO, "scripts", "inetrec", "build-inetrec.sh"), WORKFLOW]
+        for f in files:
+            self.assertEqual(pack.branding_problems(slurp(f)), [], f)
+        names = "\n".join(sorted(json.loads(slurp(ASSETS))["files"]))
+        self.assertEqual(pack.branding_problems(names), [])
+        # the list catches what it is for, whole words only, and allows the disclaimer
+        self.assertEqual(pack.branding_problems("in the style of " + "mac" + "OS"), ["mac" + "OS"])
+        self.assertEqual(pack.branding_problems("Pine" + "apple Time" + "Machine"), [])
+        self.assertEqual(pack.branding_problems("It is not a Huawei,\n Google or TWRP product."), [])
+        self.assertTrue(pack.branding_problems("Google"))
+        # and the pages draw no window "traffic light" buttons: no red/yellow/green dots
+        for c in ("#FF5F57", "#FEBC2E", "#28C840"):
+            self.assertNotIn(c.encode(), self.xml.upper())
+
+    def test_theme_assets(self):
+        man = json.loads(slurp(ASSETS))
+        got = pack.theme_assets()
+        self.assertEqual(set(got), set(man["files"]))
+        self.assertLessEqual(sum(map(len, got.values())), pack.UI_ASSET_CAP)
+        self.assertEqual(man["cap_bytes"], pack.UI_ASSET_CAP)
+        # every image and font the theme loads is one of them (or the logo, added by pack)
+        used = set()
+        for res in self.root.iter("resources"):
+            for c in res:
+                fn = c.get("filename")
+                if c.tag == "font":
+                    self.assertIn("fonts/" + fn, got, fn)
+                    used.add("fonts/" + fn)
+                elif c.tag == "image" and fn != "inetrec_logo":
+                    self.assertIn(f"images/{fn}.png", got, fn)
+                    used.add(f"images/{fn}.png")
+        # and every generated asset is loaded by the theme (nothing ships unused)
+        self.assertEqual(sorted(set(got) - used), [])
+        for rel, b in got.items():
+            if rel.endswith(".png"):
+                self.assertEqual(b[:8], b"\x89PNG\r\n\x1a\n", rel)
+            else:
+                self.assertEqual(b[:4], b"\0\1\0\0", rel)  # TrueType outlines (TWRP's FreeType)
+        lic = slurp(os.path.join(INETREC, "ramdisk", "inetrec", "licenses", "Inter-OFL-1.1.txt"))
+        self.assertIn("SIL OPEN FONT LICENSE Version 1.1", lic)
+        self.assertIn("The Inter Project Authors", lic)
+        self.assertIn("Inter-OFL-1.1.txt", slurp(os.path.join(REPO, "scripts", "inetrec", "build-inetrec.sh")))
+
+    def test_ui_assets_regenerate(self):
+        man = json.loads(slurp(ASSETS))
+        try:
+            import PIL
+        except ImportError:
+            self.skipTest("no Pillow")
+        if PIL.__version__ != man["versions"]["pillow"]:
+            self.skipTest(f"Pillow {PIL.__version__}; assets were made with {man['versions']['pillow']}")
+        ua = load(os.path.join(REPO, "scripts", "inetrec", "ui_assets.py"), "ui_assets")
+        made = ua.images()
+        self.assertEqual(sorted("images/" + n for n in made), sorted(k for k in man["files"] if k.startswith("images/")))
+        for n, im in made.items():
+            self.assertEqual(ua.sha256(ua.png_bytes(im)), man["files"]["images/" + n]["sha256"], n)
+
+    def test_ui_assets_pinned_for_ci(self):
+        # CI regenerates every asset with the exact recorded Pillow/fontTools (hash-pinned) and
+        # fails on any skip, so a hand-edited picture or font with a matching assets.json fails.
+        man = json.loads(slurp(ASSETS))
+        req = slurp(os.path.join(REPO, "scripts", "inetrec", "ui-assets-requirements.txt"))
+        pins = dict(re.findall(r"^([a-z]+)==(\S+) \\$", req, re.M))
+        self.assertEqual(pins, {"pillow": man["versions"]["pillow"], "fonttools": man["versions"]["fonttools"]})
+        for name in pins:
+            block = re.search(rf"^{name}==.*?(?=^\S|\Z)", req, re.M | re.S).group(0)
+            self.assertGreaterEqual(len(re.findall(r"--hash=sha256:[0-9a-f]{64}", block)), 1, name)
+        wf = slurp(WORKFLOW)
+        self.assertIn("--require-hashes --only-binary=:all:", wf)
+        self.assertIn("-r scripts/inetrec/ui-assets-requirements.txt", wf)
+        self.assertRegex(wf, r"ui_assets\.py check --strict \\\n\s+--inter /usr/share/fonts/opentype/inter")
+        self.assertRegex(wf, r"apt-get install [^\n]*fonts-inter[^\n]*\n(?:.*\n){0,8}?.*ui_assets\.py check --strict")
+
+
+# ------------------------------------------------------------------ validator contract (twres_validate.py)
+
+STUB_PORTRAIT = ("<recovery><pages>" + "".join(
+    f'<page name="{n}"><action function="key">back</action></page>'
+    for n in ("main", "twrp_main", "restore", "backup", "wipe", "advancedwipe", "formatdata", "mount",
+              "terminalcommand", "copylog", "reboot", "rebootcheck")) + "</pages></recovery>").encode()
+
+
+class ValidatorContract(unittest.TestCase):
+    def run_contract(self, xml):
+        files = {"ui.xml": b'<recovery><include><xmlfile name="portrait.xml"/><xmlfile name="inetrec.xml"/>'
+                           b'</include></recovery>',
+                 "splash.xml": b"<recovery/>", "portrait.xml": STUB_PORTRAIT, "inetrec.xml": xml}
+        theme = tv.Theme(files)
+        tv.inetrec_contract(theme, tv.set_values(theme))
+        return theme
+
+    def test_theme_keeps_its_promises(self):
+        theme = self.run_contract(slurp(THEME, "rb"))
+        self.assertEqual(theme.errors, [])
+        self.assertTrue(any("promised pages" in n for n in theme.notes))
+
+    def test_catches_broken_promises(self):
+        xml = slurp(THEME, "rb")
+        lost = xml.replace(b'<action function="page">twrp_main</action>', b'<action function="page">inetrec_net</action>')
+        self.assertNotEqual(lost, xml)
+        self.assertTrue(any("twrp_main" in e for e in self.run_contract(lost).errors))
+        direct = xml.replace(b'<action function="page">mount</action>',
+                             b'<action function="reboot">system</action><action function="page">mount</action>', 1)
+        self.assertTrue(any("restarts directly" in e for e in self.run_contract(direct).errors))
+        wipe = xml.replace(b'<action function="page">mount</action>',
+                           b'<action function="wipe">data</action><action function="page">mount</action>', 1)
+        self.assertTrue(any("wipe or flash" in e for e in self.run_contract(wipe).errors))
+        orphan = xml.replace(b"</pages>", b'<page name="inetrec_orphan"><action function="key">back</action>'
+                                          b'</page></pages>', 1)
+        self.assertTrue(any("inetrec_orphan" in e for e in self.run_contract(orphan).errors))
 
 
 # ------------------------------------------------------------------ packing (synthetic image)
@@ -1252,6 +1586,19 @@ class Packing(unittest.TestCase):
         self.assertEqual(struct.unpack(">II", b[16:24]), (600, 150))
         with self.assertRaises(SystemExit):
             pack.check_image(out2, default_logo=True)
+
+    def test_spare_gate(self):
+        out = os.path.join(self.d, "out.img")
+        pack.main(["pack", self.base, out, "--tools", self.tools, "--build-epoch", "1800000000"])
+        self.assertGreaterEqual(pack.check_image(out, self.tools, default_logo=True)["spare_bytes"], pack.MIN_SPARE_BYTES)
+        self.assertEqual(pack.MIN_SPARE_BYTES, 2 * 2 ** 20)
+        size = os.path.getsize(out)
+        with open(out, "ab") as f:  # fits the partition, but leaves less than 2 MiB free
+            f.write(b"\0" * (pack.ERECOVERY_RAMDISK_BYTES - pack.MIN_SPARE_BYTES + 2048 - size))
+        with self.assertRaises(SystemExit) as cm:
+            pack.check_image(out, self.tools, default_logo=True)
+        self.assertIn("spare", str(cm.exception))
+        self.assertIn("test $((33554432 - size)) -ge 2097152", slurp(WORKFLOW))
 
     def test_unpatched_recovery_refused(self):
         _o, h, _rd, ents = pack.ss.read_image(self.base)

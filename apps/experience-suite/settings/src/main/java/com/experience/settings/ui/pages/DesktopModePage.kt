@@ -49,7 +49,7 @@ fun DesktopModePage(onBack: (() -> Unit)?) {
         Text(
             "Turn Experience UI into a desktop on a bigger screen. Connect a TV (HDMI or " +
                 "Chromecast) or a Windows PC in wireless-display mode, and your phone becomes a " +
-                "trackpad for windows, a dock and a launchpad — like DeX and macOS.",
+                "trackpad for windows, a dock and a launchpad, like a desktop computer.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),

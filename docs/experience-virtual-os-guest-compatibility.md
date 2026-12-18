@@ -12,7 +12,7 @@ see "Not yet verified".
 | PRoot | ptrace-based fake-chroot; runs Linux userspace binaries on an Android kernel without root | Launches everything inside the runtime |
 | Android-hosted QEMU | QEMU compiled for Bionic (e.g. Termux) | **Not used** (dependency tree too large) |
 | Linux-hosted QEMU | QEMU compiled for glibc/musl Linux | Used: Ubuntu's QEMU, run under PRoot |
-| Android Emulator | Google's fork of QEMU ("AEMU") + goldfish/ranchu devices, gfxstream GPU | Only built for Linux/macOS/Windows hosts; **not available on Android** |
+| Android Emulator | Google's fork of QEMU ("AEMU") + goldfish/ranchu devices, gfxstream GPU | Only built for desktop hosts (Linux, Windows and others); **not available on Android** |
 | Goldfish / Ranchu | The emulator's virtual board and its paravirtual devices (`goldfish_pipe`, address-space, battery, sync…) | Upstream QEMU implements none of the pipe devices |
 | Android emulator system image | `kernel-ranchu`, `ramdisk.img`, `system.img` (super), `vendor.img`, … for the emulator | Downloadable; boots only partially on upstream QEMU (below) |
 | Android GSI | Generic System Image for **physical** Treble devices | Needs a device's own vendor/boot; not a VM disk |

@@ -17,6 +17,10 @@ gui/resources.cpp, gui/action.cpp, gui/animation.cpp):
     PNGs; animation frames are <filename>001.png.. contiguous (TWRP stops at the first gap) and
     the same size;
   * stock-style theme variables (stock_*, tw_stock_*) used anywhere are defined;
+  * Internet Recovery theme (when it carries the "inetrec_frame" template): the home page and
+    its inetrec_* pages lead to every promised TWRP page (Classic TWRP, restore, backup, wipe,
+    advanced wipe, Format Data, mount, terminal, copy log, the reboot list and rebootcheck),
+    restarts only go through TWRP's rebootcheck page, and every such page handles Back;
   * with --base: original pages/templates/styles/resources/variables are unchanged except the
     ones this skin deliberately changes (main2 replaced, its old content kept as twrp_main,
     action_page extended); every page reachable from the start pages in the base theme is
@@ -303,6 +307,7 @@ def check(theme):
     for v in sorted(used - defined):
         E.append(f"variable %{v}% used but not defined in <variables>")
     stock_contract(theme)
+    inetrec_contract(theme, vals)
     N.append(f"{len(main_pages)} pages, {len(theme.templates)} templates, {len(theme.styles)} styles, "
              f"{sum(len(v) for v in theme.images.values())} images, {sum(len(v) for v in theme.anims.values())} "
              f"animations, {sum(len(v) for v in theme.fonts.values())} fonts")
@@ -314,6 +319,57 @@ MAIN_ROWS = ["Reboot system now", "Apply update from SD card", "Apply update fro
 ADVANCED_ROWS = ["Install (TWRP)", "Wipe", "Backup", "Restore", "Mount", "File manager", "Terminal", "Settings",
                  "Advanced (TWRP)", "View recovery logs", "Reboot to bootloader (fastboot)", "Reboot recovery",
                  "Power off", "About"]
+
+
+# Pages the Internet Recovery home (main2 and its inetrec_* pages) must lead to directly.
+INETREC_PROMISED = {"twrp_main", "restore", "backup", "wipe", "advancedwipe", "formatdata", "mount",
+                    "terminalcommand", "copylog", "reboot", "rebootcheck", "inetrec_kernel", "inetrec_step",
+                    "inetrec_builds", "inetrec_wifi_list", "inetrec_confirm_erase", "inetrec_install"}
+
+
+def inetrec_contract(theme, vals):
+    """Behaviour promised by the Internet Recovery "Recovery Utilities" pages (inetrec.xml)."""
+    E, N = theme.errors, theme.notes
+    if "inetrec_frame" not in theme.templates:
+        return
+    pages = theme.pages.get("main", {})
+    own = {n for n in pages if n == "main2" or n.startswith("inetrec_")}
+    seen, todo, direct = set(), ["main2"], set()
+    while todo:
+        p = todo.pop()
+        if p in seen or p not in pages:
+            continue
+        seen.add(p)
+        for n in expand(pages[p], theme):
+            for t in page_targets(n, vals):
+                direct.add(t)
+                if t in own:
+                    todo.append(t)
+    missing = sorted(INETREC_PROMISED - direct)
+    if missing:
+        E.append(f"Internet Recovery: the home page does not lead to {missing}")
+    else:
+        N.append(f"Internet Recovery: home leads to {len(INETREC_PROMISED)} promised pages "
+                 f"({', '.join(sorted(INETREC_PROMISED))})")
+    for name in sorted(own):
+        p = pages[name]
+        if any(a.get("function") == "reboot" for a in p.iter("action")):
+            E.append(f"{name}: restarts directly; use TWRP's rebootcheck page")
+        if any(a.get("function") in ("wipe", "flash") and name not in INETREC_THREADED_PAGES for a in p.iter("action")):
+            E.append(f"{name}: starts a wipe or flash outside the step/install pages")
+        has_back = any(t.get("key") == "back" for n in expand(p, theme) for t in n.iter("touch"))
+        if not has_back and name not in INETREC_BUSY_PAGES:
+            E.append(f"{name}: no Back key action")
+    reached = sorted(own - seen)
+    if reached:
+        E.append(f"Internet Recovery pages not reachable from the home page: {reached}")
+    N.append(f"Internet Recovery: {len(own)} pages, all reachable from the home page, restarts via rebootcheck")
+
+
+# Internet Recovery pages that may hold a threaded wipe/flash (see inetrec.xml threading rule).
+INETREC_THREADED_PAGES = {"inetrec_step", "inetrec_downloaded", "inetrec_install"}
+# Pages shown while TWRP is busy (step console, install, Format Data): no Back while they run.
+INETREC_BUSY_PAGES = {"inetrec_run", "inetrec_installing", "inetrec_formatting"}
 
 
 def stock_contract(theme):

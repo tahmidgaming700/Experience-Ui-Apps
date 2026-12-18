@@ -1,0 +1,144 @@
+{
+  "cap_bytes": 409600,
+  "files": {
+    "fonts/inetrec-Regular.ttf": {
+      "bytes": 34072,
+      "sha256": "0ec18d7e97ea29b41f1acae83994b6fc3950646da12e239f1dc56fffc97eb59f",
+      "source": "Inter-Regular.otf"
+    },
+    "fonts/inetrec-SemiBold.ttf": {
+      "bytes": 34232,
+      "sha256": "32a63dc79fca57d9b6ebca887773a42c01c19173181e86e71e0e6f3f028aa3db",
+      "source": "Inter-SemiBold.otf"
+    },
+    "images/inetrec_back.png": {
+      "bytes": 740,
+      "sha256": "1cbd035098e6670c9eb1556ab4e541f30614434a9d382dd7a8906030b5fe7079"
+    },
+    "images/inetrec_caret.png": {
+      "bytes": 586,
+      "sha256": "76be82c1091899efd921189b02996d21aacd68707d66ef49491319765a40423d"
+    },
+    "images/inetrec_chevron.png": {
+      "bytes": 705,
+      "sha256": "aff9d3d7b2a9a159d9f5f7ef40bd8482543c8c5e2427f16aa56fddd7f2496638"
+    },
+    "images/inetrec_ic_backup.png": {
+      "bytes": 7205,
+      "sha256": "b2d72de2fd4401aa64b72c78c6cf279d4ad8fe7da008bbcc171a3bf34c60dc58"
+    },
+    "images/inetrec_ic_classic.png": {
+      "bytes": 5347,
+      "sha256": "512b7421819a276da60e21298a5dd9c87a99665e493649d6f9a85f1a51e6a78c"
+    },
+    "images/inetrec_ic_diag.png": {
+      "bytes": 4997,
+      "sha256": "6d82ae18c63969f4b240c60dc1f615657005d2deabd8948dec6990b49f536749"
+    },
+    "images/inetrec_ic_disk.png": {
+      "bytes": 6416,
+      "sha256": "f4f2af5395c7b745ed00291f217ecd30663dc18e62bb8e292660feb4373e7685"
+    },
+    "images/inetrec_ic_format.png": {
+      "bytes": 4669,
+      "sha256": "b0375cbd5cf941be21dcb7456ee31b7e9bb9ffa244878802fea705b03571eedc"
+    },
+    "images/inetrec_ic_info.png": {
+      "bytes": 6901,
+      "sha256": "7458e5a1e2420225cc76a606e9af72ed16a2571abbff846167bd446ef0916919"
+    },
+    "images/inetrec_ic_kernel.png": {
+      "bytes": 5750,
+      "sha256": "088ad5d307134b1aa850204f8d59fa3c2ad343358d6ce62b1c389134836bc25d"
+    },
+    "images/inetrec_ic_log.png": {
+      "bytes": 4604,
+      "sha256": "caa953cfe9e54f0db53b4b3704f611cc79e466c56275e51d7b5bc354c67f91b3"
+    },
+    "images/inetrec_ic_mount.png": {
+      "bytes": 3797,
+      "sha256": "317f7d1d774347910cd1b1051b69b18faafd9e783ac393b02268e80595d586e9"
+    },
+    "images/inetrec_ic_network.png": {
+      "bytes": 5840,
+      "sha256": "010a3db2d31d0ae1c4fdde80cc4c56984f1403b457abf68138641d7edcdb68cf"
+    },
+    "images/inetrec_ic_partitions.png": {
+      "bytes": 6570,
+      "sha256": "257d346ee628d7063fafbc4df34714d09646347b3904528b33be1897628c764e"
+    },
+    "images/inetrec_ic_reinstall.png": {
+      "bytes": 4285,
+      "sha256": "772f5a9e72c47c2b15b9f696a0bddd258c1236316502d5c209af7336488e7b07"
+    },
+    "images/inetrec_ic_repair.png": {
+      "bytes": 6163,
+      "sha256": "4590b8836d705b23b0231b757836fa7dd37fe6c3f077ac5ed85c6bc021b34e70"
+    },
+    "images/inetrec_ic_reset.png": {
+      "bytes": 5698,
+      "sha256": "26f73382835b2422df76904004cee7e698f92fd211c53c48b927ade2e39be44c"
+    },
+    "images/inetrec_ic_restore.png": {
+      "bytes": 7128,
+      "sha256": "1ed03c6600cbfd7703d584d5f697992ad4e2b06c8dfc922f04a5c8efb0ae47c7"
+    },
+    "images/inetrec_ic_terminal.png": {
+      "bytes": 4391,
+      "sha256": "37f3247a33aa0efe250409b2a49b9c5c93ad169fb9c324208584e2e95cf9abe3"
+    },
+    "images/inetrec_ic_unplug.png": {
+      "bytes": 6599,
+      "sha256": "49f782622febec3db7163e2bcbbf34454b8e5e912ab02b0c117a534f32b207b8"
+    },
+    "images/inetrec_ic_usb.png": {
+      "bytes": 3979,
+      "sha256": "8de3bb3739cf8b59d8c7ef30a0b978fde3492b74bc474e2331886e1c06212440"
+    },
+    "images/inetrec_ic_video.png": {
+      "bytes": 5721,
+      "sha256": "7aad1a837cec76b432bf00a44e6d81b1d3c3c4dbe868fe2ca68a1145499dd87e"
+    },
+    "images/inetrec_ic_web.png": {
+      "bytes": 9539,
+      "sha256": "0f70c32a86bdef070dfe8c25dd73ad274a70aa06f397b8d8adebfd1030839a74"
+    },
+    "images/inetrec_ic_wifi.png": {
+      "bytes": 6478,
+      "sha256": "0ec7af7949caac7d3d2bb2335e1224665a49f67754aea56b76d6707aa9e32137"
+    },
+    "images/inetrec_menu.png": {
+      "bytes": 5711,
+      "sha256": "f9fda6549d383f8201b730c4dae23dbfc3f66c40f6818a24cb747c898fb9038f"
+    },
+    "images/inetrec_sb_net_off.png": {
+      "bytes": 3082,
+      "sha256": "2819e88c4febdde5d00ade206e770282c6ae659bb54ca5ccbb210dcb66e3a6aa"
+    },
+    "images/inetrec_sb_net_on.png": {
+      "bytes": 1742,
+      "sha256": "ca1444dfb356d1ee292e14350731345f9e9823da8e3ddb43b8f8ab2d27853bad"
+    },
+    "images/inetrec_wallpaper.png": {
+      "bytes": 49876,
+      "sha256": "ee2314e1fd01adda77af15386e22bb9aa75ab9d831b7f79c5075900443e0cb68"
+    },
+    "images/inetrec_window.png": {
+      "bytes": 15168,
+      "sha256": "9310dd76d85a50a31b99f01e2bfc5317faf794570bd4ed8466e1a9718288854e"
+    }
+  },
+  "generator": "scripts/inetrec/ui_assets.py",
+  "inter_sources": {
+    "package": "fonts-inter 4.0+ds-1",
+    "sha256": {
+      "Inter-Regular.otf": "be6d709dcb730ddaf050cbdae6fe89bd56d5d14dc66885639bbf6f06bd03521b",
+      "Inter-SemiBold.otf": "bd68706b7bf8b3c580ae57685a2116bb1704b3a9998309ccfec7cd486f8a593e"
+    }
+  },
+  "total_bytes": 267991,
+  "versions": {
+    "fonttools": "4.55.3",
+    "pillow": "13.0.0"
+  }
+}

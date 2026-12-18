@@ -111,7 +111,7 @@ Unlocking the C75's bootloader is not covered here. Whether realme's official
 Deep Testing app supports this model is unconfirmed.
 
 ```
-./flash_all.sh        # Linux/macOS, from the unpacked output folder
+./flash_all.sh        # Linux and other Unix-like systems, from the unpacked output folder
 flash_all.bat         # Windows
 ```
 

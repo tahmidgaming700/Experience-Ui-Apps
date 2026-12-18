@@ -354,9 +354,14 @@ pid_alive() {
   return 0
 }
 
+# wpa_stop [down]: "down" is the Disconnect button (the supplicant is stopped on purpose, so
+# the message does not call it stuck). A pid in both the pid file and pidof is handled once.
 wpa_stop() {
+  stop_why=${1:-stale}; stop_seen=" "
   for p in $(cat "$T/wpa.pid" 2>/dev/null) $(pidof wpa_supplicant 2>/dev/null); do
     isnum "$p" || continue
+    case "$stop_seen" in *" $p "*) continue ;; esac
+    stop_seen="$stop_seen$p "
     c=$(tr '\000' ' ' < "/proc/$p/cmdline" 2>/dev/null)
     case "$c" in *wpa_supplicant*"$T/wpa.conf"*) ;; *) continue ;; esac
     kill "$p" 2>/dev/null
@@ -368,7 +373,13 @@ wpa_stop() {
       esac
     fi
     if pid_alive "$p"; then
-      ui "An earlier wpa_supplicant ($p) did not answer and could not be stopped."
+      if [ "$stop_why" = down ]; then
+        ui "Wi-Fi (wpa_supplicant $p) did not stop. Restart the phone to end it."
+      else
+        ui "An earlier wpa_supplicant ($p) did not answer and could not be stopped."
+      fi
+    elif [ "$stop_why" = down ]; then
+      ui "Stopped Wi-Fi (wpa_supplicant $p)."
     else
       ui "Stopped an earlier wpa_supplicant ($p) that did not answer."
     fi
@@ -683,6 +694,22 @@ cmd_usb_connect() {
   echo usb > "$T/kind"
   sync_time
   ui "Connected over $ifc."
+}
+
+# Disconnect (Network page): stops our wpa_supplicant (wpa_stop, the same code the Wi-Fi start
+# uses) and removes the address and default route of the interface we set up. Nothing else.
+cmd_net_down() {
+  ifc=$(cat "$T/iface" 2>/dev/null)
+  wpa_stop down
+  case "$ifc" in
+    ''|*[!A-Za-z0-9_.-]*) ;;
+    *)
+      ip -4 route del default dev "$ifc" 2>/dev/null
+      ip -4 addr flush dev "$ifc" 2>/dev/null
+      ;;
+  esac
+  rm -f "$T/iface" "$T/dns" "$T/lease" "$T/kind"
+  ui "Disconnected${ifc:+ ($ifc)}. Wi-Fi or USB network can be started again from the Network page."
 }
 
 # ------------------------------------------------------------------ installed system
@@ -1055,7 +1082,67 @@ diag_save() { # tag; returns 1 when there is no microSD card to save to
   ui "Diagnostics saved: $f"
 }
 
-cmd_diag() { diag_save manual || die "Insert a microSD card."; }
+cmd_diag() {
+  diag_save manual || die "Insert a microSD card."
+  hw_save || ui "The hardware report could not be saved."
+}
+
+# Hardware report for later updates (screen, touch, sound, memory, kernel options). Read-only:
+# it only reads /proc, /sys and /dev listings and writes one file to the microSD card.
+hw_save() {
+  sd_ready || return 1
+  f="$DLDIR/diag-$(date -u +%Y%m%d-%H%M%S)-hardware.txt"
+  P="$SYSROOT/proc"
+  {
+    echo "Internet Recovery hardware report, $(date -u)"; cat "$R/etc/version" 2>/dev/null
+    echo "== memory"; grep -E '^(MemTotal|MemAvailable|SwapTotal):' "$P/meminfo" 2>&1
+    echo "== SELinux"; echo "enforce: $(se_state)"
+    echo "== framebuffer"
+    for n in name modes virtual_size bits_per_pixel stride; do
+      echo "fb0 $n: $(head -c 300 "$SYSROOT/sys/class/graphics/fb0/$n" 2>&1 | tr '\n' ' ')"
+    done
+    echo "== /dev/graphics, /dev/dri, /dev/tty*"; ls -l /dev/graphics /dev/dri 2>&1 | head -n 20
+    for t in /dev/tty*; do [ -e "$t" ] && printf '%s ' "${t#/dev/}"; done; echo
+    echo "== input devices"; head -c 20000 "$P/bus/input/devices" 2>&1
+    echo "== sound"; cat "$P/asound/cards" "$P/asound/pcm" 2>&1 | head -n 60; ls -l /dev/snd 2>&1 | head -n 60
+    echo "== file systems"; tr '\t' ' ' < "$P/filesystems" 2>&1 | tr -s ' ' | tr '\n' ';'; echo
+    echo "== kernel options (selected)"
+    if [ -r "$P/config.gz" ]; then
+      zcat "$P/config.gz" 2>/dev/null | grep -E '^(# )?CONFIG_(ANDROID_PARANOID_NETWORK|VT|DRM|FB|INPUT_EVDEV|SND|SND_USB_AUDIO|TMPFS|USB_NET_RNDIS_HOST|USB_USBNET|NAMESPACES|SECCOMP)[ =]'
+    else
+      echo "no $P/config.gz"
+    fi
+    echo "== kernel"; cat "$P/version" 2>&1
+  } > "$f" 2>&1
+  ui "Hardware report saved: $f"
+}
+
+# Partition information (Disk tools): prints what the phone has. Read-only: no mount, no write
+# outside the engine's own log.
+cmd_disk_info() {
+  P="$SYSROOT/proc"
+  ui "Partitions and free space (read-only)."
+  ui "== mounted file systems (size, used, free)"
+  df -h 2>/dev/null | awk 'NR == 1 || $NF ~ /^\/(data|cache|system|system_root|vendor|product|external_sd|usb_otg|tmp|sdcard)$/' \
+    | while IFS= read -r l; do ui "$l"; done
+  ui "== partitions on the phone (name: size)"
+  if [ -d "$BYNAME" ]; then
+    for p in "$BYNAME"/*; do
+      [ -e "$p" ] || continue
+      n=${p##*/}
+      dev=$(readlink -f "$p" 2>/dev/null); dev=${dev##*/}
+      kb=$(awk -v d="$dev" '$4 == d { print $3 }' "$P/partitions" 2>/dev/null)
+      if isnum "$kb"; then sz=$(human $((kb * 1024))); else sz="?"; fi
+      ui "$n: $sz${dev:+ ($dev)}"
+    done
+  else
+    ui "No partition list ($BYNAME missing)."
+  fi
+  ui "== mount points"
+  grep -E ' /(data|cache|system|system_root|vendor|product|external_sd|usb_otg) ' "$P/mounts" 2>/dev/null \
+    | awk '{ print $2 ": " $3 " (" $1 ", " substr($4, 1, 2) ")" }' | while IFS= read -r l; do ui "$l"; done
+  ui "Nothing was changed. Wipe, format and repair are in Disk tools (TWRP pages, with their own confirmations)."
+}
 
 # ------------------------------------------------------------------ boot service
 
@@ -1094,6 +1181,8 @@ run_step() {
     verify) cmd_verify ;;
     kernel) cmd_kernel ;;
     diag) cmd_diag ;;
+    disk_info) cmd_disk_info ;;
+    net_down) cmd_net_down ;;
     *) die "unknown step $1" ;;
   esac
 }

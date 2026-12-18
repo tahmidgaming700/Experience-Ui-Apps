@@ -80,7 +80,8 @@ package)
   { cat "$LIC/NOTICE.txt"
     printf '\n'; cat "$TOOLS/licenses/README.txt"
     for f in "$LIC/GPL-3.0.txt" "$LIC/GPL-2.0.txt" "$LIC/LGPL-2.1.txt" "$LIC/Apache-2.0.txt" \
-             "$REPO/twrp/inetrec/ramdisk/inetrec/licenses/MPL-2.0.txt" "$TOOLS/licenses/curl-COPYING.txt" \
+             "$REPO/twrp/inetrec/ramdisk/inetrec/licenses/MPL-2.0.txt" \
+             "$REPO/twrp/inetrec/ramdisk/inetrec/licenses/Inter-OFL-1.1.txt" "$TOOLS/licenses/curl-COPYING.txt" \
              "$TOOLS/licenses/jq-COPYING.txt" "$TOOLS/licenses/wpa_supplicant-COPYING.txt"; do
       printf '\n\n==============================================================================\n'
       printf '%s\n==============================================================================\n\n' "$(basename "$f" .txt)"

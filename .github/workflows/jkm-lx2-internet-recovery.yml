@@ -69,8 +69,15 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq jq busybox-static python3-pil g++ > /dev/null
+          sudo apt-get install -y -qq jq busybox-static python3-pil python3-venv fonts-inter g++ > /dev/null
           python3 -m unittest discover -s tests/twrp -p 'test_inetrec.py' -v
+          # The committed theme pictures and fonts must be exactly what ui_assets.py makes, with
+          # the Pillow/fontTools versions pinned (by hash) in ui-assets-requirements.txt.
+          python3 -m venv "$RUNNER_TEMP/uiv"
+          "$RUNNER_TEMP/uiv/bin/pip" install -q --require-hashes --only-binary=:all: \
+            -r scripts/inetrec/ui-assets-requirements.txt
+          "$RUNNER_TEMP/uiv/bin/python" scripts/inetrec/ui_assets.py check --strict \
+            --inter /usr/share/fonts/opentype/inter
 
       - name: Free disk space
         run: |
@@ -144,6 +151,7 @@ jobs:
           size=$(stat -c %s "$OUT/$NAME.img")
           echo "image $size bytes (erecovery_ramdisk: 33554432)"
           test "$size" -le 33554432
+          test $((33554432 - size)) -ge 2097152  # keep 2 MiB spare for the next update
           cd "$OUT" && sha256sum -c SHA256SUMS
 
       - name: Upload assets as a workflow artifact

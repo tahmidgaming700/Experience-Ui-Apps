@@ -1,10 +1,12 @@
 # Internet Recovery for the Huawei Y9 2019 (JKM-LX2)
 
 **Unofficial and experimental.** A recovery for the phone's `erecovery_ramdisk` partition that
-can reinstall an operating system from the internet, in the spirit of macOS Internet Recovery
-and the Windows "cloud download" reinstall: connect to Wi-Fi, pick a build, it downloads,
-checks and installs it. It is ExperienceTWRP (TWRP 3.7.0_11, built from source in this
-repository) with an extra home screen, network tools and a small engine. It is not a Huawei,
+can reinstall an operating system from the internet, in the style of desktop-OS internet
+recovery and the Windows "cloud download" reinstall: connect to Wi-Fi, pick a build, it
+downloads, checks and installs it. It is ExperienceTWRP (TWRP 3.7.0_11, built from source in
+this repository) with its own "Recovery Utilities" home screen, network tools and a small
+engine. The look (wallpaper, card, icons) is drawn for this project; the font is Inter (SIL
+Open Font License 1.1). It is not a Huawei,
 Google or TWRP product.
 
 > **Not tested on a phone.** Nobody who made this image has run it on a JKM device. What was
@@ -19,13 +21,11 @@ Release: pre-release **`jkm-lx2-internet-recovery`** of this repository, file
 
 ## What it does
 
-The home screen (the logo, then seven buttons):
+The home screen, **Recovery Utilities**, is one card on a blurred wallpaper. A bar along the
+top shows the title (tap it to come back home), a **Startup** menu, whether the network is
+connected, the battery and the clock. The card lists:
 
-- **Wi-Fi**: scans, lists networks (WPA2/WPA3 personal or open; no enterprise/802.1X), asks
-  for the password, connects, gets an address by DHCP and sets the clock from the network.
-- **USB network**: uses USB tethering from another phone (or a USB Ethernet adapter) if Wi-Fi
-  does not work.
-- **Reinstall OS**: reads the OTA manifests published in this repository
+- **Reinstall system**: reads the OTA manifests published in this repository
   (`pixel-experience-jkm-lx2.json`, `experience-ui-11-jkm-lx2.json`,
   `experience-ui-12-jkm-lx2.json`, release `ota`), shows every build for `jkm-lx2` (at most
   99) with its size, date, changelog, extra steps and whether it was **boot-tested** (the
@@ -43,13 +43,41 @@ The home screen (the logo, then seven buttons):
   erase the phone, and the details say that the app would not offer them. When the kernel
   partition does not hold the stock EMUI 9.1 kernel (PixelOS 14 replaces it), the details of
   every Android 12/13 or Experience UI build warn to run **Repair kernel** first.
-- **Repair kernel**: writes the stock EMUI 9.1 kernel back (from `erecovery_kernel` when it is
-  that exact kernel, else from a `backup-kernel-stock-*.img` on the microSD card). Type `KERNEL`.
-- **Diagnostics**: saves network/Wi-Fi state and logs to the microSD card (no passwords). If
-  Wi-Fi fails to start and a card is mounted, a report is saved automatically.
+- **Restore from backup**: TWRP's own Restore and Backup pages.
+- **Disk tools**: TWRP's Wipe, Format Data, advanced wipe / repair / change file system of
+  single partitions, Mount, and **Partition info**, a read-only list of the partitions (size
+  and by-name link), mounted file systems and free space. Partition info changes nothing; the
+  others are TWRP's normal pages with their normal confirmations.
+- **Network**: **Wi-Fi** (scans, lists networks: WPA2/WPA3 personal or open, no
+  enterprise/802.1X; asks for the password, connects, gets an address by DHCP and sets the
+  clock from the network), **USB network** (USB tethering from another phone, or a USB
+  Ethernet adapter, if Wi-Fi does not work) and **Disconnect** (stops the Wi-Fi this recovery
+  started and removes the address and route it set; nothing else).
+- **Repair and diagnostics**:
+  - **Repair kernel**: writes the stock EMUI 9.1 kernel back (from `erecovery_kernel` when it is
+    that exact kernel, else from a `backup-kernel-stock-*.img` on the microSD card). Type
+    `KERNEL`.
+  - **Save diagnostics**: saves network/Wi-Fi state and logs (no passwords) and a hardware
+    report (memory, SELinux mode, display and input devices, sound cards, a few kernel config
+    options, kernel version) to the microSD card. If Wi-Fi fails to start and a card is
+    mounted, a report is saved automatically.
+  - **Show the log** / **Copy the log**: the recovery log on screen, or TWRP's copy-log page.
+- **Terminal**: TWRP's terminal.
 - **Classic TWRP**: the normal ExperienceTWRP menus (backup, wipe, install, file manager...).
   Finishing an action there returns to this home screen.
-- **Reboot**: system, recovery, bootloader or power off (TWRP's reboot menu).
+- **Web browser** and **Videos** are shown greyed out under *Coming in the next update*. They
+  do nothing in this version.
+
+**Startup** (top bar) opens a small menu: **Restart**, **Restart to recovery**, **Restart to
+fastboot**, **Power off** and **More restart options**. Each one is handled by TWRP's own
+`rebootcheck` step, the same as TWRP's Reboot menu: when an installed system is found it
+restarts (or powers off) at once, and TWRP asks you to swipe to confirm only when it finds no
+installed system. The menu is hidden while an operation is running.
+
+Disk tools, Restore and Terminal open TWRP's own pages. **Home** (bottom bar) or a tap on the
+title always returns to Recovery Utilities; TWRP's Back key on some of those pages goes to
+TWRP's own parent page instead (for example Advanced Wipe and Format Data go back to Wipe,
+Terminal and Copy log go back to Advanced).
 
 Downloads go to `InternetRecovery/` on the **microSD card** (internal storage may be erased).
 An interrupted download resumes where it stopped.
@@ -127,22 +155,23 @@ back.
   **Unverified on this phone with this image.**
 
 On start it clears a pending `boot-erecovery` command in the `misc` partition (the first 32
-bytes, only when they say exactly that; nothing else), so "Reboot > System" does not land
+bytes, only when they say exactly that; nothing else), so "Startup > Restart" does not land
 here again. **Unverified:** whether the bootloader of this
-phone uses that command, so "Reboot > System" may still come back here; then use
-**Reboot > Recovery** or power off and start normally.
+phone uses that command, so "Startup > Restart" may still come back here; then use
+**Startup > Restart to recovery** or power off and start normally.
 
 ## 4. Use it
 
-1. **Wi-Fi** (or **USB network**). The header shows the connection.
-2. **Reinstall OS**, tap a build, read the details. **Download** (keeps data) or
+1. **Network** > **Wi-Fi** (or **USB network**). The top bar shows the connection.
+2. **Reinstall system**, tap a build, read the details. **Download** (keeps data) or
    **Erases phone...** then type `ERASE`.
 3. When it says *Downloaded and verified*: **Continue** (or **Erase phone**, which runs Format
    Data first), then **Install**. Follow the "After installing" steps shown (for example a
    kernel or vbmeta step for some builds; they are not done automatically).
-4. **Reboot > System**.
+4. **Startup > Restart**.
 
-If anything fails, it stops with the reason and nothing is installed. **Diagnostics** writes a
+If anything fails, it stops with the reason and nothing is installed. **Repair and diagnostics >
+Save diagnostics** writes a
 report to `InternetRecovery/` on the card that helps find out why.
 
 ## Restore Huawei eRecovery
@@ -157,12 +186,12 @@ partitions:
 
 | Action | Writes |
 |---|---|
-| Install (Reinstall OS) | whatever the build's zip installs (system, vendor, boot pieces...; see its extra steps) |
+| Install (Reinstall system) | whatever the build's zip installs (system, vendor, boot pieces...; see its extra steps) |
 | Erase phone (Format Data) | `userdata` (everything on internal storage) |
 | Repair kernel | `kernel` (the stock kernel, only after typing `KERNEL`; read back and checked) |
 | Start of Internet Recovery | at most 32 bytes of `misc` (see section 3) |
 | Wi-Fi | nothing on disk: missing Wi-Fi firmware/board-config files are copied into the RAM-only `/vendor` (the vendor partition is mounted read-only, ext4 with `noload` so no journal is replayed; nothing is copied while Vendor is mounted in TWRP). If `wpa_supplicant` fails while SELinux is Enforcing, the engine tries to set SELinux to Permissive (Huawei's eRecovery does the same before Wi-Fi; the kernel may refuse it) and tries the start once more; if that also fails, SELinux is set back to Enforcing |
-| Classic TWRP | anything TWRP can do (install, wipe, flash images, restore backups) |
+| Disk tools, Restore from backup, Terminal, Classic TWRP | anything TWRP can do (install, wipe, flash images, restore backups) |
 
 ## Risks and unknowns
 
@@ -176,7 +205,7 @@ partitions:
   start, the error page names the cause and shows a short report even without a microSD card
   (wpa_supplicant lines that could hold a password are removed from it and from the Diagnostics
   file; passwords with control characters are refused); use **USB network**, and send a photo of
-  that page or the Diagnostics file (`InternetRecovery/diag-*-wpa.txt` on the microSD card) with
+  that page or the diagnostics file (`InternetRecovery/diag-*-wpa.txt` on the microSD card) with
   a bug report.
 - **AVB**: the image has no AVB signature. Unlocked bootloaders accept unsigned recovery
   images on this platform; whether that also holds for eRecovery is unverified.
@@ -218,6 +247,8 @@ GitHub Actions workflow **Internet Recovery JKM-LX2 (erecovery_ramdisk)**
 
 TWRP (GPL-3.0) with the patch `twrp/inetrec/patches/0003` (GPL-3.0-or-later), AOSP (Apache-2.0),
 busybox (GPL-2.0), curl (curl licence), wpa_supplicant (BSD-3-Clause), jq (MIT), libnl
-(LGPL-2.1), OpenSSL (Apache-2.0), c-ares (MIT), musl (MIT), Mozilla CA list (MPL-2.0). Texts in
+(LGPL-2.1), OpenSSL (Apache-2.0), c-ares (MIT), musl (MIT), Mozilla CA list (MPL-2.0), Inter
+font (SIL Open Font License 1.1; a subset converted to TrueType outlines, which the licence
+allows as a Modified Version, still under the OFL). Texts in
 `InternetRecovery-jkm-lx2-LICENSES.txt` and in the image under `/licenses` and
 `/inetrec/licenses`.
