@@ -108,15 +108,22 @@ class Fbkit(unittest.TestCase):
         src = slurp(os.path.join(FBKIT, "rapp-run.c"))
         # the fixed table: the same apps as the engine and the theme
         ids = re.findall(r'\{ "([a-z]+)", "bin/', src)
-        self.assertEqual(tuple(ids), pack.APPS)
+        screen = re.findall(r'\{ "([a-z]+)", "bin/[^\n]*A_SCREEN', src)
+        self.assertEqual(tuple(screen), pack.APPS)
+        # the engine-only entries: the probe of a downloaded video and the mixer listing
+        self.assertEqual(tuple(ids), pack.APPS + ("probe", "mixer"))
         engine = slurp(ENGINE)
         self.assertIn(f'APPS_LIST="{" ".join(pack.APPS)}"', engine)
-        for need in ("drop_to_app_user(1, groups)", "AID_INET 3003", "setresgid(RAPP_GID", "setresuid(RAPP_UID",
+        for need in ("drop_to_app_user(ngroups, ngroups ? groups : NULL)", "AID_INET 3003", "setresgid(RAPP_GID", "setresuid(RAPP_UID",
                      "PR_SET_NO_NEW_PRIVS", "setuid(0) == 0", "RLIMIT_CORE, 0", "execve(path, nargv, nenv)",
-                     "APP_NPROC 8", "SYS_capget", "kill(-1, SIGKILL)", "drop_to_app_user(0, NULL)"):
+                     "(rlim_t)a->nproc", "SYS_capget", "kill(-1, SIGKILL)", "drop_to_app_user(0, NULL)"):
             self.assertIn(need, src)
         # root is dropped before exec, and no grab of the input devices
-        self.assertLess(src.index("drop_to_app_user(1, groups)"), src.index("execve(path"))
+        self.assertLess(src.index("drop_to_app_user(ngroups, ngroups ? groups : NULL)"), src.index("execve(path"))
+        # the browser and fbprobe keep {inet}; the player gets no network group
+        self.assertIn('{ "browser", "bin/netsurf-fb", { "-f", "linux", NULL, NULL }, A_SCREEN, AID_INET, 8 }', src)
+        self.assertIn('{ "fbprobe", "bin/fbprobe", { NULL, NULL, NULL, NULL }, A_SCREEN, AID_INET, 8 }', src)
+        self.assertRegex(src, r'\{ "videos", "bin/rvplay", \{ "--player", NULL, NULL, NULL \}, A_SCREEN \| A_MEDIA, 0, 24 \}')
         # the reaper only signals -1 after the drop was checked
         reap = src[src.index("static int reap(void)"):]
         self.assertLess(reap.index("drop_to_app_user(0, NULL)"), reap.index("kill(-1, SIGKILL)"))
@@ -686,7 +693,7 @@ class EngineApps(unittest.TestCase):
         self.assertFalse(os.path.exists(self.F + "/curl.log"))
 
     @unittest.skipUnless(os.environ.get("RECOVERY_APPS_BUNDLE"),
-                         "set RECOVERY_APPS_BUNDLE to a recovery-apps-v1-*.tar.xz made by build-apps.sh")
+                         "set RECOVERY_APPS_BUNDLE to a recovery-apps-v*-*.tar.xz made by build-apps.sh")
     def test_real_bundle_is_accepted(self):
         """The bundle build-apps.sh makes (GNU tar listing, real names) passes the engine's checks."""
         path = os.environ["RECOVERY_APPS_BUNDLE"]
@@ -694,7 +701,7 @@ class EngineApps(unittest.TestCase):
             data = f.read()
         meta = json.loads(slurp(path[: -len(".tar.xz")] + ".json"))
         self.publish(data, unpacked=meta["unpacked_bytes"])
-        self.assertEqual(self.name, os.path.basename(path))
+        self.assertEqual(self.name[-len("0123456789ab.tar.xz"):], os.path.basename(path)[-len("0123456789ab.tar.xz"):])
         r, ui = self.step()
         self.assertEqual(r.returncode, 0, ui)
         self.assertIn("Verified: size", ui)
@@ -982,10 +989,10 @@ class ThemeWeb(unittest.TestCase):
         bad1 = self.xml.replace(b'<action function="runapp">browser</action>',
                                 b'<action function="runapp">browser</action><action function="cmd">x</action>', 1)
         bad2 = self.xml.replace(b'<action function="runapp">browser</action>', b'<action function="runapp">sh</action>', 1)
-        bad3 = self.xml.replace(b'<action function="importvar">tw_inetrec_apps</action>\n'
-                                b'\t\t\t\t\t<action function="importvar">tw_inetrec_apps_size</action>\n'
+        bad3 = self.xml.replace(b'<action function="importvar">tw_inetrec_apps_size</action>\n'
+                                b'\t\t\t\t\t<action function="importvar">tw_inetrec_videos</action>\n'
                                 b'\t\t\t\t</actions>\n\t\t\t</action>',
-                                b'<action function="importvar">tw_inetrec_apps</action>\n'
+                                b'<action function="importvar">tw_inetrec_apps_size</action>\n'
                                 b'\t\t\t\t\t<action function="runapp">browser</action>\n'
                                 b'\t\t\t\t</actions>\n\t\t\t</action>', 1)
         for bad in (bad1, bad2, bad3):
@@ -1026,7 +1033,7 @@ class ThemeWeb(unittest.TestCase):
         self.assertEqual(self.acts(loads[1]), [("page", "inetrec_app_refused")])
         left = [t.findtext("text") for t in done.iter("text") if t.find("condition") is not None
                 and t.find("condition").attrib == {"var1": "tw_inetrec_app_left", "var2": "1"}]
-        self.assertIn("Part of the browser is still running.", left)
+        self.assertIn("Part of the app is still running.", left)
         self.assertTrue(any("Restart the recovery" in x for x in left))
         refused = self.pages["inetrec_app_refused"]
         self.assertNotIn("%tw_inetrec_err%", ET.tostring(refused, encoding="unicode"))
@@ -1034,7 +1041,7 @@ class ThemeWeb(unittest.TestCase):
         # message for this run, which the engine writes before it starts the app
         engine = slurp(ENGINE)
         app = engine[engine.index("cmd_app() {"):]
-        self.assertLess(app.index('setout tw_inetrec_err "The browser did not start.'), app.index("apps_ready ||"))
+        self.assertLess(app.index('setout tw_inetrec_err "$what did not start.'), app.index("if ! apps_ready"))
         for n in ("inetrec_web", "inetrec_web_go", "inetrec_app_done", "inetrec_app_refused"):
             self.assertTrue(any(t.get("key") == "back" for t in self.pages[n].iter("touch")), n)
         # "damaged" only for the state bad; an empty state (start-up check not done yet) says so
@@ -1047,16 +1054,17 @@ class ThemeWeb(unittest.TestCase):
         self.assertIn(("tw_inetrec_net", "not connected"),
                       [(c.get("var1"), c.get("var2")) for c in hint[0].iter("condition")])
 
-    def test_videos_stays_disabled(self):
+    def test_videos_is_its_own_row(self):
+        # phase 3: the Videos row opens its page (tests/twrp/test_recovery_videos.py has the rest)
         home = self.pages["main2"]
         texts = {t.findtext("text"): t for t in home.iter("text")}
         self.assertIn("Videos", texts)
-        self.assertNotIn(b"video_get", self.xml)
-        self.assertNotIn(b'runapp">video', self.xml)
+        self.assertNotIn("Coming in the next update", texts)
+        self.assertEqual(self.xml.count(b'<action function="runapp">videos</action>'), 1)
 
     def test_validator_rules(self):
         self.assertIn("inetrec_web", tv.INETREC_PROMISED)
-        self.assertEqual(tv.INETREC_APP_PAGES, {"inetrec_web", "inetrec_web_go"})
+        self.assertEqual(tv.INETREC_APP_PAGES, {"inetrec_web", "inetrec_web_go", "inetrec_videos"})
         theme = tv.Theme({"ui.xml": b'<recovery><include><xmlfile name="inetrec.xml"/></include></recovery>',
                           "splash.xml": b"<recovery/>", "inetrec.xml": self.xml})
         self.assertIn("runapp", tv.ACTIONS)

@@ -1,0 +1,20 @@
+FFmpeg 7.1.1: link an H.264 decoder without the HEVC parts (Internet Recovery rvplay, JKM-LX2)
+
+In FFmpeg 7.1.1 the H.264 SEI code (h2645_sei.c, built for CONFIG_H264_SEI) calls the AOM film
+grain functions, but aom_film_grain.o is only built for the HEVC SEI code and the HEVC decoder.
+A build with the H.264 decoder and without HEVC therefore fails to link
+(undefined reference to ff_aom_uninit_film_grain_params). This builds aom_film_grain.o for
+CONFIG_H264_SEI too. No code changes. Applied by twrp/inetrec/apps/rvplay/build-rvplay.sh.
+Licence: LGPL-2.1-or-later, like the file it changes.
+---
+--- a/libavcodec/Makefile
++++ b/libavcodec/Makefile
+@@ -108,7 +108,7 @@
+                                           h2645data.o h2645_parse.o h2645_vui.o
+ OBJS-$(CONFIG_H264PRED)                += h264pred.o
+ OBJS-$(CONFIG_H264QPEL)                += h264qpel.o
+-OBJS-$(CONFIG_H264_SEI)                += h264_sei.o h2645_sei.o
++OBJS-$(CONFIG_H264_SEI)                += h264_sei.o h2645_sei.o aom_film_grain.o
+ OBJS-$(CONFIG_HEVCPARSE)               += h2645data.o h2645_parse.o h2645_vui.o
+ OBJS-$(CONFIG_HEVC_SEI)                += h2645_sei.o aom_film_grain.o \
+                                           dynamic_hdr_vivid.o

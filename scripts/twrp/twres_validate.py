@@ -325,7 +325,7 @@ ADVANCED_ROWS = ["Install (TWRP)", "Wipe", "Backup", "Restore", "Mount", "File m
 INETREC_PROMISED = {"twrp_main", "restore", "backup", "wipe", "advancedwipe", "formatdata", "mount",
                     "terminalcommand", "copylog", "reboot", "rebootcheck", "inetrec_kernel", "inetrec_step",
                     "inetrec_builds", "inetrec_wifi_list", "inetrec_confirm_erase", "inetrec_install",
-                    "inetrec_web"}
+                    "inetrec_web", "inetrec_videos"}
 
 
 def inetrec_contract(theme, vals):
@@ -359,7 +359,7 @@ def inetrec_contract(theme, vals):
         if any(a.get("function") in ("wipe", "flash") and name not in INETREC_THREADED_PAGES for a in p.iter("action")):
             E.append(f"{name}: starts a wipe or flash outside the step/install pages")
         if any(a.get("function") == "runapp" and name not in INETREC_APP_PAGES for a in p.iter("action")):
-            E.append(f"{name}: starts a Recovery App outside the Web browser pages")
+            E.append(f"{name}: starts a Recovery App outside the Web browser and Videos pages")
         has_back = any(t.get("key") == "back" for n in expand(p, theme) for t in n.iter("touch"))
         if not has_back and name not in INETREC_BUSY_PAGES:
             E.append(f"{name}: no Back key action")
@@ -374,7 +374,7 @@ INETREC_THREADED_PAGES = {"inetrec_step", "inetrec_downloaded", "inetrec_install
 # Pages shown while TWRP is busy (step console, install, Format Data): no Back while they run.
 INETREC_BUSY_PAGES = {"inetrec_run", "inetrec_installing", "inetrec_formatting"}
 # Pages that may start a Recovery App with runapp (patches/0004).
-INETREC_APP_PAGES = {"inetrec_web", "inetrec_web_go"}
+INETREC_APP_PAGES = {"inetrec_web", "inetrec_web_go", "inetrec_videos"}
 
 
 def stock_contract(theme):

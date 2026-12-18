@@ -58,7 +58,7 @@ ERECOVERY_RAMDISK_BYTES = 33554432  # erecovery_ramdisk_a, JKM-LX2 stock GPT (sc
 DEFAULT_LOGO = os.path.join(INETREC, "branding", "logo.png")
 LOGO_BOX = (600, 240)
 STEPS = ("wifi_scan", "wifi_connect", "usb_connect", "fetch", "download", "verify", "kernel", "diag", "disk_info",
-         "net_down", "apps_get")
+         "net_down", "apps_get", "video_get", "videos_remove")
 MIN_SPARE_BYTES = 2 * 1024 * 1024   # room kept free in erecovery_ramdisk for later fixes
 THEME_ASSETS = os.path.join(INETREC, "theme", "assets.json")
 UI_ASSET_CAP = 400 * 1024           # twres/images/inetrec_* (but the logo) + twres/fonts/inetrec-*
@@ -83,8 +83,9 @@ CALLER_THREAD = {"reboot", "home", "key", "page", "reload", "readBackup", "set",
                  "checkpartitionlifetimewrites", "mountsystemtoggle", "setlanguage", "checkforapp",
                  "togglebacklight", "enableadb", "enablefastboot", "changeterminal", "unmapsuperdevices",
                  "exportvar", "importvar", "runapp"}
-# Recovery Apps the theme may start with runapp (= the engine's APPS_LIST and rapp-run's table)
-APPS = ("browser", "fbprobe")
+# Recovery Apps the theme may start with runapp (= the engine's APPS_LIST and rapp-run's screen
+# apps; rapp-run's "probe" and "mixer" are run by the engine only, never from the theme)
+APPS = ("browser", "fbprobe", "videos")
 APPS_LOCK = os.path.join(REPO, "scripts", "inetrec", "apps.lock")
 APPS_LOCK_KEYS = ("format", "status", "version", "name", "url", "bytes", "sha256", "unpacked_bytes")
 APPS_URL_PREFIX = "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/jkm-lx2-recovery-apps/"

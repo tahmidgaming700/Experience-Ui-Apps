@@ -69,8 +69,9 @@ connected, the battery and the clock. The card lists:
   recovery (see [Web browser](#web-browser) below). It is a separate download that is kept in
   memory only. Until its first bundle is published, the row says *Download the browser first:
   not published yet* and the page explains that it comes with a later update.
-- **Videos** is shown greyed out under *Coming in the next update*. It does nothing in this
-  version.
+- **Videos**: plays video files from the microSD card and direct video links, without sound
+  (see [Videos](#videos) below). The player comes with the same download as the browser, from
+  its version 2 on; with an older download the page says to update the recovery.
 
 **Startup** (top bar) opens a small menu: **Restart**, **Restart to recovery**, **Restart to
 fastboot**, **Power off** and **More restart options**. Each one is handled by TWRP's own
@@ -278,6 +279,43 @@ do not redistribute the result:
 
     python3 scripts/inetrec/pack_inetrec.py relogo InternetRecovery-jkm-lx2.img my-internet-recovery.img --logo my-logo.png
 
+## Videos
+
+**Not tested on a phone either.** **Videos** plays video files and direct video links in the
+recovery, without sound. The player (`rvplay`, this repository's own program on the FFmpeg
+libraries) comes with the same *Recovery Apps* download as the browser, from bundle version 2
+on. If the recovery you run pins an older download, the Videos page says **Update the recovery:
+the video player is not in this download yet.**
+
+- **Play videos** lists the files in `InternetRecovery/media` on your microSD card and the
+  videos downloaded into memory. MP4, MKV and WebM with H.264, VP9 or VP8 video (AAC, Opus, MP3
+  or Vorbis sound), up to 1920x1088 either way round (upright phone videos up to 1080x1920 play
+  too); a video with another kind of sound (AC-3, DTS, FLAC) plays without it. MP3, Ogg, Opus,
+  M4A and WAV sound files are listed, but play only where there is sound. File names
+  may use letters, digits, spaces and `. _ ( ) + , -`. Tap a file to play it, tap the picture to
+  pause (a seek bar to drag, back to the list), **Power** closes the player.
+- **Download a video link** takes one **direct `https://` link to a video file**. It is saved to
+  `InternetRecovery/media` on the microSD card (at most 4 GB, and only while 128 MB stay free),
+  or, without a card, into memory (at most 1 GB, and only while 768 MB of memory stay free; gone
+  after a restart). Only `https`, also for redirects; the link is taken as it is (brackets in it
+  never start many downloads), and it is not written into the logs. Before it is kept, the player
+  checks it can play it; if not, the file is deleted (a sound-only file too, while there is no
+  sound). **Video-site pages do not play**: they are web pages, not video files, and nothing here
+  extracts videos from such sites. `InternetRecovery` and `InternetRecovery/media` must be real
+  folders on the card, not links.
+- **Remove downloaded videos** frees the memory of the videos downloaded into memory. Files on
+  the card stay; delete those on a computer.
+- **Sound is usually not available in recovery.** The player is muted ("No sound in recovery")
+  unless this recovery carries a mixer file with the exact sound-control names of this phone,
+  and none does yet. The diagnostics report lists the phone's sound devices and control names
+  for a later update. With a mixer file, the volume is capped, the player still gets no sound
+  rights of its own (only the one playback device, opened for it), and the sound settings it
+  needed are set back when it ends, even after a crash.
+- **It never runs as root**, like the browser: user 10000, **no network group**, no
+  capabilities. The recovery opens the media files read-only and hands them over; the player
+  never gets a path to the card. A downloaded file is checked by the player (as user 10000),
+  never parsed by root, and nothing on the microSD card is ever run.
+
 ## Build it yourself
 
 GitHub Actions workflow **Internet Recovery JKM-LX2 (erecovery_ramdisk)**
@@ -287,7 +325,7 @@ GitHub Actions workflow **Internet Recovery JKM-LX2 (erecovery_ramdisk)**
 `scripts/twrp/build-jkm.sh stock|sync|prepare` and the TWRP build. Sources and design notes:
 `twrp/inetrec/README.md`.
 
-The browser bundle has its own workflow, **Recovery Apps JKM-LX2**
+The browser and video player bundle has its own workflow, **Recovery Apps JKM-LX2**
 (`.github/workflows/jkm-lx2-recovery-apps.yml`, run by hand; `publish` default off). It builds
 everything from pinned, checksummed sources (curl also GPG-checked) in a digest-pinned Alpine
 container and only ever **adds** files to the pre-release `jkm-lx2-recovery-apps` (an existing
@@ -299,6 +337,24 @@ release takes two steps, in this order:
 2. Put those lines into `scripts/inetrec/apps.lock` (`status=published`), commit, and check
    them with `python3 scripts/inetrec/pack_inetrec.py apps-lock --fetch`. Then run **Internet
    Recovery JKM-LX2** with `publish` on: the new image carries that pin.
+
+Bundle v2 (browser + video player) uses the same two steps: the workflow builds
+`recovery-apps-v2-<sha12>.tar.xz` (its CI gates probe and decode every test clip, H.264/AAC,
+VP9/Opus, VP8/Vorbis, an upright 1080x1920 video, MP3, Opus and WAV, onto a fake framebuffer and
+check the colours, and run the player and launcher tests on the built player as root; at most
+12 MiB) and **adds** it next to the v1 bundle, which stays for the images that pin it. Until the
+`apps.lock` lines of the v2 bundle are committed and a new image is published, images pin v1 and
+their Videos page asks for an update.
+
+The v2 release, in order:
+
+1. Commit the Videos work.
+2. Run **Recovery Apps JKM-LX2** with `publish` on: it adds
+   `recovery-apps-v2-<sha12>.tar.xz`, `.json`, `-LICENSES.txt`, `-sources.tar` and `-SHA256SUMS`
+   next to v1 (nothing is replaced).
+3. Copy the job summary's `apps.lock` lines (`version=2`) into `scripts/inetrec/apps.lock`, check
+   them with `python3 scripts/inetrec/pack_inetrec.py apps-lock --fetch`, and commit.
+4. Run **Internet Recovery JKM-LX2** with `publish` on: the new image pins v2 and Videos works.
 
 The image build never needs the browser build: with the committed `apps.lock` saying
 `status=unpublished` (as now), the image is built and the Web browser page says it is not
@@ -315,15 +371,23 @@ allows as a Modified Version, still under the OFL). Texts in
 `/inetrec/licenses`.
 
 The browser bundle has its own licence file and sources next to it on the
-`jkm-lx2-recovery-apps` pre-release (`recovery-apps-v1-*-LICENSES.txt`,
-`recovery-apps-v1-*-sources.tar` with every upstream tarball, Alpine's musl recipe and patches,
+`jkm-lx2-recovery-apps` pre-release (`recovery-apps-v<N>-*-LICENSES.txt`,
+`recovery-apps-v<N>-*-sources.tar` with every upstream tarball, Alpine's musl recipe and patches,
 the patches and the build script), and the same texts inside the bundle under `licenses/`:
 NetSurf and its libraries (GPL-2.0 and MIT), libcurl (curl licence), mbedTLS (Apache-2.0 or
 GPL-2.0-or-later, used here under GPL-2.0-or-later), c-ares (MIT), zlib, libpng, libjpeg-turbo
 (IJG/BSD), FreeType (FTL or GPL-2.0-or-later, used here under GPL-2.0-or-later), expat (MIT),
 musl (MIT; Alpine's package, its exact patches are in the sources), libgcc (GCC runtime library
 exception), DejaVu fonts (free licence, Bitstream Vera derived), and this repository's fbkit,
-rapp-run, libnsfb patch and start page (MIT) and NetSurf patch (GPL-2.0). Written offer: the
-corresponding source of every GPL program in the bundle is the `-sources.tar` file published
+rapp-run, libnsfb patch and start page (MIT) and NetSurf patch (GPL-2.0). From v2 on also the
+video player rvplay (MIT) with the FFmpeg 7.1.1 libraries (**LGPL-2.1-or-later**; an LGPL build,
+its exact configure line in `licenses/ffmpeg-configure.txt`; "This software uses code of FFmpeg
+licensed under the LGPLv2.1") and tinyalsa 2.0.0 (BSD-3-Clause). rvplay is linked statically, so
+the `-sources.tar` also holds rvplay's object files, the FFmpeg configure line and
+`relink/RELINK.txt`, which say how to link rvplay again with a modified FFmpeg (LGPL-2.1
+section 6: apply the one build patch `ffmpeg-h264-without-hevc.patch`, configure with exactly the
+recorded line and an empty CFLAGS/CPPFLAGS/LDFLAGS environment, link the object files), next to
+the FFmpeg and tinyalsa source tarballs. Written offer: the
+corresponding source of every GPL or LGPL program in the bundle is the `-sources.tar` file published
 next to it, available from this repository's `jkm-lx2-recovery-apps` pre-release for at least
 three years after the bundle was published (assets there are only ever added, never removed).

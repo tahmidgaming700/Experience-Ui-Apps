@@ -1297,7 +1297,8 @@ class Theme(unittest.TestCase):
         rows = {label: acts for label, acts, _b in self.rows(self.page("main2")) if label}
         want = {"Reinstall system": "inetrec_step", "Restore from backup": "inetrec_backup_hub",
                 "Disk tools": "inetrec_disk", "Network": "inetrec_net", "Repair and diagnostics": "inetrec_repair",
-                "Terminal": "terminalcommand", "Classic TWRP": "twrp_main", "Web browser": "inetrec_web"}
+                "Terminal": "terminalcommand", "Classic TWRP": "twrp_main", "Web browser": "inetrec_web",
+                "Videos": "inetrec_videos"}
         self.assertEqual(set(rows), set(want))
         for label, target in want.items():
             self.assertEqual(rows[label][-1], ("page", target), label)
@@ -1322,10 +1323,10 @@ class Theme(unittest.TestCase):
         adv = next(acts for acts in disk.values() if acts[-1] == ("page", "advancedwipe"))
         self.assertIn(("set", "partitionlisterror=0"), adv)
 
-    def test_coming_soon_rows_do_nothing(self):
+    def test_videos_row_below_the_web_browser(self):
         home = self.page("main2")
         texts = {t.findtext("text"): t for t in home.findall("text")}
-        self.assertIn("Coming in the next update", texts)
+        self.assertNotIn("Coming in the next update", texts)
         theme = tv.Theme({"ui.xml": b'<recovery><include><xmlfile name="inetrec.xml"/></include></recovery>',
                           "splash.xml": b"<recovery/>", "inetrec.xml": self.xml})
         touch = []
@@ -1334,17 +1335,19 @@ class Theme(unittest.TestCase):
                 pl = b.find("placement")
                 vals = [pl.get(k) for k in ("x", "y", "w", "h")]
                 if all(v and v.isdigit() for v in vals):
-                    touch.append(tuple(map(int, vals)))
-        for label in ("Videos",):
+                    acts = [(a.get("function"), (a.text or "").strip()) for a in b.iter("action")]
+                    touch.append((tuple(map(int, vals)), acts[-1]))
+        for label, target in (("Web browser", "inetrec_web"), ("Videos", "inetrec_videos")):
             t = texts[label]
-            self.assertGreater(self.num(t, "y"), self.num(texts["Coming in the next update"], "y"))
             x, y = self.num(t, "x"), self.num(t, "y")
-            hit = [r for r in touch if r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]]
-            self.assertEqual(hit, [], label)
+            hit = [a for r, a in touch if r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]]
+            self.assertEqual(hit, [("page", target)], label)
         for icon in ("inetrec_ic_web", "inetrec_ic_video"):
             self.assertIn(icon.encode(), self.xml)
-        # the Web browser row is above "Coming in the next update" and opens its page
-        self.assertLess(self.num(texts["Web browser"], "y"), self.num(texts["Coming in the next update"], "y"))
+        self.assertLess(self.num(texts["Web browser"], "y"), self.num(texts["Videos"], "y"))
+        # the footer stays below the last row
+        self.assertLess(self.num(texts["Videos"], "y") + 140,
+                        self.num(texts["Downloads go to the microSD card (InternetRecovery/)."], "y"))
 
     def test_startup_menu(self):
         frame = next(t for t in self.root.iter("template") if t.get("name") == "inetrec_frame")

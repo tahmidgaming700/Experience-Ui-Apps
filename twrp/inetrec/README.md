@@ -31,8 +31,8 @@ bytes. The build workflow installs exactly those versions (hash-pinned,
 `ui_assets.py check --strict --inter /usr/share/fonts/opentype/inter`, where any skipped
 comparison is a failure, so every committed picture and font is proven to come from the generator.
 `scripts/inetrec/preview_inetrec.py TWRES OUTDIR` draws PC sketches of the pages (layout only;
-not screenshots of a phone). The "Videos" row is shown disabled with "Coming in the next
-update" and has no action; "Web browser" opens the `inetrec_web` page (below).
+not screenshots of a phone). "Web browser" opens the `inetrec_web` page and "Videos" the
+`inetrec_videos` page (both below).
 
 Tools (`curl`, `wpa_supplicant`, `wpa_cli`, `wpa_passphrase`, `jq`, `busybox`, CA bundle) are
 built by `scripts/inetrec/build-tools.sh` (static arm64, Alpine 3.20, pinned sources) and added
@@ -76,7 +76,7 @@ TWRP's console and progress bar through the normal `flash` action).
 - Public images use `branding/logo.png` (`pack_inetrec.py check --default-logo`). For a personal
   copy with another logo: `pack_inetrec.py relogo IN.img OUT.img --logo FILE`.
 
-## Recovery Apps (web browser)
+## Recovery Apps (web browser, video player)
 
 Not tested on a phone. The browser is not in the image: it is a separate bundle,
 `recovery-apps-v<N>-<sha12>.tar.xz` on the pre-release `jkm-lx2-recovery-apps`, built by
@@ -127,6 +127,84 @@ capabilities left and sends SIGKILL to -1) until `/proc` shows none, so an app t
 process group cannot keep the screen or the touch panel; if one stays, the page says to restart
 the recovery and no app starts again (`tw_inetrec_app_left`). `rapp-run --reap` does the same
 for the engine.
+
+## Videos (phase 3)
+
+Not tested on a phone. The video player `rvplay` (`twrp/inetrec/apps/rvplay`, MIT) is in the
+Recovery Apps bundle from **v2** on (`bin/rvplay`); a bundle without it (v1) makes the Videos page
+say *Update the recovery: the video player is not in this download yet.* It is a static
+program on the FFmpeg 7.1.1 libraries (sha256-pinned tarball; an LGPL-2.1-or-later build:
+`--disable-everything --enable-small --disable-network --disable-programs --disable-autodetect`,
+no `--enable-gpl`/`--enable-version3`/`--enable-nonfree`; demuxers MP4/MOV, Matroska/WebM, MP3,
+Ogg, WAV; decoders H.264, VP9, VP8, AAC, Opus, MP3, Vorbis, PCM; no HEVC; swscale, swresample;
+one build patch, `ffmpeg-h264-without-hevc.patch`, adds an object file so H.264 links without
+HEVC) and tinyalsa 2.0.0 (BSD-3-Clause). It draws through fbkit (letterboxed, fonts rendered at
+build time from DejaVu by `rvfont-gen`), decodes in its own thread (4 decoder threads), drops
+late frames (non-reference ones first when far behind) and keeps time by the sound clock or the
+wall clock. Its own file list: the microSD card's `InternetRecovery/media` and the downloads in
+memory (`/tmp/inetrec/media`), files `.mp4 .m4v .mov .mkv .webm .mp3 .ogg .opus .m4a .wav` with
+simple names (letters, digits, space and `._()+,-`; others are counted as "not listed"), pictures
+up to 1920x1088 either way round (an upright 1080x1920 phone video plays; 4K does not). A video
+whose sound this build cannot decode (AC-3, DTS, FLAC, ...) plays without sound. Touch: tap a
+file to play; tap the picture for the paused overlay (back to the list, play/pause, a seek bar to
+drag; with sound, volume); **Power** closes the player.
+
+Sound: **muted by default** ("No sound in recovery"); a sound-only file is refused with that
+message (and `video_get` deletes a downloaded sound-only file while there is no sound). Sound is
+used only when the image carries `/inetrec/etc/mixer-jkm.txt` (committed at
+`twrp/inetrec/ramdisk/inetrec/etc/mixer-jkm.txt`; **none is shipped**: no mixer route is
+guessed), the phone has a playback PCM in `/dev/snd`, and `rapp-run mixer --check` (uid 10000
+with the `audio` group, never with media) finds every control the file names, exactly, with
+values within the file's volume cap (at most 70 %). The file format: `card=N`, `device=N`,
+`volume_cap=1..70`, `set <exact control name>=<value>`. The diagnostics files list
+`/proc/asound`, `/dev/snd` and, once the bundle is downloaded, every mixer control name, so a
+mixer file can be written from a real hardware report later.
+
+Requirements the sound path already meets (kept for when a mixer file ships): the process that
+parses untrusted media never holds the `audio` group. The engine sets the mixer through `rapp-run
+mixer --apply` (`rvplay --mixer-apply`, uid 10000 + `audio`, no media), which prints the old
+values; the engine keeps them root-only in `/tmp/inetrec/mixer.saved` and puts them back with
+`rapp-run mixer --restore` after the player ends, however it ends (crash, Power, the reaper), and
+before the next start if an earlier run could not. A restore only sets controls the mixer file
+names, to values each control allows. The player gets the one playback device that `rapp-run`
+opened as root (`/dev/snd/pcmC<card>D<device>p` from the file, a character device, `O_NOFOLLOW`,
+non-blocking) as a descriptor (`RAPP_PCM_FD`), and no group: tinyalsa's `pcm_hw.o` is linked with
+its `open()` renamed to `rva_dev_open` (objcopy in `build-rvplay.sh`), which only hands out a copy
+of that descriptor. The software volume is capped by the file's `volume_cap`.
+
+Launcher (`rapp-run`, fixed table): `videos [--sd] [--audio]` opens the framebuffer and input
+like the browser, and the media files itself as root, read-only, without reading them: only the
+two fixed folders, every path component with `O_NOFOLLOW`, plain files only (checked before and
+after the open, same inode), the name rules above, at most 40 files, memory first; they reach
+the player as fds (`RAPP_MEDIA_FDS`, `RAPP_MEDIA_NAMES`, `RAPP_MEDIA_SKIPPED`). The player gets
+**no** supplementary group at all (no network; with `--audio` only the playback device's fd, see
+above), at most 24 processes/threads; everything else as for the browser (uid/gid 10000, no
+capabilities, `NO_NEW_PRIVS`, memory limit, clean environment). `probe` runs `rvplay --probe-fd
+0` on a plain file given as standard input (no screen, no group); `mixer [--check | --apply |
+--restore]` lists the mixer controls / checks, sets or sets back the mixer file's controls (group
+`audio`; `--restore` reads a plain file on stdin). `probe` and `mixer` are never started from the
+theme.
+
+Engine: `app videos` (from `runapp`) passes `--sd` when the card is mounted and `--audio` only as
+described above. `video_get` (step zip; the link comes from the input page through `exportvar
+tw_inetrec_vurl`) accepts one `https://` link (no user name, spaces, quotes or backslashes, at
+most 2000 characters, as the input field); the link goes to curl in a root-only config file
+(`-K`, with `globoff`: `[]` and `{}` are characters, never a pattern for many downloads), never on
+a command line, with `--proto =https --proto-redir =https` (a redirect to `http` fails); curl's
+messages are not logged (they would name the host, and the log goes into the diagnostics); it
+saves to
+`InternetRecovery/media` on the card (at most 4 GiB - 1 and the free space less 128 MiB) or,
+without a card, into memory (at most 1 GiB and MemAvailable less 768 MiB, and what `/tmp` holds),
+under a hidden `.download.part` name, stopped when it grows past the cap (sizes come from the
+inode, never by reading the file); `InternetRecovery` and `InternetRecovery/media` must be real
+folders (an ext4 card could hold symlinks: refused, never followed). Then the player's probe runs
+**as uid 10000** through `rapp-run probe` (root never parses a media file; at most 4 KiB of its
+output reach root) and the file is deleted unless the probe accepts it, by the player's own rules
+(the picture decoder for a video; a sound-only file only while there is sound); the name is made
+from the link (letters, digits, space and `._()+,-`, at most 80 characters) and the extension from
+the probe. Video-site pages are HTML,
+fail the probe and are deleted: no video-site extraction. `videos_remove` deletes the downloads
+in memory (the card's files stay). Nothing from the microSD card is executed.
 
 ## Wi-Fi start-up
 
@@ -181,3 +259,31 @@ process group), the NetSurf patches' content, the engine's `apps_get`/`app` agai
 and workflows. Optional: `TWRP_SRC=<android-11 tree>` applies 0003+0004,
 `NETSURF_SRC=<netsurf-all-3.11>` applies the NetSurf patches, `RECOVERY_APPS_BUNDLE=<.tar.xz
 from build-apps.sh>` runs the engine's checks on a real bundle.
+
+`python3 -m unittest discover -s tests/twrp -p 'test_recovery_videos.py' -v`: the FFmpeg
+configuration (LGPL, offline, decoders, the recorded configure line, the relink steps), the v2
+pins and gates in `build-apps.sh` and the workflow, no mixer file shipped; the launcher's
+`videos`/`probe`/`mixer` (as root: read-only media fds, names and counts, no group for the player
+even with sound, only the playback device as a non-blocking fd, `audio` only for `mixer`,
+symlinked folders and devices not followed, at most 40 files, probe and restore only on a
+plain-file stdin); the engine's `video_get` (https only, redirect to http refused, link never in
+argv, `globoff`, no host names in the log, size caps on card and RAM, oversize downloads deleted,
+sizes from the inode, symlinked card folders refused, names sanitised, probe failure deletes,
+probe output limited, sound-only files refused while muted), `videos_remove`, `app videos` (muted
+without a mixer file; `--audio` only after the exact-name check; the mixer set back after a
+crash), the missing-player message, the diagnostics' sound lists, and the theme pages. Optional:
+`RVPLAY=<native rvplay>` (`twrp/inetrec/apps/rvplay/build-rvplay.sh FFMPEG_SRC TINYALSA_SRC
+FONT_DIR WORK OUT`) runs the player itself (every test clip probed and decoded with pixels checked
+on a fake framebuffer, the file list from launcher fds, a video with undecodable sound played
+muted, the playback-device hand-over, Power) and the real probe through `rapp-run` as uid 10000;
+`RECOVERY_APPS_BUNDLE_V2=<v2 .tar.xz>` checks a real v2 bundle (player, licences, sources with the
+relink files).
+
+Test clips (`tests/twrp/fixtures/rvplay/`, 9 files, about 100 KB, all colour bars and a tone made
+by `scripts/inetrec/make-test-clip.sh`, the project's own work): VP9/Opus WebM, H.264/AAC MP4,
+upright VP8/Vorbis WebM, an upright 1080x1920 H.264 MP4, VP8 with FLAC sound (plays muted), MP3,
+Opus, 8 kHz WAV, and an MP3 whose sound format changes midway. The bundle build
+(`build-apps.sh`, in the container, on the freshly built `rvplay`) probes and self-tests every one
+(expected verdicts, bars and black bars at the right pixels), checks the FFmpeg configuration in
+`rvplay --version` (exact demuxers/decoders, no HEVC), and, as root, runs the `PlayerBinary` and
+`Launcher` tests of this file on that binary (a skipped test fails the build).

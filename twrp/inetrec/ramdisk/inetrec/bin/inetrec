@@ -55,11 +55,18 @@ STOCK_KERNEL_SHA=67af454fe8402a9bed93adde38a8e60cdfda3020170cb2121655e8449f55bac
 STOCK_KERNEL_SIZE=25165824
 MAX_ATTEMPTS=20
 SPARE_KB=131072
-# Recovery Apps (the web browser): pin, unpack place, the app user's home
+# Recovery Apps (the web browser, the video player): pin, unpack place, the app user's home
 LOCK="$R/etc/apps.lock"
 RAPPS=${INETREC_RAPPS:-/tmp/rapps}
 RHOME=${INETREC_RAPPS_HOME:-/tmp/rapps-home}
 APP_UID=10000
+# Videos: downloaded links go to the microSD card (InternetRecovery/media) or, without one, to
+# RAM (= rapp-run's RAPP_MEDIA_SD / RAPP_MEDIA_RAM). Sound only with a mixer file of the image
+# that names the exact controls (none is shipped: videos play without sound).
+MEDIA_RAM="$T/media"
+MEDIA_SD="$DLDIR/media"
+MIXER="$R/etc/mixer-jkm.txt"
+SND=${INETREC_SND:-/dev/snd}
 
 OUTFD=""
 
@@ -104,7 +111,23 @@ setout() {
 }
 getvar() { cat "$VARS/$1" 2>/dev/null; }
 
-filesize() { if [ -e "$1" ]; then wc -c < "$1" | tr -d ' '; else echo 0; fi; }
+# the size from the inode (busybox/toybox stat), not by reading the file (a 4 GiB download is
+# measured every second)
+filesize() {
+  [ -e "$1" ] || { echo 0; return 0; }
+  _fs=$(stat -L -c %s "$1" 2>/dev/null)
+  case "$_fs" in ''|*[!0-9]*) wc -c < "$1" | tr -d ' ' ;; *) echo "$_fs" ;; esac
+}
+# limited MAX CMD...: CMD's standard output, at most MAX bytes of it (a command that writes more
+# is cut off and ends on SIGPIPE); returns CMD's exit status. For output of the app user's
+# processes, which root keeps in memory or in $T.
+limited() {
+  _lm=$1; shift
+  rm -f "$T/limited.rc"
+  { "$@"; echo "$?" > "$T/limited.rc"; } | head -c "$_lm"
+  _lr=$(cat "$T/limited.rc" 2>/dev/null); rm -f "$T/limited.rc"
+  case "$_lr" in ''|*[!0-9]*) return 1 ;; *) return "$_lr" ;; esac
+}
 sha256() { sha256sum "$1" 2>/dev/null | cut -c1-64; }
 human() { awk -v b="$1" 'BEGIN { if (b >= 1073741824) printf "%.2f GB", b / 1073741824; else printf "%.0f MB", b / 1048576 }'; }
 isnum() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
@@ -858,11 +881,15 @@ cmd_pick_build() {
   setout tw_inetrec_err ""
 }
 
+# The card's InternetRecovery folder, a real folder (root never follows a symlink that an
+# ext4-formatted card could hold there).
 sd_ready() {
   if [ "$SD" = /external_sd ]; then
     grep -q " /external_sd " /proc/mounts 2>/dev/null || return 1
   fi
-  mkdir -p "$DLDIR" 2>/dev/null && [ -w "$DLDIR" ]
+  [ -L "$DLDIR" ] && return 1
+  [ -d "$DLDIR" ] || mkdir "$DLDIR" 2>/dev/null
+  [ -d "$DLDIR" ] && [ ! -L "$DLDIR" ] && [ -w "$DLDIR" ]
 }
 
 # Turns the picked build (and the typed confirmation) into $T/job. Called by the download step,
@@ -1076,6 +1103,9 @@ diag_save() { # tag; returns 1 when there is no microSD card to save to
     echo "== device tree ini_file_name"; find "$SYSROOT/proc/device-tree" -name ini_file_name 2>/dev/null | while read -r p; do echo "$p: $(tr -d '\000' < "$p")"; done
     echo "== cmdline"; cat /proc/cmdline 2>&1
     echo "== mounts"; cat /proc/mounts 2>&1
+    echo "== sound (/proc/asound, /dev/snd)"; ls -l "$SYSROOT/proc/asound" 2>&1 | head -n 40
+    cat "$SYSROOT/proc/asound/cards" "$SYSROOT/proc/asound/pcm" 2>&1 | head -n 40; ls -l "$SND" 2>&1 | head -n 60
+    echo "mixer file: $([ -f "$MIXER" ] && echo "$MIXER" || echo "none (videos play without sound)")"
     echo "== inetrec log"; cat "$LOG" 2>&1
     echo "== wpa_supplicant control dir, pid"; ls -l "$T/wpa" 2>&1; cat "$T/wpa.pid" 2>&1
     for p in $(pidof wpa_supplicant 2>/dev/null); do echo "running: $p $(tr '\000' ' ' < "/proc/$p/cmdline" 2>/dev/null)"; done
@@ -1110,7 +1140,13 @@ hw_save() {
     echo "== /dev/graphics, /dev/dri, /dev/tty*"; ls -l /dev/graphics /dev/dri 2>&1 | head -n 20
     for t in /dev/tty*; do [ -e "$t" ] && printf '%s ' "${t#/dev/}"; done; echo
     echo "== input devices"; head -c 20000 "$P/bus/input/devices" 2>&1
-    echo "== sound"; cat "$P/asound/cards" "$P/asound/pcm" 2>&1 | head -n 60; ls -l /dev/snd 2>&1 | head -n 60
+    echo "== sound"; ls -l "$P/asound" 2>&1 | head -n 40; cat "$P/asound/cards" "$P/asound/pcm" 2>&1 | head -n 60
+    ls -l "$SND" 2>&1 | head -n 60
+    # the mixer control names (for a future mixer file), read by the player as uid 10000
+    if apps_ready && [ -f "$RAPPS/root/bin/rvplay" ] && ! app_user_alive && app_home; then
+      echo "== mixer controls (card, name)"; timeout 20 "$RAPPS/root/bin/rapp-run" mixer 2>&1 < /dev/null | head -n 400 | clean
+      "$RAPPS/root/bin/rapp-run" --reap > /dev/null 2>&1
+    fi
     echo "== file systems"; tr '\t' ' ' < "$P/filesystems" 2>&1 | tr -s ' ' | tr '\n' ';'; echo
     echo "== kernel options (selected)"
     if [ -r "$P/config.gz" ]; then
@@ -1175,7 +1211,7 @@ cmd_status() {
   fi
 }
 
-# ------------------------------------------------------------------ Recovery Apps (web browser)
+# ------------------------------------------------------------------ Recovery Apps (web browser, videos)
 #
 # The browser is not in this image: it is the "Recovery Apps" bundle, built by
 # .github/workflows/jkm-lx2-recovery-apps.yml and pinned in $LOCK (size and SHA-256, copied
@@ -1184,13 +1220,14 @@ cmd_status() {
 # against the pin, unpacks it there and remounts it read-only. Nothing is written to the phone,
 # and nothing from the microSD card runs unless its copy in RAM matched the pin.
 # "inetrec app <id>" (from the runapp GUI action, patches/0004) prepares an empty home directory
-# and starts the bundle's launcher rapp-run, which drops root (uid 10000, network group only)
-# before the app runs.
+# and starts the bundle's launcher rapp-run, which drops root (uid 10000; the browser gets the
+# network group, the video player no group at all, the audio group only with a mixer file) before
+# the app runs. Bundle v1 has the browser only; v2 adds the video player (bin/rvplay).
 
 APPS_MAX_BYTES=67108864        # 64 MiB: the largest bundle a pin may name
 APPS_MAX_UNPACKED=268435456    # 256 MiB unpacked
 APPS_RUN_KB=262144             # memory left for the browser itself
-APPS_LIST="browser fbprobe"    # = pack_inetrec.APPS and rapp-run's table
+APPS_LIST="browser fbprobe videos"    # = pack_inetrec.APPS and rapp-run's screen apps
 
 lockval() { sed -n "s/^$1=//p" "$LOCK" 2>/dev/null | head -n 1; }
 
@@ -1227,7 +1264,27 @@ apps_status() {
       setout tw_inetrec_apps_size "$(human "$(lockval bytes)")" ;;
     *) setout tw_inetrec_apps "$st"; setout tw_inetrec_apps_size "" ;;
   esac
+  videos_status
 }
+
+# For the theme: tw_inetrec_videos = unpublished | bad | noplayer | get | ready (noplayer: the
+# pinned bundle is older than v2 or has no bin/rvplay), tw_inetrec_vram = "120 MB" of downloaded
+# videos in RAM ("" for none), tw_inetrec_vwhere = sd | ram (where a download would go).
+videos_status() {
+  vs=$(apps_lock_state 2>/dev/null)
+  vv=$(lockval version)
+  if [ "$vs" = published ]; then
+    if ! isnum "$vv" || [ "$vv" -lt 2 ]; then vs=noplayer
+    elif apps_ready; then
+      if [ -f "$RAPPS/root/bin/rvplay" ]; then vs=ready; else vs=noplayer; fi
+    else vs="get"; fi
+  fi
+  setout tw_inetrec_videos "$vs"
+  vb=$(du -sk "$MEDIA_RAM" 2>/dev/null | awk '{ print $1 * 1024 }')
+  if isnum "$vb" && [ "$vb" -gt 4096 ]; then setout tw_inetrec_vram "$(human "$vb")"; else setout tw_inetrec_vram ""; fi
+  if sd_mounted; then setout tw_inetrec_vwhere sd; else setout tw_inetrec_vwhere ram; fi
+}
+NOPLAYER="Update the recovery: the video player is not in this download yet."
 
 mem_avail_kb() { awk '/^MemAvailable:/ { print $2 }' "$SYSROOT/proc/meminfo" 2>/dev/null; }
 
@@ -1315,7 +1372,8 @@ cmd_apps_get() {
   rapps_fresh $(( (size + ub) / 1024 + 8192 ))
   dl="$RAPPS/dl/bundle.tar.xz"
   # a copy on the microSD card is only used after its copy in RAM matched the pin
-  for f in "$DLDIR/$name" "$DLDIR/recovery-apps-v1.tar.xz"; do
+  v=$(lockval version); isnum "$v" || v=1
+  for f in "$DLDIR/$name" "$DLDIR/recovery-apps-v$v.tar.xz"; do
     { [ -f "$f" ] && [ "$(filesize "$f")" = "$size" ]; } || continue
     ui "Checking the copy on the microSD card ($f)..."
     cat "$f" > "$dl" 2>/dev/null
@@ -1439,47 +1497,286 @@ fb_face_fantasy:$F/DejaVuSans.ttf
 CHOICES
 }
 
+# A fresh, private home for the app user every time (nothing is kept between runs).
+app_home() {
+  rm -rf "${RHOME:?}"
+  mkdir -p "$RHOME" || return 1
+  if [ "$(id -u)" = 0 ]; then chown "$APP_UID:$APP_UID" "$RHOME" || return 1; fi
+  chmod 700 "$RHOME"
+}
+
+# The microSD card is mounted (the media folder on it is then offered to the player).
+sd_mounted() {
+  if [ "$SD" = /external_sd ]; then grep -q " /external_sd " /proc/mounts 2>/dev/null; else [ -d "$SD" ]; fi
+}
+
+# Sound for the video player: only with the image's mixer file, a playback device, and when the
+# player (as uid 10000, audio group) finds every control named in the file, exactly, with values
+# within the file's volume cap. Never a guessed mixer route; otherwise the player is muted.
+videos_audio_ok() {
+  [ -f "$MIXER" ] || { echo "no mixer file: sound off"; return 1; }
+  ls "$SND"/pcmC*D*p > /dev/null 2>&1 || { echo "no playback device: sound off"; return 1; }
+  if timeout 20 "$RAPPS/root/bin/rapp-run" mixer --check < /dev/null; then
+    "$RAPPS/root/bin/rapp-run" --reap; return 0
+  fi
+  "$RAPPS/root/bin/rapp-run" --reap
+  echo "the mixer file does not match this phone: sound off"; return 1
+}
+
+# The mixer is set for the player by "rapp-run mixer --apply" (the app user with the audio group,
+# never with media); the old values it prints are kept root-only in $T/mixer.saved and set back
+# by "rapp-run mixer --restore" after the player ends, however it ended. The player itself only
+# gets the playback device, no right to change the mixer.
+videos_mixer_apply() {
+  rm -f "$T/mixer.saved"
+  ( umask 077; limited 16384 timeout 20 "$RAPPS/root/bin/rapp-run" mixer --apply < /dev/null 2>> "$LOG" > "$T/mixer.saved" )
+  _ma=$?
+  "$RAPPS/root/bin/rapp-run" --reap
+  [ "$_ma" = 0 ] && return 0
+  echo "the mixer could not be set: sound off"
+  videos_mixer_restore
+  return 1
+}
+videos_mixer_restore() {
+  [ -e "$T/mixer.saved" ] || return 0
+  if [ -s "$T/mixer.saved" ] && [ -f "$RAPPS/root/bin/rapp-run" ]; then
+    if timeout 20 "$RAPPS/root/bin/rapp-run" mixer --restore < "$T/mixer.saved"; then echo "mixer set back"
+    else echo "the mixer was not fully set back"; fi
+    "$RAPPS/root/bin/rapp-run" --reap
+  fi
+  rm -f "$T/mixer.saved"
+}
+
 # inetrec app <id>: started by the runapp GUI action; stdout/stderr go to /tmp/inetrec/app.log.
 cmd_app() {
   id=${1:-}
   case " $APPS_LIST " in *" $id "*) ;; *) echo "unknown app '$id'"; exit 64 ;; esac
+  case "$id" in
+    videos) what="The video player"; whatl="the video player" ;;
+    fbprobe) what="The screen test"; whatl="the screen test" ;;
+    *) what="The browser"; whatl="the browser" ;;
+  esac
   # never leave the message of an earlier step for the page shown afterwards
-  setout tw_inetrec_err "The browser did not start. Its messages are in /tmp/inetrec/app.log."
-  apps_ready || { setout tw_inetrec_err "Download the browser first."; echo "bundle not ready"; exit 65; }
+  setout tw_inetrec_err "$what did not start. Its messages are in /tmp/inetrec/app.log."
+  if ! apps_ready; then
+    if [ "$id" = videos ]; then setout tw_inetrec_err "Download the video player first."
+    else setout tw_inetrec_err "Download the browser first."; fi
+    echo "bundle not ready"; exit 65
+  fi
+  if [ "$id" = videos ] && [ ! -f "$RAPPS/root/bin/rvplay" ]; then
+    setout tw_inetrec_err "$NOPLAYER"; echo "the bundle has no video player"; exit 65
+  fi
   if app_user_alive; then
     echo "processes of the app user are still running; ending them"
     "$RAPPS/root/bin/rapp-run" --reap
     if app_user_alive; then
-      setout tw_inetrec_err "Part of the browser from before is still running. Restart the recovery."
+      setout tw_inetrec_err "Part of $whatl from before is still running. Restart the recovery."
       echo "processes of the app user are still running"; exit 67
     fi
   fi
-  # a fresh, private home for the app user every time (nothing is kept between runs)
-  rm -rf "${RHOME:?}"
-  mkdir -p "$RHOME/.netsurf" || exit 66
-  url=$(start_url "$(getvar tw_inetrec_query)"); rm -f "$VARS/tw_inetrec_query"
-  dns=$(app_dns)
-  [ -n "$dns" ] || echo "no name servers known (not connected?)"
-  browser_choices "$url" "$dns" > "$RHOME/.netsurf/Choices" || exit 66
-  if [ "$(id -u)" = 0 ]; then chown -R "$APP_UID:$APP_UID" "$RHOME" || exit 66; fi
-  { chmod 700 "$RHOME" "$RHOME/.netsurf" && chmod 600 "$RHOME/.netsurf/Choices"; } || exit 66
+  app_home || exit 66
+  set --
+  if [ "$id" = videos ]; then
+    # the media folders are opened by rapp-run (read-only) and handed over as fds
+    videos_mixer_restore          # values left by a run that did not get to set them back
+    sd_mounted && set -- --sd
+    if videos_audio_ok && videos_mixer_apply; then set -- "$@" --audio; fi
+    echo "starting videos ($*)"
+  else
+    mkdir -p "$RHOME/.netsurf" || exit 66
+    url=$(start_url "$(getvar tw_inetrec_query)"); rm -f "$VARS/tw_inetrec_query"
+    dns=$(app_dns)
+    [ -n "$dns" ] || echo "no name servers known (not connected?)"
+    browser_choices "$url" "$dns" > "$RHOME/.netsurf/Choices" || exit 66
+    if [ "$(id -u)" = 0 ]; then chown -R "$APP_UID:$APP_UID" "$RHOME" || exit 66; fi
+    { chmod 700 "$RHOME" "$RHOME/.netsurf" && chmod 600 "$RHOME/.netsurf/Choices"; } || exit 66
+    echo "starting $id ($url)"
+  fi
   echo 1000 > /proc/self/oom_score_adj 2>/dev/null
-  echo "starting $id ($url)"
-  setout tw_inetrec_err "The browser ended unexpectedly. Its messages are in /tmp/inetrec/app.log."
-  "$RAPPS/root/bin/rapp-run" "$id"
+  setout tw_inetrec_err "$what ended unexpectedly. Its messages are in /tmp/inetrec/app.log."
+  "$RAPPS/root/bin/rapp-run" "$id" "$@"
   rc=$?
   echo "$id ended ($rc)"
+  [ "$id" = videos ] && videos_mixer_restore
   case $rc in
     0) setout tw_inetrec_err ""; exit 0 ;;
-    70) msg="The browser files or its home folder are not as expected, so it was not started. Restart the recovery and download it again." ;;
-    72) msg="The browser could not open the screen." ;;
-    73) msg="The browser's memory limits could not be set, so it was not started." ;;
-    71|74|75|76|77) msg="The browser could not drop its root rights, so it was not started." ;;
-    78) msg="The browser program could not be started." ;;
-    *) if [ "$rc" -gt 128 ]; then msg="The browser was ended by signal $((rc - 128))."; else msg="The browser ended with an error (exit $rc)."; fi ;;
+    70) msg="$what files or its home folder are not as expected, so it was not started. Restart the recovery and download it again." ;;
+    72) msg="$what could not open the screen." ;;
+    73) msg="$what's memory limits could not be set, so it was not started." ;;
+    71|74|75|76|77) msg="$what could not drop its root rights, so it was not started." ;;
+    78) msg="$what program could not be started." ;;
+    *) if [ "$rc" -gt 128 ]; then msg="$what was ended by signal $((rc - 128))."; else msg="$what ended with an error (exit $rc)."; fi ;;
   esac
   setout tw_inetrec_err "$msg Its messages are in /tmp/inetrec/app.log."
   exit "$rc"
+}
+
+# ------------------------------------------------------------------ Videos: download a direct link
+#
+# video_get: one https:// link to a video FILE (not a video-site page), typed on the
+# inetrec_video_url page (tw_inetrec_vurl). The link never appears on a command line: curl reads
+# it from a config file in the root-only $T (with globoff: "[]{}" are never a URL pattern), and
+# curl's messages (which name the host) are not logged. https only, redirects to https only. The
+# file goes to the microSD card (InternetRecovery/media, real folders, never symlinks; at most
+# 4 GiB and the free space less 128 MiB), or without a card into RAM (at most 1 GiB and
+# MemAvailable less 768 MiB), under a hidden .part name, then the player's probe (rvplay
+# --probe-fd 0, as uid 10000 through rapp-run; root never parses a media file and keeps at most
+# 4 KiB of what it says) must accept it, or it is deleted; a sound-only file is deleted too while
+# there is no sound. Its name is made from the link (letters, digits, "._()+,-" only) and the
+# probe's container type.
+
+VIDEO_SD_MAX=4294967295        # FAT32's largest file
+VIDEO_RAM_MAX=1073741824       # 1 GiB
+VIDEO_RAM_KEEP_KB=786432       # 768 MiB of RAM stay free
+VIDEO_EXTS="mp4 m4v mov mkv webm mp3 ogg opus m4a wav"
+
+# The typed link, or nothing (and why on stderr) when it is not an acceptable https:// link.
+video_url() {
+  u=$(printf '%s' "$1" | head -n 1 | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+  [ -n "$u" ] || { echo "Type or paste a link first." >&2; return 1; }
+  [ ${#u} -le 2000 ] || { echo "The link is too long." >&2; return 1; }
+  case "$u" in
+    [Hh][Tt][Tt][Pp][Ss]://*) ;;
+    [Hh][Tt][Tt][Pp]://*) echo "Only https:// links are accepted (http:// is not secure)." >&2; return 1 ;;
+    *) echo "Only https:// links to a video file are accepted." >&2; return 1 ;;
+  esac
+  # host[:port] then an optional path/query of URL characters; no spaces, quotes, backslashes,
+  # user names or control characters
+  printf '%s\n' "$u" | grep -Eq "^[Hh][Tt][Tt][Pp][Ss]://[A-Za-z0-9]([A-Za-z0-9.-]{0,252}[A-Za-z0-9])?(:[0-9]{1,5})?([/?#][][A-Za-z0-9._~:/?#@!\$&'()*+,;=%-]*)?\$" \
+    || { echo "That is not a valid https:// link." >&2; return 1; }
+  printf 'https://%s\n' "${u#*://}"
+}
+
+# A safe file name (without extension) from the link: its last path part, letters, digits and
+# "._()+,-" only, at most 80 characters, never starting with "." or "-".
+video_name() {
+  p=${1#https://}; p=${p%%[?#]*}
+  case "$p" in */*) p=${p##*/} ;; *) p="" ;; esac
+  p=$(printf '%s' "$p" | sed 's/%20/ /g; s/%[0-9A-Fa-f][0-9A-Fa-f]/_/g')
+  p=${p%.*}
+  p=$(printf '%s' "$p" | tr -c 'A-Za-z0-9 ._()+,-' '_' | tr -s '_ ' | sed 's/^[ ._-]*//' | cut -c1-80 | sed 's/[ ._-]*$//')
+  [ -n "$p" ] || p="video-$(date -u +%Y%m%d-%H%M%S)"
+  printf '%s\n' "$p"
+}
+
+# the player's probe of the download on stdin, as uid 10000 (its messages with its result)
+probe_part() { timeout 120 "$RAPPS/root/bin/rapp-run" probe 2>&1; }
+
+cmd_video_get() {
+  raw=$(getvar tw_inetrec_vurl); rm -f "$VARS/tw_inetrec_vurl"
+  printf 'progress 1.0 0\n' >&"${OUTFD:-1}"
+  url=$(video_url "$raw" 2>"$T/vurl.err") || die "$(head -n 1 "$T/vurl.err")"
+  apps_ready || die "Download the video player first (Videos)."
+  [ -f "$RAPPS/root/bin/rvplay" ] || die "$NOPLAYER"
+  net_ready || die "Not connected. Connect to Wi-Fi or a USB network first (Network)."
+  app_user_alive && die "Part of an app from before is still running. Restart the recovery first."
+  if sd_mounted && { [ -L "$DLDIR" ] || [ -L "$MEDIA_SD" ]; }; then
+    die "InternetRecovery or InternetRecovery/media on the microSD card is a link, not a folder. Remove it on a computer."
+  fi
+  if sd_mounted && sd_ready; then
+    where=sd; dest="$MEDIA_SD"
+    # a real folder, never a symlink (root writes into it)
+    [ -d "$dest" ] || mkdir "$dest" || die "Cannot create InternetRecovery/media on the microSD card."
+    { [ -d "$dest" ] && [ ! -L "$dest" ]; } || die "Cannot create InternetRecovery/media on the microSD card."
+    avail=$(bbtool df -Pk "$DLDIR" 2>/dev/null | awk 'NR == 2 { print $4 }')
+    isnum "$avail" || avail=0
+    max=$(awk -v a="$avail" -v s="$SPARE_KB" -v m="$VIDEO_SD_MAX" 'BEGIN { b = (a - s) * 1024; if (b > m) b = m; if (b < 0) b = 0; printf "%.0f", b }')
+    ui "Saving to the microSD card (InternetRecovery/media), at most $(human "$max")."
+  else
+    where=ram; dest="$MEDIA_RAM"
+    mkdir -p "$dest" && chmod 700 "$dest" || die "Cannot prepare $dest."
+    memkb=$(mem_avail_kb); isnum "$memkb" || memkb=0
+    tmpkb=$(bbtool df -Pk "$T" 2>/dev/null | awk 'NR == 2 { print $4 }'); isnum "$tmpkb" || tmpkb=0
+    max=$(awk -v a="$memkb" -v k="$VIDEO_RAM_KEEP_KB" -v t="$tmpkb" -v m="$VIDEO_RAM_MAX" 'BEGIN {
+      b = (a - k) * 1024; if (b > m) b = m; if (b > (t - 16384) * 1024) b = (t - 16384) * 1024; if (b < 0) b = 0; printf "%.0f", b }')
+    ui "No microSD card: saving in memory (gone after a restart), at most $(human "$max")."
+  fi
+  [ "$max" -ge 1048576 ] || die "Not enough free space for a video."
+  part="$dest/.download.part"; cfg="$T/video.curl"
+  rm -f "$part" "$cfg"
+  # the link goes to curl in a root-only config file, never on a command line; globoff: "[]"
+  # and "{}" in a link are characters, never a pattern for many downloads
+  ( umask 077; printf 'globoff\nurl = "%s"\n' "$url" > "$cfg" ) || die "Cannot prepare the download."
+  ui "Downloading..."
+  # no curl messages in the log: they would name the link's host, and the log goes into the
+  # diagnostics on the card (the exit status says enough)
+  https -fs -K "$cfg" -L --max-redirs 5 --max-filesize "$max" --speed-limit 4096 --speed-time 60 \
+    -o "$part" 2> /dev/null &
+  pid=$!
+  # a server that sends more than it announced (or no size at all) is stopped here too
+  big=0; last=-1
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+    have=$(filesize "$part")
+    if [ "$have" -gt "$max" ]; then kill "$pid" 2>/dev/null; big=1; break; fi
+    mb=$((have / 10485760))
+    [ "$mb" != "$last" ] && { last=$mb; ui "$(human "$have") so far..."; }
+  done
+  wait "$pid"; rc=$?
+  rm -f "$cfg"
+  log "video_get: curl exit $rc, have $(filesize "$part"), where $where"
+  if [ "$big" = 1 ] || [ "$rc" = 63 ] || [ "$(filesize "$part")" -gt "$max" ]; then
+    rm -f "$part"; die "The file is larger than $(human "$max") (the space for it here). It was deleted."
+  fi
+  case $rc in
+    0) ;;
+    1) rm -f "$part"; die "Refused: the link is not https, or it redirected to a non-https address." ;;
+    22) rm -f "$part"; die "The server refused the link (HTTP error). Nothing was saved." ;;
+    6|7|28|35|56) rm -f "$part"; die "The download failed (network, curl $rc). Nothing was saved." ;;
+    60) rm -f "$part"; die "Refused: the server's certificate is not valid. Nothing was saved." ;;
+    *) rm -f "$part"; die "The download failed (curl $rc). Nothing was saved." ;;
+  esac
+  [ -s "$part" ] || { rm -f "$part"; die "The server sent an empty file. Nothing was saved."; }
+  ui "Checking that the player can play it..."
+  if ! app_home; then rm -f "$part"; die "Cannot prepare the player's home folder."; fi
+  # at most 4 KiB of what the probe (uid 10000) says reaches root's memory
+  out=$(limited 4096 probe_part < "$part"); prc=$?
+  "$RAPPS/root/bin/rapp-run" --reap >> "$LOG" 2>&1
+  # the probe's result line, from uid 10000: only a known extension is taken from it
+  raw=$(printf '%s\n' "$out" | grep -E '^(ok|unsupported)' | tail -n 1 | cut -c1-300)
+  line=$(printf '%s\n' "$raw" | clean)
+  log "video_get: probe exit $prc: $line"
+  printf '%s\n' "$out" | grep -vE '^(ok|unsupported)' | head -n 20 | clean | sed 's/^/probe: /' >> "$LOG"
+  ext=$(printf '%s\n' "$raw" | sed -n 's/^ok format=[A-Za-z0-9,_]* ext=\([a-z0-9]*\) .*$/\1/p')
+  case " $VIDEO_EXTS " in *" $ext "*) ;; *) ext="" ;; esac
+  if [ "$prc" != 0 ] || [ -z "$ext" ]; then
+    rm -f "$part"
+    why=$(printf '%s\n' "$line" | sed -n 's/^unsupported: //p' | cut -c1-160)
+    die "Cannot play this file${why:+ ($why)}. It was deleted. Direct links to video files only; video-site pages do not play."
+  fi
+  # a sound-only file is kept only when the player could play its sound
+  case "$raw" in
+    *" video="*) ;;
+    *) if ! videos_audio_ok >> "$LOG" 2>&1; then
+         rm -f "$part"
+         die "This is a sound-only file, and there is no sound in recovery. It was deleted."
+       fi ;;
+  esac
+  base=$(video_name "$url"); name="$base.$ext"; n=2
+  while { [ -e "$dest/$name" ] || [ -L "$dest/$name" ]; } && [ $n -le 99 ]; do name="$base-$n.$ext"; n=$((n + 1)); done
+  { [ -e "$dest/$name" ] || [ -L "$dest/$name" ]; } && { rm -f "$part"; die "Too many files with that name."; }
+  mv -f "$part" "$dest/$name" || { rm -f "$part"; die "Could not save the file."; }
+  setp 1
+  videos_status
+  if [ "$where" = sd ]; then
+    ui "Saved on the microSD card: InternetRecovery/media/$name ($(human "$(filesize "$dest/$name")"))."
+  else
+    ui "Saved in memory: $name ($(human "$(filesize "$dest/$name")")). It is gone after a restart."
+  fi
+  ui "Open Play videos to watch it (no sound in recovery)."
+}
+
+# videos_remove: frees the memory of the videos downloaded into RAM (the microSD card's files
+# stay; delete those on a computer).
+cmd_videos_remove() {
+  printf 'progress 1.0 0\n' >&"${OUTFD:-1}"
+  freed=$(du -sk "$MEDIA_RAM" 2>/dev/null | awk '{ print $1 * 1024 }')
+  rm -rf "${MEDIA_RAM:?}"
+  setp 1
+  videos_status
+  if isnum "$freed" && [ "$freed" -gt 4096 ]; then ui "Removed the downloaded videos from memory ($(human "$freed") freed)."
+  else ui "There were no downloaded videos in memory."; fi
+  ui "Videos on the microSD card are kept."
 }
 
 # ------------------------------------------------------------------ dispatch
@@ -1497,6 +1794,8 @@ run_step() {
     disk_info) cmd_disk_info ;;
     net_down) cmd_net_down ;;
     apps_get) cmd_apps_get ;;
+    video_get) cmd_video_get ;;
+    videos_remove) cmd_videos_remove ;;
     *) die "unknown step $1" ;;
   esac
 }

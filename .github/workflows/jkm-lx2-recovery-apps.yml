@@ -1,15 +1,18 @@
-name: JKM-LX2 Recovery Apps (Internet Recovery web browser)
+name: JKM-LX2 Recovery Apps (Internet Recovery web browser and video player)
 
-# Builds the "Recovery Apps" bundle v1 of Internet Recovery for the Huawei Y9 2019 (JKM-LX2):
-# NetSurf 3.11 (framebuffer, with the repo's fbdev/evdev surface and recovery patches), libcurl
-# with mbedTLS and c-ares, DejaVu fonts, the local start page, and the launcher rapp-run that
-# drops root before the browser runs. Static arm64 binaries, built in an Alpine container
+# Builds the "Recovery Apps" bundle (version APPS_VERSION below, = BUNDLE_VERSION in
+# build-apps.sh) of Internet Recovery for the Huawei Y9 2019 (JKM-LX2): NetSurf 3.11
+# (framebuffer, with the repo's fbdev/evdev surface and recovery patches), libcurl with mbedTLS
+# and c-ares, DejaVu fonts, the local start page, the video player rvplay (FFmpeg 7.1.1 as an
+# LGPL-2.1 build, decoders only, no network; tinyalsa), and the launcher rapp-run that drops
+# root before an app runs. Static arm64 binaries, built in an Alpine container
 # pinned by digest from sha256-pinned upstream sources (scripts/inetrec/build-apps.sh).
 #
 # With publish=true it ADDS the bundle (named after its own SHA-256), its file list, licences
 # and corresponding source to the pre-release jkm-lx2-recovery-apps. Nothing is ever replaced
 # or deleted there (scripts/ci/publish-assets-addonly.sh): recovery images already out pin a
-# bundle by URL, size and SHA-256. No other release, tag or manifest is touched.
+# bundle by URL, size and SHA-256; a v2 bundle is added next to the v1 bundle, which stays.
+# No other release, tag or manifest is touched.
 #
 # Release sequence: 1. dispatch this workflow with publish; 2. copy the apps.lock lines from the
 # job summary into scripts/inetrec/apps.lock and commit; 3. dispatch
@@ -38,6 +41,8 @@ concurrency:
 
 env:
   TAG: jkm-lx2-recovery-apps
+  # the bundle version this workflow builds and publishes (tests check it against build-apps.sh)
+  APPS_VERSION: "2"
   # alpine:3.23 (multi-arch index), pinned by digest
   ALPINE: alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
 
@@ -52,13 +57,15 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Tests (launcher, fbkit, engine, patches, theme)
+      - name: Tests (launcher, fbkit, engine, patches, theme, video player)
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq jq busybox-static g++ shellcheck > /dev/null
           python3 -m unittest discover -s tests/twrp -p 'test_recovery_apps.py' -v
-          shellcheck -S warning scripts/inetrec/build-apps.sh scripts/ci/publish-assets-addonly.sh
+          python3 -m unittest discover -s tests/twrp -p 'test_recovery_videos.py' -v
+          shellcheck -S warning scripts/inetrec/build-apps.sh scripts/ci/publish-assets-addonly.sh \
+            twrp/inetrec/apps/rvplay/build-rvplay.sh
 
       - name: Build the bundle (Alpine container pinned by digest, pinned sources)
         run: |
@@ -73,12 +80,13 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/apps"
           ls -la
-          b=$(ls recovery-apps-v1-*.tar.xz)
+          b=$(ls "recovery-apps-v$APPS_VERSION"-*.tar.xz)
           size=$(stat -c %s "$b")
           echo "bundle $b: $size bytes (limit 12582912)"
           test "$size" -le 12582912
           sha=$(sha256sum "$b" | cut -d' ' -f1)
-          test "$b" = "recovery-apps-v1-${sha:0:12}.tar.xz"
+          test "$b" = "recovery-apps-v$APPS_VERSION-${sha:0:12}.tar.xz"
+          grep -qx "version=$APPS_VERSION" apps.lock
           grep -qx "sha256=$sha" apps.lock
           grep -qx "bytes=$size" apps.lock
           grep -qx "status=published" apps.lock
@@ -90,12 +98,20 @@ jobs:
           fi
           # (a file, not "| grep -q": grep -q stops early and pipefail would see tar's SIGPIPE)
           xz -dc "$b" | tar -tf - > names.txt
-          for f in root/bin/netsurf-fb root/bin/rapp-run root/bin/fbprobe root/.recovery-apps/version \
-                   root/share/netsurf/start.html root/licenses/README.txt; do
+          for f in root/bin/netsurf-fb root/bin/rapp-run root/bin/fbprobe root/bin/rvplay root/.recovery-apps/version \
+                   root/share/netsurf/start.html root/licenses/README.txt root/licenses/LGPL-2.1.txt \
+                   root/licenses/ffmpeg-LICENSE.txt root/licenses/ffmpeg-configure.txt root/licenses/tinyalsa-NOTICE.txt; do
             grep -qx "$f" names.txt || { echo "::error::the bundle has no $f"; exit 1; }
           done
           sha256sum "$b" "${b%.tar.xz}.json" "${b%.tar.xz}-LICENSES.txt" "${b%.tar.xz}-sources.tar" > "${b%.tar.xz}-SHA256SUMS"
-          rm -f listing.txt names.txt
+          # the corresponding source holds FFmpeg, tinyalsa and rvplay's relink files
+          tar -tf "${b%.tar.xz}-sources.tar" > srcnames.txt
+          for f in upstream/ffmpeg-7.1.1.tar.xz upstream/tinyalsa-2.0.0.tar.gz experience-ui-apps/relink/RELINK.txt \
+                   experience-ui-apps/relink/ffmpeg-configure.txt experience-ui-apps/relink/rvplay.o \
+                   experience-ui-apps/twrp/inetrec/apps/rvplay/ffmpeg-h264-without-hevc.patch; do
+            grep -qx "${b%.tar.xz}-sources/$f" srcnames.txt || { echo "::error::the sources have no $f"; exit 1; }
+          done
+          rm -f listing.txt names.txt srcnames.txt
           {
             echo "### Recovery Apps bundle"
             echo
@@ -143,23 +159,23 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/apps"
-          sha256sum -c recovery-apps-v1-*-SHA256SUMS
+          sha256sum -c "recovery-apps-v$APPS_VERSION"-*-SHA256SUMS
           mkdir -p "$RUNNER_TEMP/upload"
-          for f in recovery-apps-v1-*; do cp "$f" "$RUNNER_TEMP/upload/"; done
+          for f in "recovery-apps-v$APPS_VERSION"-*; do cp "$f" "$RUNNER_TEMP/upload/"; done
           ls -la "$RUNNER_TEMP/upload"
 
       - name: Release notes
         run: |
           set -euo pipefail
-          b=$(cd "$RUNNER_TEMP/upload" && ls recovery-apps-v1-*.tar.xz)
+          b=$(cd "$RUNNER_TEMP/upload" && ls "recovery-apps-v$APPS_VERSION"-*.tar.xz)
           {
-            echo "**Recovery Apps for Internet Recovery (JKM-LX2), unofficial.** Downloaded by Internet Recovery itself (Web browser row) into memory, checked against the size and SHA-256 pinned in the recovery image, and started without root. Not for manual installation."
+            echo "**Recovery Apps for Internet Recovery (JKM-LX2), unofficial.** Downloaded by Internet Recovery itself (Web browser or Videos row) into memory, checked against the size and SHA-256 pinned in the recovery image, and started without root. Not for manual installation."
             echo
             echo "> **Not tested on a phone.** Built and checked on a PC/CI only."
             echo
             echo "Latest: \`$b\` (built from commit $GITHUB_SHA). Every bundle stays here unchanged: recovery images pin one by name, size and SHA-256 (see its .json)."
             echo
-            echo "Contents: NetSurf 3.11 web browser (framebuffer), libcurl, mbedTLS, c-ares, FreeType, DejaVu fonts, launcher. Licences: *-LICENSES.txt. Corresponding source: *-sources.tar."
+            echo "Contents (v$APPS_VERSION): NetSurf 3.11 web browser (framebuffer), libcurl, mbedTLS, c-ares, FreeType, DejaVu fonts, the video player rvplay (MIT) with FFmpeg 7.1.1 libraries (LGPL-2.1-or-later build, decoders only, no network) and tinyalsa 2.0.0, launcher. Licences: *-LICENSES.txt. Corresponding source, including rvplay's object files for relinking with a modified FFmpeg: *-sources.tar. Older bundles (v1) stay for the recovery images that pin them."
           } > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
 
@@ -171,5 +187,5 @@ jobs:
           set -euo pipefail
           test "$TAG" = jkm-lx2-recovery-apps
           bash scripts/ci/publish-assets-addonly.sh "$TAG" \
-            "Recovery Apps for Internet Recovery JKM-LX2 (web browser) - unofficial, untested" \
+            "Recovery Apps for Internet Recovery JKM-LX2 (web browser, video player) - unofficial, untested" \
             "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/upload"
