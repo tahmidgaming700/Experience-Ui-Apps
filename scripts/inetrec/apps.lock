@@ -8,10 +8,10 @@
 # and publish the recovery image again. Until then the Web browser row says
 # "Download the browser first: not published yet".
 format=1
-status=unpublished
+status=published
 version=1
-name=
-url=
-bytes=
-sha256=
-unpacked_bytes=
+name=recovery-apps-v1-4a021a983850.tar.xz
+url=https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/jkm-lx2-recovery-apps/recovery-apps-v1-4a021a983850.tar.xz
+bytes=3030544
+sha256=4a021a983850b19b2953cbe5dc0f0a1e94aa76d96e11b77e05438b0ab9f5c0a2
+unpacked_bytes=10498028
