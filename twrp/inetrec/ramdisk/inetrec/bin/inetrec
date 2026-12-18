@@ -21,6 +21,7 @@
 #   INETREC_WIFI_CONF_ONLY=1 (wifi_connect stops after writing wpa.conf)
 #   INETREC_SYSROOT ("": prefix for /sys, /proc/device-tree, /proc/connectivity and /vendor)
 #   INETREC_UP_TRIES (3) INETREC_UP_PAUSE (3) INETREC_WPA_WAIT (15) INETREC_RETRY_PAUSE (5): Wi-Fi start
+#   INETREC_RAPPS (/tmp/rapps)  INETREC_RAPPS_HOME (/tmp/rapps-home): Recovery Apps bundle and home
 set -u
 umask 077
 
@@ -54,6 +55,11 @@ STOCK_KERNEL_SHA=67af454fe8402a9bed93adde38a8e60cdfda3020170cb2121655e8449f55bac
 STOCK_KERNEL_SIZE=25165824
 MAX_ATTEMPTS=20
 SPARE_KB=131072
+# Recovery Apps (the web browser): pin, unpack place, the app user's home
+LOCK="$R/etc/apps.lock"
+RAPPS=${INETREC_RAPPS:-/tmp/rapps}
+RHOME=${INETREC_RAPPS_HOME:-/tmp/rapps-home}
+APP_UID=10000
 
 OUTFD=""
 
@@ -1169,6 +1175,313 @@ cmd_status() {
   fi
 }
 
+# ------------------------------------------------------------------ Recovery Apps (web browser)
+#
+# The browser is not in this image: it is the "Recovery Apps" bundle, built by
+# .github/workflows/jkm-lx2-recovery-apps.yml and pinned in $LOCK (size and SHA-256, copied
+# from scripts/inetrec/apps.lock when this image was built). apps_get fetches it into a sized
+# tmpfs in RAM (or copies InternetRecovery/<name> from the microSD card into RAM), checks it
+# against the pin, unpacks it there and remounts it read-only. Nothing is written to the phone,
+# and nothing from the microSD card runs unless its copy in RAM matched the pin.
+# "inetrec app <id>" (from the runapp GUI action, patches/0004) prepares an empty home directory
+# and starts the bundle's launcher rapp-run, which drops root (uid 10000, network group only)
+# before the app runs.
+
+APPS_MAX_BYTES=67108864        # 64 MiB: the largest bundle a pin may name
+APPS_MAX_UNPACKED=268435456    # 256 MiB unpacked
+APPS_RUN_KB=262144             # memory left for the browser itself
+APPS_LIST="browser fbprobe"    # = pack_inetrec.APPS and rapp-run's table
+
+lockval() { sed -n "s/^$1=//p" "$LOCK" 2>/dev/null | head -n 1; }
+
+# Prints the pin's state: published, unpublished or bad (and why, on stderr).
+apps_lock_state() {
+  [ -f "$LOCK" ] || { echo "no apps.lock" >&2; echo bad; return; }
+  [ "$(lockval format)" = 1 ] || { echo "format" >&2; echo bad; return; }
+  st=$(lockval status)
+  case "$st" in
+    unpublished) echo unpublished; return ;;
+    published) ;;
+    *) echo "status" >&2; echo bad; return ;;
+  esac
+  n=$(lockval name); u=$(lockval url); b=$(lockval bytes); s=$(lockval sha256); ub=$(lockval unpacked_bytes)
+  printf '%s\n' "$n" | grep -Eq '^recovery-apps-v[0-9]+-[0-9a-f]{12}\.tar\.xz$' || { echo "name" >&2; echo bad; return; }
+  [ "$u" = "${PREFIX}jkm-lx2-recovery-apps/$n" ] || { echo "url" >&2; echo bad; return; }
+  { isnum "$b" && [ "$b" -gt 0 ] && [ "$b" -le $APPS_MAX_BYTES ]; } || { echo "bytes" >&2; echo bad; return; }
+  { isnum "$ub" && [ "$ub" -gt 0 ] && [ "$ub" -le $APPS_MAX_UNPACKED ]; } || { echo "unpacked_bytes" >&2; echo bad; return; }
+  printf '%s\n' "$s" | grep -Eq '^[0-9a-f]{64}$' || { echo "sha256" >&2; echo bad; return; }
+  echo published
+}
+
+apps_ready() {
+  [ "$(apps_lock_state 2>/dev/null)" = published ] || return 1
+  [ -s "$T/apps-ok" ] && [ "$(cat "$T/apps-ok")" = "$(lockval sha256)" ] && [ -f "$RAPPS/root/.recovery-apps/version" ]
+}
+
+# For the theme: tw_inetrec_apps = unpublished | bad | get | ready, tw_inetrec_apps_size = "12 MB".
+apps_status() {
+  st=$(apps_lock_state 2>/dev/null)
+  case "$st" in
+    published)
+      if apps_ready; then setout tw_inetrec_apps ready; else setout tw_inetrec_apps get; fi
+      setout tw_inetrec_apps_size "$(human "$(lockval bytes)")" ;;
+    *) setout tw_inetrec_apps "$st"; setout tw_inetrec_apps_size "" ;;
+  esac
+}
+
+mem_avail_kb() { awk '/^MemAvailable:/ { print $2 }' "$SYSROOT/proc/meminfo" 2>/dev/null; }
+
+rapps_mounted() { grep -q "^[^ ]* $RAPPS " "$SYSROOT/proc/mounts" 2>/dev/null; }
+rapps_mounted_ro() { grep -q "^[^ ]* $RAPPS [^ ]* ro[, ]" "$SYSROOT/proc/mounts" 2>/dev/null; }
+
+# Is a process of the app user (uid 10000) still running? Zombies hold nothing. (runapp ends
+# them after every app; an app that escaped it would still have the screen and the touch panel.)
+app_user_alive() {
+  for s in $(grep -lE "^Uid:([[:space:]]+[0-9]+)*[[:space:]]+$APP_UID([[:space:]]|\$)" "$SYSROOT"/proc/[0-9]*/status 2>/dev/null); do
+    awk '$1 == "State:" && $2 !~ /^[ZX]/ { live = 1 } END { exit !live }' "$s" 2>/dev/null && return 0
+  done
+  return 1
+}
+
+# An empty, sized tmpfs at $RAPPS (root:root 0755, nosuid, nodev) with a root-only download
+# directory. No fallback: without its own tmpfs the bundle is not unpacked at all.
+rapps_fresh() { # size_kb
+  if [ "${INETREC_NO_MOUNT:-0}" != 1 ] && rapps_mounted; then
+    umount "$RAPPS" 2>/dev/null || umount -l "$RAPPS" 2>/dev/null
+    rapps_mounted && die "Cannot reset $RAPPS (still in use)."
+  fi
+  rm -rf "${RAPPS:?}"
+  mkdir -p "$RAPPS" || die "Cannot create $RAPPS."
+  if [ "${INETREC_NO_MOUNT:-0}" != 1 ]; then
+    if ! mount -t tmpfs -o "size=${1}k,mode=0755,nosuid,nodev" rapps "$RAPPS" 2>> "$LOG" || ! rapps_mounted; then
+      rmdir "$RAPPS" 2>/dev/null
+      die "Cannot make a memory area for the browser (tmpfs refused); nothing was downloaded."
+    fi
+  fi
+  chmod 755 "$RAPPS"
+  { mkdir -p "$RAPPS/dl" && chmod 700 "$RAPPS/dl"; } || die "Cannot prepare $RAPPS."
+}
+
+# The bundle listing: plain files and directories only (busybox tar lists a hard link as a plain
+# file "name -> target", so any "->" or extra field is refused too), under root/, without "..",
+# setuid, setgid or sticky bits, with sane names, and no more data than the pin says. The SHA-256
+# pin is the real control; this is a second line of defence for what tar would create.
+apps_list_ok() { # bundle, max unpacked bytes
+  xzcat < "$1" 2>/dev/null | tar -tvf - > "$T/apps.listv" 2>/dev/null || return 1
+  xzcat < "$1" 2>/dev/null | tar -tf - > "$T/apps.list" 2>/dev/null || return 1
+  [ -s "$T/apps.list" ] || return 1
+  [ "$(wc -l < "$T/apps.list")" = "$(wc -l < "$T/apps.listv")" ] || return 1
+  awk -v max="$2" '
+    { t = substr($1, 1, 1); m = $1
+      if (t != "-" && t != "d") bad = 1
+      if (NF != 6 || $0 ~ / -> / || $0 ~ / link to /) bad = 1
+      if (substr(m, 4, 1) ~ /[sS]/ || substr(m, 7, 1) ~ /[sS]/ || substr(m, 10, 1) ~ /[tT]/) bad = 1
+      if (t == "-") sum += $3 }
+    END { if (bad || NR == 0 || sum > max) exit 1 }' "$T/apps.listv" || return 1
+  while IFS= read -r p; do
+    printf '%s\n' "$p" | grep -Eq '^root(/[A-Za-z0-9._+-]+)*/?$' || return 1
+    case "/$p/" in */../*|*/./*) return 1 ;; esac
+  done < "$T/apps.list"
+  return 0
+}
+
+apps_drop() { rm -rf "${RAPPS:?}/dl" "${RAPPS:?}/root"; }
+
+# What tar made: directories and plain files with one link each (a find that fails counts as no).
+rapps_only_files() {
+  o=$(find "$RAPPS/root" ! -type f ! -type d 2>/dev/null) && [ -z "$o" ] || return 1
+  o=$(find "$RAPPS/root" -type f -links +1 2>/dev/null) && [ -z "$o" ]
+}
+
+cmd_apps_get() {
+  st=$(apps_lock_state 2>> "$LOG")
+  case "$st" in
+    published) ;;
+    unpublished) apps_status; die "The web browser is not published yet. It comes with a later update of this recovery." ;;
+    *) apps_status; die "The browser pin in this recovery is damaged (apps.lock); nothing was downloaded." ;;
+  esac
+  name=$(lockval name); url=$(lockval url); size=$(lockval bytes); sha=$(lockval sha256); ub=$(lockval unpacked_bytes)
+  printf 'progress 1.0 0\n' >&"${OUTFD:-1}"
+  if apps_ready; then setp 1; apps_status; ui "The web browser is ready."; return 0; fi
+  app_user_alive && die "Part of the browser from before is still running. Restart the recovery first."
+  rm -f "$T/apps-ok"
+  need=$(( (size + ub) / 1024 + APPS_RUN_KB ))
+  avail=$(mem_avail_kb)
+  if isnum "$avail" && [ "$avail" -lt "$need" ]; then
+    die "Not enough free memory: $(human $((avail * 1024))) free, $(human $((need * 1024))) needed."
+  fi
+  ui "Web browser: $name ($(human "$size")), kept in memory only."
+  ui "Expected SHA-256: $sha"
+  rapps_fresh $(( (size + ub) / 1024 + 8192 ))
+  dl="$RAPPS/dl/bundle.tar.xz"
+  # a copy on the microSD card is only used after its copy in RAM matched the pin
+  for f in "$DLDIR/$name" "$DLDIR/recovery-apps-v1.tar.xz"; do
+    { [ -f "$f" ] && [ "$(filesize "$f")" = "$size" ]; } || continue
+    ui "Checking the copy on the microSD card ($f)..."
+    cat "$f" > "$dl" 2>/dev/null
+    if [ "$(filesize "$dl")" = "$size" ] && [ "$(sha256 "$dl")" = "$sha" ]; then
+      ui "The microSD copy matches the pin."
+      break
+    fi
+    ui "That copy does not match the pin; not using it."
+    rm -f "$dl"
+  done
+  if [ ! -f "$dl" ]; then
+    net_ready || { apps_drop; die "Not connected. Connect to Wi-Fi or a USB network first (Network)."; }
+    attempt=0
+    while [ ! -f "$dl" ] || [ "$(filesize "$dl")" != "$size" ]; do
+      attempt=$((attempt + 1))
+      [ $attempt -le 3 ] || { apps_drop; die "Download failed after 3 attempts. Try again."; }
+      r=$(gh_location "$url") || { apps_drop; die "Refused: GitHub redirected to an unexpected host '${r#bad }'."; }
+      code=${r%% *}; loc=${r#* }
+      case "$code" in
+        302) [ -n "$loc" ] || { ui "No download address from GitHub; retrying..."; sleep 5; continue; } ;;
+        404) apps_drop; die "The browser is not on GitHub (404)." ;;
+        *) ui "GitHub answered '$code'; retrying..."; sleep $((attempt * 5)); continue ;;
+      esac
+      ui "Downloading (attempt $attempt)..."
+      rm -f "$dl"
+      https -fsS --max-filesize "$size" --speed-limit 4096 --speed-time 60 --max-redirs 0 -o "$dl" "$loc" 2>> "$LOG" &
+      pid=$!
+      progress_watch "$pid" "$dl" "$size" 0
+      wait "$pid"; rc=$?
+      log "apps: curl exit $rc, have $(filesize "$dl")"
+      # a finished transfer is checked below even when its size is wrong (no retry loop)
+      [ $rc = 0 ] && [ -f "$dl" ] && break
+      ui "Interrupted (curl $rc); retrying..."; rm -f "$dl"; sleep $((attempt * 5))
+    done
+  fi
+  setp 1
+  ui "Checking size and SHA-256..."
+  got_size=$(filesize "$dl"); got=$(sha256 "$dl")
+  if [ "$got_size" != "$size" ] || [ "$got" != "$sha" ]; then
+    apps_drop
+    die "Refused: the download does not match the pin (size $got_size, SHA-256 ${got:-none}). It was deleted."
+  fi
+  apps_list_ok "$dl" "$ub" || { apps_drop; die "Refused: the bundle holds entries it must not have. It was deleted."; }
+  ui "Unpacking..."
+  if ! xzcat < "$dl" | tar -xof - -C "$RAPPS" 2>> "$LOG"; then apps_drop; die "Could not unpack the bundle."; fi
+  rm -rf "${RAPPS:?}/dl"
+  # checked again on what tar made, before chown/chmod touch anything (a hard link to a file
+  # elsewhere would pass them on to that file)
+  rapps_only_files || { apps_drop; die "Refused: the bundle unpacked to something other than files."; }
+  if [ "$(id -u)" = 0 ]; then chown -R 0:0 "$RAPPS/root" || { apps_drop; die "Could not set the owner of the bundle."; }; fi
+  chmod -R go-w "$RAPPS/root" || { apps_drop; die "Could not set the mode of the bundle."; }
+  [ -f "$RAPPS/root/.recovery-apps/version" ] || { apps_drop; die "Refused: the bundle has no version file."; }
+  if [ "${INETREC_NO_MOUNT:-0}" != 1 ]; then
+    { mount -o remount,ro,nosuid,nodev "$RAPPS" 2>> "$LOG" && rapps_mounted_ro; } \
+      || { apps_drop; die "Could not make the bundle read-only."; }
+  fi
+  printf '%s\n' "$sha" > "$T/apps-ok"
+  apps_status
+  ui "Verified: size $size bytes and SHA-256 match the pin. Version $(head -n 1 "$RAPPS/root/.recovery-apps/version" | clean)."
+}
+
+# percent-encoding for a search query (space -> +)
+urlenc() {
+  printf '%s' "$1" | od -An -v -tx1 | awk '{ for (i = 1; i <= NF; i++) { h = $i
+    d = (index("0123456789abcdef", substr(h, 1, 1)) - 1) * 16 + index("0123456789abcdef", substr(h, 2, 1)) - 1
+    if ((d >= 48 && d <= 57) || (d >= 65 && d <= 90) || (d >= 97 && d <= 122) || d == 45 || d == 46 || d == 95 || d == 126) printf "%c", d
+    else if (d == 32) printf "+"
+    else printf "%%%s", toupper(h) } }'
+}
+
+# What the browser opens: the start page, a typed address, or a search for the typed words.
+start_url() { # typed text
+  q=$(printf '%s' "$1" | head -n 1 | tr -d '\r\t' | sed 's/^ *//; s/ *$//' | cut -c1-1000)
+  if [ -z "$q" ]; then echo "resource:start.html"; return; fi
+  if printf '%s\n' "$q" | grep -Eq "^https?://[][A-Za-z0-9._~:/?#@!\$&'()*+,;=%-]+\$"; then
+    printf '%s\n' "$q"; return
+  fi
+  if printf '%s\n' "$q" | grep -Eq '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(/[A-Za-z0-9._~/?#@!$&()*+,;=%-]*)?$'; then
+    printf 'https://%s\n' "$q"; return
+  fi
+  printf 'https://html.duckduckgo.com/html/?q=%s\n' "$(urlenc "$q")"
+}
+
+# The DHCP name servers for the browser's own resolver (at most 3, IP addresses only).
+app_dns() {
+  [ -s "$T/dns" ] || return 0
+  tr ' ' '\n' < "$T/dns" | grep -E '^([0-9]{1,3}\.){3}[0-9]{1,3}$|^[0-9A-Fa-f:]+:[0-9A-Fa-f:]*$' | head -n 3 \
+    | tr '\n' ',' | sed 's/,$//'
+}
+
+browser_choices() { # start url, dns servers
+  F="$RAPPS/root/share/fonts"
+  cat <<CHOICES
+homepage_url:$1
+dns_servers:$2
+ca_bundle:$CA
+window_width:1080
+window_height:2340
+fb_touch:1
+fb_osk:1
+fb_toolbar_size:110
+fb_furniture_size:44
+scale:250
+font_min_size:100
+disc_cache_size:0
+memory_cache_size:16777216
+suppress_curl_debug:1
+send_referer:0
+do_not_track:1
+enable_javascript:0
+fb_face_sans_serif:$F/DejaVuSans.ttf
+fb_face_sans_serif_bold:$F/DejaVuSans-Bold.ttf
+fb_face_sans_serif_italic:$F/DejaVuSans-Oblique.ttf
+fb_face_sans_serif_italic_bold:$F/DejaVuSans-BoldOblique.ttf
+fb_face_serif:$F/DejaVuSerif.ttf
+fb_face_serif_bold:$F/DejaVuSerif-Bold.ttf
+fb_face_monospace:$F/DejaVuSansMono.ttf
+fb_face_monospace_bold:$F/DejaVuSansMono-Bold.ttf
+fb_face_cursive:$F/DejaVuSans-Oblique.ttf
+fb_face_fantasy:$F/DejaVuSans.ttf
+CHOICES
+}
+
+# inetrec app <id>: started by the runapp GUI action; stdout/stderr go to /tmp/inetrec/app.log.
+cmd_app() {
+  id=${1:-}
+  case " $APPS_LIST " in *" $id "*) ;; *) echo "unknown app '$id'"; exit 64 ;; esac
+  # never leave the message of an earlier step for the page shown afterwards
+  setout tw_inetrec_err "The browser did not start. Its messages are in /tmp/inetrec/app.log."
+  apps_ready || { setout tw_inetrec_err "Download the browser first."; echo "bundle not ready"; exit 65; }
+  if app_user_alive; then
+    echo "processes of the app user are still running; ending them"
+    "$RAPPS/root/bin/rapp-run" --reap
+    if app_user_alive; then
+      setout tw_inetrec_err "Part of the browser from before is still running. Restart the recovery."
+      echo "processes of the app user are still running"; exit 67
+    fi
+  fi
+  # a fresh, private home for the app user every time (nothing is kept between runs)
+  rm -rf "${RHOME:?}"
+  mkdir -p "$RHOME/.netsurf" || exit 66
+  url=$(start_url "$(getvar tw_inetrec_query)"); rm -f "$VARS/tw_inetrec_query"
+  dns=$(app_dns)
+  [ -n "$dns" ] || echo "no name servers known (not connected?)"
+  browser_choices "$url" "$dns" > "$RHOME/.netsurf/Choices" || exit 66
+  if [ "$(id -u)" = 0 ]; then chown -R "$APP_UID:$APP_UID" "$RHOME" || exit 66; fi
+  { chmod 700 "$RHOME" "$RHOME/.netsurf" && chmod 600 "$RHOME/.netsurf/Choices"; } || exit 66
+  echo 1000 > /proc/self/oom_score_adj 2>/dev/null
+  echo "starting $id ($url)"
+  setout tw_inetrec_err "The browser ended unexpectedly. Its messages are in /tmp/inetrec/app.log."
+  "$RAPPS/root/bin/rapp-run" "$id"
+  rc=$?
+  echo "$id ended ($rc)"
+  case $rc in
+    0) setout tw_inetrec_err ""; exit 0 ;;
+    70) msg="The browser files or its home folder are not as expected, so it was not started. Restart the recovery and download it again." ;;
+    72) msg="The browser could not open the screen." ;;
+    73) msg="The browser's memory limits could not be set, so it was not started." ;;
+    71|74|75|76|77) msg="The browser could not drop its root rights, so it was not started." ;;
+    78) msg="The browser program could not be started." ;;
+    *) if [ "$rc" -gt 128 ]; then msg="The browser was ended by signal $((rc - 128))."; else msg="The browser ended with an error (exit $rc)."; fi ;;
+  esac
+  setout tw_inetrec_err "$msg Its messages are in /tmp/inetrec/app.log."
+  exit "$rc"
+}
+
 # ------------------------------------------------------------------ dispatch
 
 run_step() {
@@ -1183,6 +1496,7 @@ run_step() {
     diag) cmd_diag ;;
     disk_info) cmd_disk_info ;;
     net_down) cmd_net_down ;;
+    apps_get) cmd_apps_get ;;
     *) die "unknown step $1" ;;
   esac
 }
@@ -1200,10 +1514,11 @@ main() {
       ;;
     pick-build) cmd_pick_build ;;
     status) cmd_status ;;
-    boot) cmd_boot ;;
+    boot) cmd_boot; apps_status ;;
+    app) shift; cmd_app "${1:-}" ;;
     clearsecrets) rm -f "$VARS/tw_inetrec_psk" "$VARS/tw_inetrec_confirm" ;;
     run) shift; run_step "${1:-}"; cmd_status ;;  # from a terminal: inetrec run <step>
-    *) echo "usage: inetrec zip <step> <outfd> <zip> | pick-build | status | boot | run <step>" >&2; exit 2 ;;
+    *) echo "usage: inetrec zip <step> <outfd> <zip> | pick-build | status | boot | app <id> | run <step>" >&2; exit 2 ;;
   esac
 }
 

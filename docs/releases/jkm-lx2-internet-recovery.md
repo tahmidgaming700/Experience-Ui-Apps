@@ -65,8 +65,12 @@ connected, the battery and the clock. The card lists:
 - **Terminal**: TWRP's terminal.
 - **Classic TWRP**: the normal ExperienceTWRP menus (backup, wipe, install, file manager...).
   Finishing an action there returns to this home screen.
-- **Web browser** and **Videos** are shown greyed out under *Coming in the next update*. They
-  do nothing in this version.
+- **Web browser**: a small web browser for reading help pages and searching the web from the
+  recovery (see [Web browser](#web-browser) below). It is a separate download that is kept in
+  memory only. Until its first bundle is published, the row says *Download the browser first:
+  not published yet* and the page explains that it comes with a later update.
+- **Videos** is shown greyed out under *Coming in the next update*. It does nothing in this
+  version.
 
 **Startup** (top bar) opens a small menu: **Restart**, **Restart to recovery**, **Restart to
 fastboot**, **Power off** and **More restart options**. Each one is handled by TWRP's own
@@ -100,6 +104,46 @@ An interrupted download resumes where it stopped.
   time, then TWRP installs it.
 - What this does not protect against: someone who controls this GitHub repository (or GitHub
   itself) publishing a bad manifest. The manifests are not separately signed.
+
+## Web browser
+
+**Not tested on a phone either.** The browser is NetSurf 3.11 (GPL-2.0), its framebuffer
+version, with patches from this repository for this phone: it draws straight on the screen
+(`/dev/graphics/fb0`), reads the touch screen and keys itself, and has a touch mode (tap
+follows a link, drag scrolls, a text field opens the on-screen keyboard; volume keys page up
+and down). Built and checked on a PC only; whether the phone's touch screen and display work
+with it is unknown.
+
+- **Download first.** The browser is not in the recovery image (it would not fit). **Web
+  browser > Download the browser** fetches the *Recovery Apps* bundle (a few MB; the build refuses more than 12 MiB) from
+  this repository's pre-release `jkm-lx2-recovery-apps`. The recovery image carries the exact
+  name, size and SHA-256 of that bundle (`apps.lock`), so only that file is accepted; anything
+  else is deleted before it is unpacked. GitHub's redirect is followed only to GitHub's own
+  download hosts, as for the OS zips. A copy of the same file in `InternetRecovery/` on the
+  microSD card is used instead of downloading, but only after its copy in memory matched the
+  pin. The bundle is unpacked into memory (`/tmp/rapps`, read-only once checked) and is gone
+  after a restart. It needs about 300 MB of free memory.
+- **Open the browser** shows a start page with two search boxes (a web search and an
+  encyclopedia). **Type an address or search** opens an address (`example.org`,
+  `https://...`) or searches for the typed words. **Power** closes the browser and returns to
+  Recovery Utilities; if it stops responding, **hold Power for 3 seconds** and the recovery
+  ends it.
+- **Limits, on purpose:** no JavaScript, no downloads, no `file:` pages (it cannot open the
+  phone's files), no way to accept a certificate error (pages with a bad certificate do not
+  load), web pages only (`http`/`https`), nothing written to the phone: settings, cookies and
+  cache live in RAM (`/tmp/rapps-home`), are wiped each time the browser starts and are gone
+  after a restart. Many modern sites need
+  JavaScript and will look plain or not work; the start page uses sites that work without it.
+- **It never runs as root.** The recovery starts a small launcher (`rapp-run`) that opens the
+  screen and the input devices, then gives up root for good before the browser starts: user
+  10000, only the `inet` group (network sockets), no capabilities, `no_new_privs`, limits on
+  memory, processes and core files. The browser can reach the network and draw on the screen;
+  it cannot write to any partition. When it ends, the recovery ends every process of that user
+  before it uses the screen and the touch screen again; if one cannot be ended, the page says
+  so: restart the recovery before you type a password or erase anything.
+- DNS uses the servers that DHCP gave (the browser asks them directly through c-ares; the
+  recovery has no `resolv.conf`). Connect first, then open the browser: it takes the servers
+  of the network that is up when it opens.
 
 ## You need
 
@@ -243,12 +287,43 @@ GitHub Actions workflow **Internet Recovery JKM-LX2 (erecovery_ramdisk)**
 `scripts/twrp/build-jkm.sh stock|sync|prepare` and the TWRP build. Sources and design notes:
 `twrp/inetrec/README.md`.
 
+The browser bundle has its own workflow, **Recovery Apps JKM-LX2**
+(`.github/workflows/jkm-lx2-recovery-apps.yml`, run by hand; `publish` default off). It builds
+everything from pinned, checksummed sources (curl also GPG-checked) in a digest-pinned Alpine
+container and only ever **adds** files to the pre-release `jkm-lx2-recovery-apps` (an existing
+file is never replaced or deleted, because recovery images that are already out pin it). A
+release takes two steps, in this order:
+
+1. Run **Recovery Apps JKM-LX2** with `publish` on. Its job summary prints the `apps.lock`
+   lines of the new bundle.
+2. Put those lines into `scripts/inetrec/apps.lock` (`status=published`), commit, and check
+   them with `python3 scripts/inetrec/pack_inetrec.py apps-lock --fetch`. Then run **Internet
+   Recovery JKM-LX2** with `publish` on: the new image carries that pin.
+
+The image build never needs the browser build: with the committed `apps.lock` saying
+`status=unpublished` (as now), the image is built and the Web browser page says it is not
+published yet.
+
 ## Licences
 
-TWRP (GPL-3.0) with the patch `twrp/inetrec/patches/0003` (GPL-3.0-or-later), AOSP (Apache-2.0),
+TWRP (GPL-3.0) with the patches `twrp/inetrec/patches/0003` and `0004` (GPL-3.0-or-later), AOSP (Apache-2.0),
 busybox (GPL-2.0), curl (curl licence), wpa_supplicant (BSD-3-Clause), jq (MIT), libnl
 (LGPL-2.1), OpenSSL (Apache-2.0), c-ares (MIT), musl (MIT), Mozilla CA list (MPL-2.0), Inter
 font (SIL Open Font License 1.1; a subset converted to TrueType outlines, which the licence
 allows as a Modified Version, still under the OFL). Texts in
 `InternetRecovery-jkm-lx2-LICENSES.txt` and in the image under `/licenses` and
 `/inetrec/licenses`.
+
+The browser bundle has its own licence file and sources next to it on the
+`jkm-lx2-recovery-apps` pre-release (`recovery-apps-v1-*-LICENSES.txt`,
+`recovery-apps-v1-*-sources.tar` with every upstream tarball, Alpine's musl recipe and patches,
+the patches and the build script), and the same texts inside the bundle under `licenses/`:
+NetSurf and its libraries (GPL-2.0 and MIT), libcurl (curl licence), mbedTLS (Apache-2.0 or
+GPL-2.0-or-later, used here under GPL-2.0-or-later), c-ares (MIT), zlib, libpng, libjpeg-turbo
+(IJG/BSD), FreeType (FTL or GPL-2.0-or-later, used here under GPL-2.0-or-later), expat (MIT),
+musl (MIT; Alpine's package, its exact patches are in the sources), libgcc (GCC runtime library
+exception), DejaVu fonts (free licence, Bitstream Vera derived), and this repository's fbkit,
+rapp-run, libnsfb patch and start page (MIT) and NetSurf patch (GPL-2.0). Written offer: the
+corresponding source of every GPL program in the bundle is the `-sources.tar` file published
+next to it, available from this repository's `jkm-lx2-recovery-apps` pre-release for at least
+three years after the bundle was published (assets there are only ever added, never removed).

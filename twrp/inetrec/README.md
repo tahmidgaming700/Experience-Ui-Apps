@@ -7,6 +7,9 @@ Unofficial, not tested on a phone.
 
 | Path | What |
 |---|---|
+| `patches/0004-gui-runapp.patch` | TWRP GUI action `runapp <id>` (applied after 0003): lends the screen to a Recovery App and takes it back. Main thread only, refused while any action or operation runs; forks `/inetrec/bin/busybox sh /inetrec/bin/inetrec app <id>` (fixed argv and environment, own session, every other fd closed, output to `/tmp/inetrec/app.log` 0600) and waits; Power held 3 s kills the app's process group; then restores the framebuffer mode (`FBIOPUT_VSCREENINFO`, FORCE), reopens input (`ev_exit`/`ev_init`, touch state reset), unblanks and redraws. Result in `tw_inetrec_app_rc` |
+| `apps/fbkit/` | MIT. `fbkit.c/.h`: fbdev + evdev access for apps (inherited fds, input chosen by capability bits, no grab; protocol A/B touch; Power = quit). `rapp-run.c`: the static launcher (fixed app table, refuses unless run as root on root-owned, non-writable files; opens fb and input, then `setgroups({3003})`, `setresgid/setresuid(10000)`, checks it cannot regain root, `no_new_privs`, rlimits, clean environment, `execve`). `fbprobe.c`: a screen/touch test app |
+| `apps/netsurf/` | GPL-2.0 patches for NetSurf 3.11: `libnsfb-linux-surface.patch` (surface "linux" on fbkit) and `netsurf-recovery.patch` (touch mode, keyboard fixes, no `file:` fetcher, no certificate override, http/https only, `dns_servers` option for c-ares); `start.html`, the local start page |
 | `patches/0003-gui-exportvar-importvar.patch` | TWRP GUI actions `exportvar`/`importvar`: copy a `tw_inetrec_*` variable to `/tmp/inetrec/vars/<name>` (0600) and read `<name>.out` back, so user input never reaches a shell command line or recovery.log |
 | `theme/inetrec.xml` | The pages: the "Recovery Utilities" home `main2` (top bar with title, Startup menu, network, battery and clock; one card of rows), Disk tools, Restore from backup, Network, Repair and diagnostics, Wi-Fi, build list, confirmations, updater screen. Templates `inetrec_frame` (wallpaper + top bar + navbar) and `inetrec_window` (the card). TWRP's own home page is renamed `twrp_main` ("Classic TWRP") |
 | `theme/images/`, `theme/fonts/`, `theme/assets.json` | Generated wallpaper, card, icons and the Inter subset (committed). `assets.json` lists every file with size and sha256 and the generator's Pillow/fontTools versions; `pack_inetrec.py` refuses files that do not match it, and the total is capped at 400 KiB |
@@ -28,8 +31,8 @@ bytes. The build workflow installs exactly those versions (hash-pinned,
 `ui_assets.py check --strict --inter /usr/share/fonts/opentype/inter`, where any skipped
 comparison is a failure, so every committed picture and font is proven to come from the generator.
 `scripts/inetrec/preview_inetrec.py TWRES OUTDIR` draws PC sketches of the pages (layout only;
-not screenshots of a phone). The "Web browser" and "Videos" rows are shown disabled with
-"Coming in the next update" and have no action.
+not screenshots of a phone). The "Videos" row is shown disabled with "Coming in the next
+update" and has no action; "Web browser" opens the `inetrec_web` page (below).
 
 Tools (`curl`, `wpa_supplicant`, `wpa_cli`, `wpa_passphrase`, `jq`, `busybox`, CA bundle) are
 built by `scripts/inetrec/build-tools.sh` (static arm64, Alpine 3.20, pinned sources) and added
@@ -73,6 +76,58 @@ TWRP's console and progress bar through the normal `flash` action).
 - Public images use `branding/logo.png` (`pack_inetrec.py check --default-logo`). For a personal
   copy with another logo: `pack_inetrec.py relogo IN.img OUT.img --logo FILE`.
 
+## Recovery Apps (web browser)
+
+Not tested on a phone. The browser is not in the image: it is a separate bundle,
+`recovery-apps-v<N>-<sha12>.tar.xz` on the pre-release `jkm-lx2-recovery-apps`, built by
+`.github/workflows/jkm-lx2-recovery-apps.yml` with `scripts/inetrec/build-apps.sh` (Alpine
+container pinned by digest; every source tarball pinned by sha256 (taken from upstream, or from
+Alpine's distfiles mirror only when that copy has the same sha256; `.json` records which), curl
+also by its GPG signature with the key in `scripts/inetrec/keys/`; musl is Alpine's package and
+its exact Alpine recipe and patches, from the aports commit recorded in the package and checked
+against the recipe's sha512sums, go into the sources; static arm64, no build paths; gates: libcurl with c-ares and
+mbedTLS and only http/https, no links/devices/setuid bits, a licence for every component, at
+most 12 MiB). Next to each bundle: `.json` (versions, sizes, sha256 of every file),
+`-LICENSES.txt` and `-sources.tar` (corresponding source). Publishing only adds files
+(`scripts/ci/publish-assets-addonly.sh`): a published asset is never replaced or deleted,
+because images that are already out pin it.
+
+The image pins one bundle in `scripts/inetrec/apps.lock` (committed; copied to
+`/inetrec/etc/apps.lock`; `pack_inetrec.py` checks it is the repository file and well formed;
+`pack_inetrec.py apps-lock --fetch` downloads the pinned bundle and checks size and SHA-256).
+`status=unpublished` (now) names nothing: the image builds without the bundle and the Web
+browser page says *Download the browser first: not published yet*. Release order:
+
+1. run the Recovery Apps workflow with `publish` on; its job summary prints the `apps.lock` lines;
+2. commit them to `scripts/inetrec/apps.lock` and run the Internet Recovery workflow with
+   `publish` on.
+
+Engine (`inetrec`): `apps_get` (step zip) checks the free memory, takes a matching copy from
+`InternetRecovery/` on the microSD card only after its copy in RAM matched the pin (else
+downloads with `--max-filesize`, `--max-redirs 0`, the redirect checked by hand as for OS zips),
+checks size and SHA-256, checks the listing (only files and directories under `root/`, no hard
+links, no setuid/setgid/sticky bits, safe names, total size within the pin), unpacks into a
+sized tmpfs `/tmp/rapps` (0755, nosuid, nodev; no fallback: without that tmpfs nothing is
+downloaded), refuses anything that is not a directory or a file with one link before it owns
+it by root and removes group/other write, requires `.recovery-apps/version`, remounts it
+read-only (and checks that it is) and records the SHA-256 in `/tmp/inetrec/apps-ok`. Neither
+`apps_get` nor `app` goes on while a process of the app user (uid 10000) is alive. `app <id>`
+(run by `runapp`, fixed table `browser`, `fbprobe`) refuses unless that record matches the pin,
+first writes a message for this run into `tw_inetrec_err` (so the page afterwards never shows an
+older one), recreates the app's home
+`/tmp/rapps-home` (10000:10000, 0700) with NetSurf's `Choices` (start page or the typed
+address/search, DNS servers from DHCP, the image's CA bundle, no JavaScript, no disc cache,
+fonts from the bundle), sets `oom_score_adj` 1000 and runs the bundle's `rapp-run`, which
+drops root before the browser starts (uid/gid 10000, only the `inet` group, no capabilities,
+`NO_NEW_PRIVS`, at most 8 processes, address space = free memory minus 512 MiB within
+256 MiB..1 GiB, every other fd closed); its exit code becomes the text on the page. The typed
+text reaches the engine through `exportvar`, never a command line. After the app ends, `runapp`
+kills every process of uid 10000 (a helper that drops to that uid, checks it has no
+capabilities left and sends SIGKILL to -1) until `/proc` shows none, so an app that left its
+process group cannot keep the screen or the touch panel; if one stays, the page says to restart
+the recovery and no app starts again (`tw_inetrec_app_left`). `rapp-run --reap` does the same
+for the engine.
+
 ## Wi-Fi start-up
 
 Read from the stock JKM 9.1.0.373 firmware (`scripts/twrp/jkm_stock.py fetch`/`erecovery`; files
@@ -114,3 +169,15 @@ They also check the home page rows and the Startup menu, the theme assets agains
 validator contract, the size gate, the branding denylist and a repository-wide check that the
 desktop OS whose recovery inspired the layout is not named; a regeneration test of the images
 runs only with the Pillow version recorded in `assets.json` (CI's `check --strict` always runs it).
+
+`python3 -m unittest discover -s tests/twrp -p 'test_recovery_apps.py' -v`: fbkit against a
+file framebuffer and FIFO input, the launcher (as root: uid/gid 10000, groups {3003}, no
+capabilities, `no_new_privs`, rlimits, fds 0-5 only, clean environment; refusals for a writable
+or foreign-owned app or home; with CAP_SETUID dropped from the bounding set it stops before
+`exec`), the `runapp` block of patch 0004 compiled into a harness with fake TWRP objects
+(refusals, environment, session, log, framebuffer restore, input reset, Power hold kills the
+process group), the NetSurf patches' content, the engine's `apps_get`/`app` against fake bundles
+(hostile listings, wrong size/SHA-256, low memory, microSD copy, redirect host) and the theme
+and workflows. Optional: `TWRP_SRC=<android-11 tree>` applies 0003+0004,
+`NETSURF_SRC=<netsurf-all-3.11>` applies the NetSurf patches, `RECOVERY_APPS_BUNDLE=<.tar.xz
+from build-apps.sh>` runs the engine's checks on a real bundle.

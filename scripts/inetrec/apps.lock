@@ -1,0 +1,17 @@
+# Recovery Apps bundle (the web browser) pinned for Internet Recovery.
+# pack_inetrec.py copies this file to /inetrec/etc/apps.lock in the image; the engine downloads
+# exactly the file named here and refuses it unless size and SHA-256 match. The image build only
+# checks this file; it never pins anything from the network.
+#
+# Release sequence (twrp/inetrec/README.md): run .github/workflows/jkm-lx2-recovery-apps.yml
+# with publish, paste the lines it prints into this file (status=published), commit, then build
+# and publish the recovery image again. Until then the Web browser row says
+# "Download the browser first: not published yet".
+format=1
+status=unpublished
+version=1
+name=
+url=
+bytes=
+sha256=
+unpacked_bytes=

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Recovery browser</title>
+<style>
+body { margin: 0; background: #10131c; color: #e8ebf3; font-family: sans-serif; font-size: 100%; }
+.top { background: #1b2030; padding: 0.9em 1em 0.8em 1em; border-bottom: 2px solid #2c3550; }
+h1 { font-size: 1.5em; margin: 0; font-weight: bold; }
+.sub { color: #8e96ad; margin-top: 0.3em; }
+.box { margin: 1.2em 1em 0 1em; padding: 1em; background: #1b2030; border: 1px solid #2c3550; }
+h2 { font-size: 1.15em; margin: 0 0 0.6em 0; }
+input.q { width: 96%; font-size: 1.2em; padding: 0.4em; border: 2px solid #5b7cfa; background: #ffffff; color: #000000; }
+input.go { font-size: 1.15em; padding: 0.35em 1.2em; margin-top: 0.6em; background: #5b7cfa; color: #ffffff; border: 0; }
+p, li { line-height: 1.45; }
+.hint { color: #8e96ad; font-size: 0.95em; }
+a { color: #9db2ff; }
+</style>
+</head>
+<body>
+<div class="top">
+<h1>Recovery browser</h1>
+<div class="sub">Part of Internet Recovery. Simple web pages only: no scripts, no downloads.</div>
+</div>
+
+<div class="box">
+<h2>Search the web</h2>
+<form method="get" action="https://html.duckduckgo.com/html/">
+<input class="q" type="text" name="q" value="">
+<br><input class="go" type="submit" value="Search">
+</form>
+<p class="hint">Results from the DuckDuckGo HTML page.</p>
+</div>
+
+<div class="box">
+<h2>Search the encyclopedia</h2>
+<form method="get" action="https://en.m.wikipedia.org/w/index.php">
+<input class="q" type="text" name="search" value="">
+<br><input class="go" type="submit" value="Search">
+</form>
+<p class="hint">Articles from Wikipedia (mobile pages).</p>
+</div>
+
+<div class="box">
+<h2>How to use it</h2>
+<ul>
+<li>Tap a box to type: the keyboard opens at the bottom. Tap Return to go.</li>
+<li>Drag the page with a finger to scroll. The volume keys scroll a page at a time.</li>
+<li>Type an address in the bar at the top (for example https://example.org).</li>
+<li>Press the Power key to close the browser and go back to Recovery Utilities.</li>
+<li>If the browser stops answering, hold Power for 3 seconds.</li>
+</ul>
+<p class="hint">Pages that need scripts (video sites, web mail, maps, most log-ins) do not
+work here. Nothing you do in this browser is saved after a restart.</p>
+</div>
+</body>
+</html>

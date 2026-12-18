@@ -1297,7 +1297,7 @@ class Theme(unittest.TestCase):
         rows = {label: acts for label, acts, _b in self.rows(self.page("main2")) if label}
         want = {"Reinstall system": "inetrec_step", "Restore from backup": "inetrec_backup_hub",
                 "Disk tools": "inetrec_disk", "Network": "inetrec_net", "Repair and diagnostics": "inetrec_repair",
-                "Terminal": "terminalcommand", "Classic TWRP": "twrp_main"}
+                "Terminal": "terminalcommand", "Classic TWRP": "twrp_main", "Web browser": "inetrec_web"}
         self.assertEqual(set(rows), set(want))
         for label, target in want.items():
             self.assertEqual(rows[label][-1], ("page", target), label)
@@ -1335,7 +1335,7 @@ class Theme(unittest.TestCase):
                 vals = [pl.get(k) for k in ("x", "y", "w", "h")]
                 if all(v and v.isdigit() for v in vals):
                     touch.append(tuple(map(int, vals)))
-        for label in ("Web browser", "Videos"):
+        for label in ("Videos",):
             t = texts[label]
             self.assertGreater(self.num(t, "y"), self.num(texts["Coming in the next update"], "y"))
             x, y = self.num(t, "x"), self.num(t, "y")
@@ -1343,6 +1343,8 @@ class Theme(unittest.TestCase):
             self.assertEqual(hit, [], label)
         for icon in ("inetrec_ic_web", "inetrec_ic_video"):
             self.assertIn(icon.encode(), self.xml)
+        # the Web browser row is above "Coming in the next update" and opens its page
+        self.assertLess(self.num(texts["Web browser"], "y"), self.num(texts["Coming in the next update"], "y"))
 
     def test_startup_menu(self):
         frame = next(t for t in self.root.iter("template") if t.get("name") == "inetrec_frame")
@@ -1521,7 +1523,8 @@ class Packing(unittest.TestCase):
                 cpio_entry(4, 0o040755, "twres/images"),
                 cpio_entry(5, 0o100750, "init.recovery.kirin710.rc", b"on boot\n    start fixlinks\n"),
                 cpio_entry(6, 0o040755, "system"), cpio_entry(7, 0o040755, "system/bin"),
-                cpio_entry(8, 0o100755, "system/bin/recovery", b"TWRP exportvar importvar /tmp/inetrec/vars"),
+                cpio_entry(8, 0o100755, "system/bin/recovery",
+                           b"TWRP exportvar importvar /tmp/inetrec/vars runapp /tmp/inetrec/app.log"),
                 cpio_entry(9, 0o040755, "licenses")]
         for i, n in enumerate(("GPL-2.0.txt", "LGPL-2.1.txt", "Apache-2.0.txt")):
             ents.append(cpio_entry(20 + i, 0o100644, "licenses/" + n, b"licence"))
@@ -1554,6 +1557,8 @@ class Packing(unittest.TestCase):
         pack.main(["pack", self.base, out, "--tools", self.tools, "--build-epoch", "1800000000"])
         rep = pack.check_image(out, self.tools, default_logo=True)
         self.assertTrue(rep["recovery_has_exportvar_importvar"])
+        self.assertTrue(rep["recovery_has_runapp"])
+        self.assertEqual(rep["apps_lock"]["status"], pack.parse_apps_lock(slurp(pack.APPS_LOCK))["status"])
         self.assertLessEqual(rep["image_bytes"], 33554432)
         _o, _h, _rd, ents = pack.ss.read_image(out)
         by = {e[1].decode(): e for e in ents}
@@ -1561,6 +1566,7 @@ class Packing(unittest.TestCase):
         self.assertIn(b'<xmlfile name="inetrec.xml"/>', by["twres/ui.xml"][2])
         self.assertTrue(by["init.recovery.kirin710.rc"][2].endswith(b"import /init.inetrec.rc\n"))
         self.assertEqual(by["inetrec/etc/build-epoch"][2], b"1800000000\n")
+        self.assertEqual(by["inetrec/etc/apps.lock"][2], slurp(pack.APPS_LOCK, "rb"))
         self.assertEqual(by["inetrec/bin/inetrec"][0][1], 0o100755)
         self.assertEqual(by["inetrec/ui/empty"][0][1], 0o040755)
         with zipfile.ZipFile(io.BytesIO(by["inetrec/engine/verify.zip"][2])) as z:
@@ -1601,16 +1607,32 @@ class Packing(unittest.TestCase):
         self.assertIn("test $((33554432 - size)) -ge 2097152", slurp(WORKFLOW))
 
     def test_unpatched_recovery_refused(self):
-        _o, h, _rd, ents = pack.ss.read_image(self.base)
+        for rec in (b"TWRP", b"TWRP exportvar importvar /tmp/inetrec/vars"):  # no 0003; 0003 without 0004
+            _o, h, _rd, ents = pack.ss.read_image(self.base)
+            for e in ents:
+                if e[1] == b"system/bin/recovery":
+                    e[2] = rec
+            rd = gzip.compress(pack.ss.write_cpio(ents), mtime=0)
+            unpatched = os.path.join(self.d, "unpatched.img")
+            with open(unpatched, "wb") as f:
+                f.write(pack.bootimg.build(slurp(self.base, "rb"), rd))
+            with self.assertRaises(SystemExit):
+                pack.main(["pack", unpatched, os.path.join(self.d, "o.img"), "--tools", self.tools])
+
+    def test_apps_lock_must_be_the_repo_file(self):
+        out = os.path.join(self.d, "out.img")
+        pack.main(["pack", self.base, out, "--tools", self.tools, "--build-epoch", "1800000000"])
+        _o, h, _rd, ents = pack.ss.read_image(out)
         for e in ents:
-            if e[1] == b"system/bin/recovery":
-                e[2] = b"TWRP"
+            if e[1] == b"inetrec/etc/apps.lock":
+                e[2] = re.sub(rb"status=\w+", b"status=x", e[2])
         rd = gzip.compress(pack.ss.write_cpio(ents), mtime=0)
-        unpatched = os.path.join(self.d, "unpatched.img")
-        with open(unpatched, "wb") as f:
-            f.write(pack.bootimg.build(slurp(self.base, "rb"), rd))
-        with self.assertRaises(SystemExit):
-            pack.main(["pack", unpatched, os.path.join(self.d, "o.img"), "--tools", self.tools])
+        bad = os.path.join(self.d, "badlock.img")
+        with open(bad, "wb") as f:
+            f.write(pack.bootimg.build(slurp(out, "rb"), rd))
+        with self.assertRaises(SystemExit) as cm:
+            pack.check_image(bad, self.tools)
+        self.assertIn("apps.lock", str(cm.exception))
 
     def test_too_big_refused(self):
         with open(f"{self.tools}/curl", "ab") as f:

@@ -151,9 +151,11 @@ done
 "$OUT/curl" --version | grep -qi 'openssl' || { log "curl without OpenSSL"; exit 1; }
 "$OUT/jq" -n '1+1' | grep -qx 2
 "$OUT/wpa_passphrase" test 12345678 | grep -q 'psk='
-for a in sh udhcpc ip sha256sum unzip date dd stat timeout nslookup od pidof dmesg find mount umount; do
+for a in sh udhcpc ip sha256sum unzip date dd stat timeout nslookup od pidof dmesg find mount umount xzcat tar chown id; do
   "$OUT/busybox" --list | grep -qx "$a" || { log "busybox lacks applet $a"; exit 1; }
 done
+# the Recovery Apps check refuses hard links with find -links (an unknown option must not pass)
+"$OUT/busybox" find "$OUT/busybox" -type f -links +0 | grep -q busybox || { log "busybox find lacks -links"; exit 1; }
 
 {
   printf '{\n  "alpine": "%s",\n' "$(cat /etc/alpine-release)"

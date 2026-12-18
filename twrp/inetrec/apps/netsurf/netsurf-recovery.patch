@@ -1,0 +1,429 @@
+NetSurf 3.11 (netsurf-all-3.11) for the Internet Recovery "Recovery Apps" (JKM-LX2, unofficial).
+Licence: GPL-2.0-only, like NetSurf. Apply with patch -p1 in netsurf-all-3.11/.
+ - no file: fetcher (the phone's files cannot be opened); resource: pages come from memory
+   (frontends/framebuffer/fetch.c get_resource_data), plus resource:start.html;
+ - a certificate error can never be overridden (urldb cert permissions always false);
+ - option dns_servers -> CURLOPT_DNS_SERVERS (libcurl with c-ares; the recovery has no
+   resolv.conf), and libcurl limited to http/https;
+ - option fb_touch: drag scrolls the page, a tap is press + click, a text field or the
+   address bar opens the on-screen keyboard, Return or a scroll hides it;
+ - on-screen keyboard: '/', '\\' and ''' typed the wrong characters; a "Hide" key a finger can hit.
+Power = quit is done by the libnsfb linux surface (NSFB_CONTROL_QUIT).
+---
+--- a/netsurf/content/fetch.c
++++ b/netsurf/content/fetch.c
+@@ -298,10 +298,8 @@
+ 		return ret;
+ 	}
+ 
+-	ret = fetch_file_register();
+-	if (ret != NSERROR_OK) {
+-		return ret;
+-	}
++	/* Internet Recovery: no file: fetcher. The browser cannot open the phone's files;
++	 * resource: pages are served from memory (frontends/framebuffer/fetch.c). */
+ 
+ 	ret = fetch_resource_register();
+ 	if (ret != NSERROR_OK) {
+--- a/netsurf/content/urldb.c
++++ b/netsurf/content/urldb.c
+@@ -3477,7 +3477,9 @@
+ 
+ 	h = (struct host_part *)p;
+ 
+-	h->permit_invalid_certs = permit;
++	/* Internet Recovery: a certificate error is never overridden */
++	(void)permit;
++	h->permit_invalid_certs = false;
+ }
+ 
+ 
+@@ -3499,7 +3501,9 @@
+ 
+ 	h = (const struct host_part *)p;
+ 
+-	return h->permit_invalid_certs;
++	/* Internet Recovery: certificates are always verified */
++	(void)h;
++	return false;
+ }
+ 
+ 
+--- a/netsurf/desktop/options.h
++++ b/netsurf/desktop/options.h
+@@ -141,6 +141,9 @@
+ /** ca-path location */
+ NSOPTION_STRING(ca_path, NULL)
+ 
++/** DNS servers for libcurl (c-ares), comma separated addresses (Internet Recovery) */
++NSOPTION_STRING(dns_servers, NULL)
++
+ /** Cookie file location */
+ NSOPTION_STRING(cookie_file, NULL)
+ 
+--- a/netsurf/content/fetchers/curl.c
++++ b/netsurf/content/fetchers/curl.c
+@@ -2063,6 +2063,20 @@
+ 		NSLOG(netsurf, INFO, "ca_path: '%s'", nsoption_charp(ca_path));
+ 		SETOPT(CURLOPT_CAPATH, nsoption_charp(ca_path));
+ 	}
++	/* Internet Recovery: the recovery has no resolv.conf; it passes the servers it got by
++	 * DHCP. Only a libcurl without c-ares refuses here; a bad address shows at the first lookup. */
++	if (nsoption_charp(dns_servers) && strcmp(nsoption_charp(dns_servers), "")) {
++		NSLOG(netsurf, INFO, "dns_servers: '%s'", nsoption_charp(dns_servers));
++		code = curl_easy_setopt(fetch_blank_curl, CURLOPT_DNS_SERVERS,
++					nsoption_charp(dns_servers));
++		if (code != CURLE_OK) {
++			NSLOG(netsurf, ERROR, "dns_servers not set: %s (libcurl needs c-ares)",
++			      curl_easy_strerror(code));
++		}
++	}
++	/* Internet Recovery: web pages only */
++	SETOPT(CURLOPT_PROTOCOLS_STR, "http,https");
++	SETOPT(CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+ 
+ #if LIBCURL_VERSION_NUM < 0x073800
+ 	/*
+--- a/netsurf/content/fetchers/resource.c
++++ b/netsurf/content/fetchers/resource.c
+@@ -56,6 +56,7 @@
+ 	"credits.html",
+ 	"licence.html",
+ 	"welcome.html",
++	"start.html",
+ 	"favicon.ico",
+ 	"default.ico",
+ 	"netsurf.png",
+--- a/netsurf/frontends/framebuffer/fetch.c
++++ b/netsurf/frontends/framebuffer/fetch.c
+@@ -90,11 +90,60 @@
+ 	return "text/html";
+ }
+ 
++/**
++ * Internet Recovery: resource: pages come from memory, because this build has no file:
++ * fetcher. The file is read from the resource path (read-only, in the verified bundle).
++ */
++static nserror get_resource_data(const char *path, const uint8_t **data, size_t *data_len)
++{
++	char buf[PATH_MAX];
++	char *found;
++	FILE *f;
++	long len;
++	uint8_t *mem;
++
++	if (strcmp(path, "favicon.ico") == 0)
++		path = "favicon.png";
++	found = filepath_sfind(respaths, buf, path);
++	if (found == NULL)
++		return NSERROR_NOT_FOUND;
++	f = fopen(found, "rb");
++	if (f == NULL)
++		return NSERROR_NOT_FOUND;
++	if (fseek(f, 0, SEEK_END) != 0 || (len = ftell(f)) < 0 || len > 4 * 1024 * 1024
++	    || fseek(f, 0, SEEK_SET) != 0) {
++		fclose(f);
++		return NSERROR_NOT_FOUND;
++	}
++	mem = malloc(len > 0 ? (size_t)len : 1);
++	if (mem == NULL) {
++		fclose(f);
++		return NSERROR_NOMEM;
++	}
++	if (len > 0 && fread(mem, 1, (size_t)len, f) != (size_t)len) {
++		free(mem);
++		fclose(f);
++		return NSERROR_NOT_FOUND;
++	}
++	fclose(f);
++	*data = mem;
++	*data_len = (size_t)len;
++	return NSERROR_OK;
++}
++
++static nserror release_resource_data(const uint8_t *data)
++{
++	free((void *)data);
++	return NSERROR_OK;
++}
++
+ /* table for fetch operations */
+ static struct gui_fetch_table fetch_table = {
+ 	.filetype = fetch_filetype,
+ 
+ 	.get_resource_url = get_resource_url,
++	.get_resource_data = get_resource_data,
++	.release_resource_data = release_resource_data,
+ };
+ 
+ struct gui_fetch_table *framebuffer_fetch_table = &fetch_table;
+--- a/netsurf/frontends/framebuffer/options.h
++++ b/netsurf/frontends/framebuffer/options.h
+@@ -41,6 +41,9 @@
+ NSOPTION_STRING(fb_toolbar_layout, NULL)
+ /** enable on screen keyboard */
+ NSOPTION_BOOL(fb_osk, false)
++/** touch screen: drag scrolls the page, a tap is a click, text fields open the keyboard
++ *  (Internet Recovery) */
++NSOPTION_BOOL(fb_touch, false)
+ 
+ /***** font options *****/
+ 
+--- a/netsurf/frontends/framebuffer/fbtk.h
++++ b/netsurf/frontends/framebuffer/fbtk.h
+@@ -609,4 +609,10 @@
+  */
+ void map_osk(void);
+ 
++/** Internet Recovery (touch): show the on screen keyboard unless it is up already. */
++void map_osk_if_hidden(void);
++
++/** Internet Recovery (touch): hide the on screen keyboard. */
++void unmap_osk(void);
++
+ #endif
+--- a/netsurf/frontends/framebuffer/fbtk/osk.c
++++ b/netsurf/frontends/framebuffer/fbtk/osk.c
+@@ -85,10 +85,10 @@
+ 	{ 175,  30,  20,  15, "k", NSFB_KEY_k},
+ 	{ 195,  30,  20,  15, "l", NSFB_KEY_l},
+ 	{ 215,  30,  20,  15, ";", NSFB_KEY_SEMICOLON},
+-	{ 235,  30,  20,  15, "'", NSFB_KEY_l},
++	{ 235,  30,  20,  15, "'", NSFB_KEY_QUOTE},
+ 	{ 255,  30,  20,  15, "#", NSFB_KEY_HASH},
+ 	{   0,  45,  25,  15, "\xe2\x87\xa7", NSFB_KEY_LSHIFT},
+-	{  25,  45,  20,  15, "\\", NSFB_KEY_SLASH},
++	{  25,  45,  20,  15, "\\", NSFB_KEY_BACKSLASH},
+ 	{  45,  45,  20,  15, "z", NSFB_KEY_z},
+ 	{  65,  45,  20,  15, "x", NSFB_KEY_x},
+ 	{  85,  45,  20,  15, "c", NSFB_KEY_c},
+@@ -98,7 +98,7 @@
+ 	{ 165,  45,  20,  15, "m", NSFB_KEY_m},
+ 	{ 185,  45,  20,  15, ",", NSFB_KEY_COMMA},
+ 	{ 205,  45,  20,  15, ".", NSFB_KEY_PERIOD},
+-	{ 225,  45,  20,  15, "/", NSFB_KEY_BACKSLASH},
++	{ 225,  45,  20,  15, "/", NSFB_KEY_SLASH},
+ 	{ 245,  45,  55,  15, "\xe2\x87\xa7", NSFB_KEY_RSHIFT},
+ 	{  40,  67, 185,  15, "", NSFB_KEY_SPACE},
+ 	{ 250,  60,  20,  15, "\xe2\x96\xb2", NSFB_KEY_UP},
+@@ -108,6 +108,7 @@
+ };
+ 
+ static fbtk_widget_t *osk;
++static bool osk_shown;
+ 
+ static int
+ osk_close(fbtk_widget_t *widget, fbtk_callback_info *cbi)
+@@ -116,6 +117,7 @@
+ 		return 0;
+ 
+ 	fbtk_set_mapping(osk, false);
++	osk_shown = false;
+ 
+ 	return 0;
+ }
+@@ -130,6 +132,10 @@
+ 	event.value.keycode = kbd_button->keycode;
+ 	fbtk_input(widget, &event);
+ 
++	/* Internet Recovery: Return ends the typing, so the keyboard goes away */
++	if (kbd_button->keycode == NSFB_KEY_RETURN && cbi->event->type == NSFB_EVENT_KEY_UP)
++		unmap_osk();
++
+ 	return 0;
+ }
+ 
+@@ -173,15 +179,19 @@
+ 		fbtk_set_text(widget, kbdbase[kloop].t);
+ 	}
+ 
+-	widget = fbtk_create_button(osk,
+-			fbtk_get_width(osk) - furniture_width,
+-			fbtk_get_height(osk) - furniture_width,
+-			furniture_width,
+-			furniture_width,
+-			FB_FRAME_COLOUR,
+-			&osk_image,
+-			osk_close,
+-			NULL);
++	/* Internet Recovery: a close key a finger can hit (the free space left of the space
++	 * bar) instead of the 18 pixel button in the corner */
++	(void)furniture_width;
++	widget = fbtk_create_text_button(osk,
++					 0,
++					 (67 * ww) / maxx,
++					 (40 * ww) / maxx,
++					 (15 * ww) / maxx,
++					 FB_FRAME_COLOUR,
++					 FB_COLOUR_BLACK,
++					 osk_close,
++					 NULL);
++	fbtk_set_text(widget, "Hide");
+ }
+ 
+ /* exported function documented in fbtk.h */
+@@ -190,6 +200,25 @@
+ {
+ 	fbtk_set_zorder(osk, INT_MIN);
+ 	fbtk_set_mapping(osk, true);
++	osk_shown = true;
++}
++
++/* exported function documented in fbtk.h */
++void
++map_osk_if_hidden(void)
++{
++	if (osk != NULL && !osk_shown)
++		map_osk();
++}
++
++/* exported function documented in fbtk.h */
++void
++unmap_osk(void)
++{
++	if (osk != NULL && osk_shown) {
++		fbtk_set_mapping(osk, false);
++		osk_shown = false;
++	}
+ }
+ 
+ /*
+--- a/netsurf/frontends/framebuffer/fbtk/text.c
++++ b/netsurf/frontends/framebuffer/fbtk/text.c
+@@ -28,6 +28,7 @@
+ #include <libnsfb_event.h>
+ 
+ #include "utils/log.h"
++#include "utils/nsoption.h"
+ #include "netsurf/browser_window.h"
+ #include "netsurf/plotters.h"
+ 
+@@ -510,6 +511,10 @@
+ 
+ 	fbtk_request_redraw(widget);
+ 
++	/* Internet Recovery: typing on a touch screen needs the on screen keyboard */
++	if (nsoption_bool(fb_touch))
++		map_osk_if_hidden();
++
+ 	return 0;
+ }
+ 
+--- a/netsurf/frontends/framebuffer/gui.c
++++ b/netsurf/frontends/framebuffer/gui.c
+@@ -95,6 +95,16 @@
+ 	bool grabbed_pointer;
+ } gui_drag;
+ 
++/* Internet Recovery (option fb_touch): a finger that moves more than TOUCH_SLOP pixels
++ * scrolls the page (or the scrollable box under it) instead of selecting text; a tap is
++ * sent to the page as press + click where the finger was lifted. */
++#define TOUCH_SLOP 16
++static struct {
++	bool scrolling;
++	int sx, sy;      /* where the finger went down (widget pixels) */
++	int lx, ly;      /* last position while scrolling */
++} touch_drag;
++
+ 
+ /**
+  * Cause an abnormal program termination.
+@@ -673,6 +683,16 @@
+ 	case NSFB_EVENT_KEY_DOWN:
+ 		switch (cbi->event->value.keycode) {
+ 		case NSFB_KEY_MOUSE_1:
++			if (nsoption_bool(fb_touch)) {
++				gui_drag.state = GUI_DRAG_PRESSED;
++				gui_drag.button = 1;
++				gui_drag.x = x;
++				gui_drag.y = y;
++				touch_drag.scrolling = false;
++				touch_drag.sx = cbi->x;
++				touch_drag.sy = cbi->y;
++				break;
++			}
+ 			browser_window_mouse_click(gw->bw,
+ 					BROWSER_MOUSE_PRESS_1, x, y);
+ 			gui_drag.state = GUI_DRAG_PRESSED;
+@@ -719,6 +739,25 @@
+ 
+ 		switch (cbi->event->value.keycode) {
+ 		case NSFB_KEY_MOUSE_1:
++			if (nsoption_bool(fb_touch)) {
++				if (touch_drag.scrolling) {
++					/* end of a scroll: no click */
++					touch_drag.scrolling = false;
++					if (gui_drag.grabbed_pointer) {
++						fbtk_tgrab_pointer(widget);
++						gui_drag.grabbed_pointer = false;
++					}
++					gui_drag.state = GUI_DRAG_NONE;
++					break;
++				}
++				if (gui_drag.state != GUI_DRAG_PRESSED)
++					break;
++				gui_drag.state = GUI_DRAG_NONE;
++				browser_window_mouse_click(gw->bw,
++						BROWSER_MOUSE_PRESS_1, x, y);
++				mouse = BROWSER_MOUSE_CLICK_1;
++				break;
++			}
+ 			if (gui_drag.state == GUI_DRAG_DRAG) {
+ 				/* End of a drag, rather than click */
+ 
+@@ -813,6 +852,34 @@
+ 	int x = cbi->x + bwidget->scrollx;
+ 	int y = cbi->y + bwidget->scrolly;
+ 
++	if (nsoption_bool(fb_touch)) {
++		if (gui_drag.state == GUI_DRAG_PRESSED && !touch_drag.scrolling &&
++		    (abs(cbi->x - touch_drag.sx) > TOUCH_SLOP ||
++		     abs(cbi->y - touch_drag.sy) > TOUCH_SLOP)) {
++			touch_drag.scrolling = true;
++			touch_drag.lx = touch_drag.sx;
++			touch_drag.ly = touch_drag.sy;
++			/* the keyboard covers the page; it would be scrolled with it */
++			unmap_osk();
++			gui_drag.grabbed_pointer = fbtk_tgrab_pointer(widget);
++		}
++		if (touch_drag.scrolling) {
++			int dx = touch_drag.lx - cbi->x;
++			int dy = touch_drag.ly - cbi->y;
++			touch_drag.lx = cbi->x;
++			touch_drag.ly = cbi->y;
++			if ((dx != 0 || dy != 0) &&
++			    browser_window_scroll_at_point(gw->bw, gui_drag.x,
++					gui_drag.y, dx, dy) == false) {
++				if (dy != 0)
++					widget_scroll_y(gw, dy, false);
++				if (dx != 0)
++					widget_scroll_x(gw, dx, false);
++			}
++		}
++		return 0;
++	}
++
+ 	if (gui_drag.state == GUI_DRAG_PRESSED &&
+ 			(abs(x - gui_drag.x) > 5 ||
+ 			 abs(y - gui_drag.y) > 5)) {
+@@ -1167,6 +1234,9 @@
+ 	nsurl *url;
+ 	nserror error;
+ 
++	if (nsoption_bool(fb_touch))
++		unmap_osk();
++
+ 	error = nsurl_create(text, &url);
+ 	if (error != NSERROR_OK) {
+ 		fb_warn_user("Errorcode:", messages_get_errorcode(error));
+@@ -2095,6 +2165,10 @@
+ 	fbtk_set_caret(g->browser, true, x, y, height,
+ 			gui_window_remove_caret_cb);
+ 
++	/* Internet Recovery: a text field of the page has the caret: show the keyboard */
++	if (nsoption_bool(fb_touch))
++		map_osk_if_hidden();
++
+ 	/* redraw new caret pos */
+ 	fb_queue_redraw(g->browser,
+ 			x - bwidget->scrollx,

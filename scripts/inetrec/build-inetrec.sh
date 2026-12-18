@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
-# Build Internet Recovery for the Huawei Y9 2019 (JKM-LX2): ExperienceTWRP + patch 0003 +
+# Build Internet Recovery for the Huawei Y9 2019 (JKM-LX2): ExperienceTWRP + patches 0003/0004 +
 # network tools + engine + theme, packed for the erecovery_ramdisk partition (32 MiB).
 # Used by .github/workflows/jkm-lx2-internet-recovery.yml; every stage can be run by hand.
 #
 #   build-inetrec.sh tools   <tools-out>          static arm64 tools (Alpine 3.20 arm64 container)
-#   build-inetrec.sh prepare <work>               after "build-jkm.sh prepare": patch 0003 + version tag
+#   build-inetrec.sh prepare <work>               after "build-jkm.sh prepare": patches 0003, 0004 + version tag
 #   build-inetrec.sh package <work> <tools> <out> theme, pack, check, write release assets into <out>
 #
 # The TWRP source stages are scripts/twrp/build-jkm.sh stock|sync|prepare and
@@ -17,6 +17,8 @@ log(){ printf '\033[1;35m[inetrec]\033[0m %s\n' "$*" >&2; }
 NAME=InternetRecovery-jkm-lx2
 PATCH="$REPO/twrp/inetrec/patches/0003-gui-exportvar-importvar.patch"
 MARK='#define INETREC_VAR_DIR "/tmp/inetrec/vars"'
+PATCH4="$REPO/twrp/inetrec/patches/0004-gui-runapp.patch"
+MARK4='#define INETREC_APP_LOG "/tmp/inetrec/app.log"'
 DEVICE_VERSION=Experience-InternetRecovery
 
 case "$stage" in
@@ -45,6 +47,17 @@ prepare)
   fi
   grep -qF "$MARK" "$SRC/bootable/recovery/gui/action.cpp"
   grep -q 'ADD_ACTION(exportvar)' "$SRC/bootable/recovery/gui/action.cpp"
+  if git -C "$SRC/bootable/recovery" apply --check "$PATCH4" 2>/dev/null; then
+    git -C "$SRC/bootable/recovery" apply "$PATCH4"
+    log "applied patch 0004 (runapp)"
+  elif grep -qF "$MARK4" "$SRC/bootable/recovery/gui/action.cpp"; then
+    log "patch 0004 already applied"
+  else
+    log "patch 0004 does not apply to bootable/recovery"; exit 1
+  fi
+  grep -qF "$MARK4" "$SRC/bootable/recovery/gui/action.cpp"
+  grep -q 'ADD_ACTION(runapp)' "$SRC/bootable/recovery/gui/action.cpp"
+  grep -q 'gui_inetrec_input_reset' "$SRC/bootable/recovery/gui/gui.cpp"
   # the TWRP version line shows which image is running (Experience-unofficial in the plain build)
   sed -i "s/^TW_DEVICE_VERSION := .*/TW_DEVICE_VERSION := $DEVICE_VERSION/" "$SRC/device/huawei/jkm/BoardConfig.mk"
   grep -qx "TW_DEVICE_VERSION := $DEVICE_VERSION" "$SRC/device/huawei/jkm/BoardConfig.mk"

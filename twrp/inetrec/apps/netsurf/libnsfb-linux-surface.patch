@@ -1,0 +1,222 @@
+libnsfb 0.2.2 (netsurf-all-3.11): a "linux" surface - Linux framebuffer + evdev touch -
+built on fbkit (twrp/inetrec/apps/fbkit; scripts/inetrec/build-apps.sh copies fbkit.c and
+fbkit.h into src/surface/ before building). For the Internet Recovery "Recovery Apps"
+(JKM-LX2, unofficial). Licence: MIT, like libnsfb. Apply with patch -p1 in netsurf-all-3.11/.
+---
+--- a/libnsfb/src/surface/Makefile
++++ b/libnsfb/src/surface/Makefile
+@@ -3,6 +3,10 @@
+ # Common surface code and heap based surface handler
+ SURFACE_HANDLER_yes := surface.c ram.c
+ 
++# Linux framebuffer + evdev touch (Internet Recovery for JKM-LX2; fbkit.c and fbkit.h come
++# from twrp/inetrec/apps/fbkit and are copied here by scripts/inetrec/build-apps.sh)
++SURFACE_HANDLER_yes += linux.c fbkit.c
++
+ # optional surface handlers
+ SURFACE_HANDLER_$(NSFB_SDL_AVAILABLE) += sdl.c
+ SURFACE_HANDLER_$(NSFB_XCB_AVAILABLE) += x.c
+--- a/libnsfb/src/surface/linux.c
++++ b/libnsfb/src/surface/linux.c
+@@ -0,0 +1,201 @@
++/*
++ * Linux framebuffer + evdev surface for libnsfb, for the Internet Recovery "Recovery Apps"
++ * (JKM-LX2, unofficial; twrp/inetrec/apps/netsurf/libnsfb-linux-surface.patch).
++ * Licenced under the MIT License, like libnsfb.
++ *
++ * All device work is done by fbkit (twrp/inetrec/apps/fbkit, copied next to this file by
++ * scripts/inetrec/build-apps.sh): the screen size and pixel format are the framebuffer's own
++ * (the mode is never changed), drawing goes to a RAM copy that is shown once per event-loop
++ * turn, touches become pointer moves + button 1, volume keys page up/down, Power quits.
++ */
++
++#include <stdbool.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <linux/input.h>
++
++#include "libnsfb.h"
++#include "libnsfb_plot.h"
++#include "libnsfb_event.h"
++
++#include "nsfb.h"
++#include "surface.h"
++#include "plot.h"
++#include "fbkit.h"
++
++struct linux_priv {
++	struct fbkit k;
++	int dirty, y0, y1;       /* rows changed since the last show */
++	bool pending;            /* a button event waits behind a pointer move */
++	nsfb_event_t next;
++};
++
++static int linux_defaults(nsfb_t *nsfb)
++{
++	nsfb->width = 0;
++	nsfb->height = 0;
++	nsfb->format = NSFB_FMT_XBGR8888;
++	select_plotters(nsfb);
++	return 0;
++}
++
++static int linux_initialise(nsfb_t *nsfb)
++{
++	struct linux_priv *p;
++
++	if (nsfb->surface_priv != NULL)
++		return -1;
++	p = calloc(1, sizeof(*p));
++	if (p == NULL)
++		return -1;
++	if (fbkit_open(&p->k) != 0) {
++		fprintf(stderr, "linux surface: %s\n", p->k.error);
++		fbkit_close(&p->k);
++		free(p);
++		return -1;
++	}
++	nsfb->width = p->k.xres;
++	nsfb->height = p->k.yres;
++	switch (p->k.format) {
++	case FBKIT_FMT_XRGB8888:
++		nsfb->format = NSFB_FMT_XRGB8888;
++		break;
++	case FBKIT_FMT_RGB565:
++		nsfb->format = NSFB_FMT_RGB565;
++		break;
++	default:
++		nsfb->format = NSFB_FMT_XBGR8888;
++		break;
++	}
++	select_plotters(nsfb);
++	nsfb->linelen = (nsfb->width * nsfb->bpp) / 8;
++	free(nsfb->ptr);
++	nsfb->ptr = calloc((size_t)nsfb->height, (size_t)nsfb->linelen);
++	if (nsfb->ptr == NULL) {
++		fbkit_close(&p->k);
++		free(p);
++		return -1;
++	}
++	nsfb->surface_priv = p;
++	return 0;
++}
++
++/* The framebuffer decides the size and format: requests made before initialise (NetSurf asks
++ * for its window_width/height first) are accepted and replaced by the panel's; later ones are
++ * refused unless they match. */
++static int linux_set_geometry(nsfb_t *nsfb, int width, int height, enum nsfb_format_e format)
++{
++	if (nsfb->surface_priv == NULL)
++		return 0;
++	if ((width > 0 && width != nsfb->width) || (height > 0 && height != nsfb->height)
++	    || (format != NSFB_FMT_ANY && format != nsfb->format))
++		return -1;
++	return 0;
++}
++
++static void show(nsfb_t *nsfb, struct linux_priv *p)
++{
++	if (!p->dirty)
++		return;
++	fbkit_show(&p->k, nsfb->ptr, nsfb->linelen, p->y0, p->y1);
++	p->dirty = 0;
++}
++
++static int linux_finalise(nsfb_t *nsfb)
++{
++	struct linux_priv *p = nsfb->surface_priv;
++	if (p != NULL) {
++		fbkit_close(&p->k);
++		free(p);
++		nsfb->surface_priv = NULL;
++	}
++	free(nsfb->ptr);
++	nsfb->ptr = NULL;
++	return 0;
++}
++
++static int linux_update(nsfb_t *nsfb, nsfb_bbox_t *box)
++{
++	struct linux_priv *p = nsfb->surface_priv;
++	if (p == NULL)
++		return -1;
++	if (!p->dirty) {
++		p->y0 = box->y0;
++		p->y1 = box->y1;
++		p->dirty = 1;
++	} else {
++		if (box->y0 < p->y0)
++			p->y0 = box->y0;
++		if (box->y1 > p->y1)
++			p->y1 = box->y1;
++	}
++	return 0;
++}
++
++static void move_to(nsfb_event_t *event, int x, int y)
++{
++	event->type = NSFB_EVENT_MOVE_ABSOLUTE;
++	event->value.vector.x = x;
++	event->value.vector.y = y;
++	event->value.vector.z = 0;
++}
++
++static bool linux_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
++{
++	struct linux_priv *p = nsfb->surface_priv;
++	struct fbkit_event e;
++
++	if (p == NULL)
++		return false;
++	if (p->pending) {
++		*event = p->next;
++		p->pending = false;
++		return true;
++	}
++	/* everything drawn since the last turn of the event loop goes to the screen now */
++	show(nsfb, p);
++	for (;;) {
++		int r = fbkit_next_event(&p->k, &e, timeout);
++		if (r <= 0)
++			return false;
++		switch (e.type) {
++		case FBKIT_EV_TOUCH_DOWN:
++		case FBKIT_EV_TOUCH_UP:
++			/* the pointer goes to the finger first, then button 1 changes */
++			move_to(event, e.x, e.y);
++			p->next.type = (e.type == FBKIT_EV_TOUCH_DOWN) ? NSFB_EVENT_KEY_DOWN : NSFB_EVENT_KEY_UP;
++			p->next.value.keycode = NSFB_KEY_MOUSE_1;
++			p->pending = true;
++			return true;
++		case FBKIT_EV_TOUCH_MOVE:
++			move_to(event, e.x, e.y);
++			return true;
++		case FBKIT_EV_QUIT:
++			event->type = NSFB_EVENT_CONTROL;
++			event->value.controlcode = NSFB_CONTROL_QUIT;
++			return true;
++		case FBKIT_EV_KEY:
++			if (e.code == KEY_VOLUMEUP || e.code == KEY_VOLUMEDOWN) {
++				event->type = e.value ? NSFB_EVENT_KEY_DOWN : NSFB_EVENT_KEY_UP;
++				event->value.keycode = (e.code == KEY_VOLUMEUP) ? NSFB_KEY_PAGEUP : NSFB_KEY_PAGEDOWN;
++				return true;
++			}
++			break;   /* other keys: ignored */
++		default:
++			break;
++		}
++		timeout = 0;
++	}
++}
++
++const nsfb_surface_rtns_t linux_rtns = {
++	.defaults = linux_defaults,
++	.initialise = linux_initialise,
++	.finalise = linux_finalise,
++	.input = linux_input,
++	.update = linux_update,
++	.geometry = linux_set_geometry,
++};
++
++NSFB_SURFACE_DEF(linux, NSFB_SURFACE_LINUX, &linux_rtns)

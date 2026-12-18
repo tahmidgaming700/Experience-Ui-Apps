@@ -1,0 +1,454 @@
+From: Experience UI project <ci@users.noreply.github.com>
+Subject: [PATCH] gui: runapp action for Internet Recovery apps (JKM-LX2, unofficial)
+
+A GUI action that lends the screen and the touch panel to a Recovery App (the web browser of
+Internet Recovery) and waits for it to end. It runs in the GUI thread (refused anywhere else,
+and while a threaded action is busy), so TWRP neither draws nor reads input meanwhile. The app
+name must match [a-z][a-z0-9_]{0,31}; the action starts "/inetrec/bin/inetrec app <name>" in a
+new session with a fixed environment, /dev/null as input and /tmp/inetrec/app.log (0600) as
+output, and with every other descriptor closed. That script checks the verified app bundle and
+starts the app through a small launcher that drops root before anything from the bundle runs.
+
+When the app ends, every process of the app user (uid 10000) that is still alive is killed (an
+app that left its process group would otherwise keep the screen and the touch panel open), the
+framebuffer mode saved before it started is put back, the input devices are reopened (dropping
+events TWRP did not see), the touch/key state and the screen timeout are reset and the page is
+drawn again. Holding Power for 3 seconds ends an app that hangs. The exit status is left in
+tw_inetrec_app_rc ("0".."255", "signal N", "killed", "refused" or "unknown"); tw_inetrec_app_left
+is 1 when processes of the app user could not be ended (and no app is started while any is left).
+
+Applies to TeamWin android_bootable_recovery android-11 (8bd48201c3ed825a0acecc0e6dcf125449ab1ec2)
+after 0003-gui-exportvar-importvar.patch.
+Licence: GPL-3.0-or-later, like the files it modifies.
+---
+diff --git a/gui/action.cpp b/gui/action.cpp
+index 1630ac5..efa556f 100755
+--- a/gui/action.cpp
++++ b/gui/action.cpp
+@@ -79,6 +79,7 @@ public:
+ 
+ 	void threadActions(GUIAction *act);
+ 	void run(void *data);
++	bool busy();
+ private:
+ 	friend void *ActionThread_work_wrapper(void*);
+ 	struct ThreadData
+@@ -135,6 +136,14 @@ void ActionThread::threadActions(GUIAction *act)
+ 	}
+ }
+ 
++bool ActionThread::busy()
++{
++	pthread_mutex_lock(&m_act_lock);
++	bool running = m_thread_running;
++	pthread_mutex_unlock(&m_act_lock);
++	return running;
++}
++
+ void ActionThread::run(void *data)
+ {
+ 	ThreadData *d = (ThreadData*)data;
+@@ -211,6 +220,8 @@ GUIAction::GUIAction(xml_node<>* node)
+ 		// Internet Recovery (JKM-LX2, unofficial): pass GUI variables to/from scripts by file
+ 		ADD_ACTION(exportvar);
+ 		ADD_ACTION(importvar);
++		// Internet Recovery: hand the screen to a Recovery App until it ends
++		ADD_ACTION(runapp);
+ 
+ 		// remember actions that run in the caller thread
+ 		for (mapFunc::const_iterator it = mf.begin(); it != mf.end(); ++it)
+@@ -2402,6 +2413,324 @@ int GUIAction::importvar(std::string arg)
+ 	return 0;
+ }
+ 
++// Internet Recovery (JKM-LX2, unofficial; device/huawei/jkm + twrp/inetrec):
++// runapp lends the screen and the touch panel to a Recovery App (the web browser) and waits
++// for it. It runs in the GUI thread, so TWRP neither draws nor reads input meanwhile. The app is
++// started as "/inetrec/bin/inetrec app <name>": that script checks the verified bundle and the
++// small launcher rapp-run drops to an unprivileged user before anything from the bundle runs.
++// Afterwards every process of that user is ended, the panel mode, the input devices, the
++// touch/key state and the screen timeout are restored and the page is drawn again. Holding Power
++// for 3 seconds ends an app that hangs.
++#include <grp.h>
++#include <linux/capability.h>
++#include <linux/fb.h>
++#include <poll.h>
++#include <signal.h>
++#include <sys/resource.h>
++#include <sys/syscall.h>
++#define INETREC_APP_SHELL "/inetrec/bin/busybox"
++#define INETREC_APP_ENGINE "/inetrec/bin/inetrec"
++#define INETREC_APP_LOG "/tmp/inetrec/app.log"
++#define INETREC_APP_HOLD_MS 3000
++#define INETREC_APP_MAX_KEYS 4
++#define INETREC_APP_UID 10000
++#define INETREC_APP_REAP_ROUNDS 30
++
++static bool inetrec_app_name_ok(const std::string& name)
++{
++	if (name.empty() || name.size() > 32 || name[0] < 'a' || name[0] > 'z')
++		return false;
++	for (size_t i = 0; i < name.size(); i++) {
++		char c = name[i];
++		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
++			return false;
++	}
++	return true;
++}
++
++static int inetrec_app_open_fb(struct fb_var_screeninfo* vi)
++{
++	static const char* const paths[] = { "/dev/graphics/fb0", "/dev/fb0" };
++	for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
++		int fd = open(paths[i], O_RDWR | O_CLOEXEC);
++		if (fd < 0)
++			continue;
++		if (ioctl(fd, FBIOGET_VSCREENINFO, vi) == 0)
++			return fd;
++		close(fd);
++	}
++	return -1;
++}
++
++// input devices that report the Power key, for the "hold Power" escape
++static int inetrec_app_open_power_keys(struct pollfd* pfd, int max)
++{
++	const size_t bits = 8 * sizeof(unsigned long);
++	int n = 0;
++	DIR* dir = opendir("/dev/input");
++	if (!dir)
++		return 0;
++	struct dirent* de;
++	while (n < max && (de = readdir(dir)) != NULL) {
++		if (strncmp(de->d_name, "event", 5) != 0)
++			continue;
++		int fd = openat(dirfd(dir), de->d_name, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
++		if (fd < 0)
++			continue;
++		unsigned long keys[KEY_CNT / (8 * sizeof(unsigned long)) + 1];
++		memset(keys, 0, sizeof(keys));
++		if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) >= 0 && ((keys[KEY_POWER / bits] >> (KEY_POWER % bits)) & 1)) {
++			pfd[n].fd = fd;
++			pfd[n].events = POLLIN;
++			pfd[n].revents = 0;
++			n++;
++		} else {
++			close(fd);
++		}
++	}
++	closedir(dir);
++	return n;
++}
++
++// Is a process of the app user still alive (zombies hold nothing)? An app can leave its process
++// group (fork + setsid); such a process would keep the screen and the touch panel open.
++static bool inetrec_app_user_alive()
++{
++	DIR* dir = opendir("/proc");
++	if (!dir)
++		return true; // cannot tell: assume so
++	bool alive = false;
++	struct dirent* de;
++	while (!alive && (de = readdir(dir)) != NULL) {
++		if (de->d_name[0] < '1' || de->d_name[0] > '9')
++			continue;
++		char path[300], buf[1024], state = 0;
++		snprintf(path, sizeof(path), "/proc/%s/status", de->d_name);
++		int fd = open(path, O_RDONLY | O_CLOEXEC);
++		if (fd < 0)
++			continue;
++		ssize_t n = read(fd, buf, sizeof(buf) - 1);
++		close(fd);
++		if (n <= 0)
++			continue;
++		buf[n] = 0;
++		const char* p = strstr(buf, "\nState:");
++		if (!p || sscanf(p, "\nState: %c", &state) != 1 || state == 'Z' || state == 'X')
++			continue;
++		unsigned int u[4];
++		p = strstr(buf, "\nUid:");
++		if (p && sscanf(p, "\nUid: %u %u %u %u", &u[0], &u[1], &u[2], &u[3]) == 4)
++			for (int i = 0; i < 4; i++)
++				if (u[i] == INETREC_APP_UID)
++					alive = true;
++	}
++	closedir(dir);
++	return alive;
++}
++
++// Ends every process of the app user: a child drops to that user (no groups, no capabilities
++// left, checked) and sends SIGKILL to -1, which reaches exactly the processes of its own user.
++// Returns true when none is left.
++static bool inetrec_app_end_all()
++{
++	for (int round = 0; round < INETREC_APP_REAP_ROUNDS; round++) {
++		if (!inetrec_app_user_alive())
++			return true;
++		pid_t pid = fork();
++		if (pid == 0) {
++			const uid_t id = INETREC_APP_UID;
++			struct __user_cap_header_struct hdr;
++			struct __user_cap_data_struct cap[2];
++			uid_t r, e, s;
++			memset(&hdr, 0, sizeof(hdr));
++			memset(cap, 0, sizeof(cap));
++			hdr.version = _LINUX_CAPABILITY_VERSION_3;
++			if (setgroups(0, NULL) != 0 || setresgid(id, id, id) != 0 || setresuid(id, id, id) != 0 ||
++			    getresuid(&r, &e, &s) != 0 || r != id || e != id || s != id ||
++			    syscall(SYS_capget, &hdr, cap) != 0 || cap[0].effective || cap[1].effective ||
++			    cap[0].permitted || cap[1].permitted)
++				_exit(1); // never signal -1 with any privilege left
++			kill(-1, SIGKILL);
++			_exit(0);
++		}
++		if (pid < 0)
++			return false;
++		int status = 0;
++		pid_t r;
++		do {
++			r = waitpid(pid, &status, 0);
++		} while (r < 0 && errno == EINTR);
++		if (r != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
++			return false;
++		usleep(100 * 1000);
++	}
++	return !inetrec_app_user_alive();
++}
++
++static long inetrec_app_now_ms()
++{
++	struct timespec ts;
++	clock_gettime(CLOCK_MONOTONIC, &ts);
++	return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
++}
++
++int GUIAction::runapp(std::string arg)
++{
++	const std::string name = gui_parse_text(arg);
++	DataManager::SetValue("tw_inetrec_app_rc", "refused");
++	DataManager::SetValue("tw_inetrec_app_left", 0);
++	if (!inetrec_app_name_ok(name)) {
++		LOGERR("runapp: refused '%s'\n", name.c_str());
++		return -1;
++	}
++	if (!gui_inetrec_on_main_thread() || action_thread.busy() || cancel_thread.busy() ||
++	    DataManager::GetIntValue(TW_ACTION_BUSY) != 0) {
++		LOGERR("runapp: refused while another action is running\n");
++		return -1;
++	}
++	// nothing of an earlier app may still be running
++	if (!inetrec_app_end_all()) {
++		DataManager::SetValue("tw_inetrec_app_left", 1);
++		LOGERR("runapp: processes of an earlier app are still running; restart the recovery\n");
++		return -1;
++	}
++
++	struct fb_var_screeninfo saved;
++	memset(&saved, 0, sizeof(saved));
++	int fb = inetrec_app_open_fb(&saved);
++	if (fb < 0) {
++		LOGERR("runapp: no framebuffer\n");
++		return -1;
++	}
++	mkdir("/tmp/inetrec", 0700);
++	int logfd = open(INETREC_APP_LOG, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
++	int nullfd = open("/dev/null", O_RDONLY | O_CLOEXEC);
++	if (logfd < 0 || nullfd < 0) {
++		LOGERR("runapp: cannot prepare the app log\n");
++		if (logfd >= 0)
++			close(logfd);
++		if (nullfd >= 0)
++			close(nullfd);
++		close(fb);
++		return -1;
++	}
++	struct pollfd keys[INETREC_APP_MAX_KEYS];
++	int nkeys = inetrec_app_open_power_keys(keys, INETREC_APP_MAX_KEYS);
++
++	// everything the child needs is prepared before fork(): it only makes async-signal-safe calls
++	std::string app = name;
++	char* const argv[] = { (char*)"busybox", (char*)"sh", (char*)INETREC_APP_ENGINE, (char*)"app", (char*)app.c_str(), NULL };
++	char* const envp[] = { (char*)"PATH=/inetrec/bin:/sbin:/system/bin", (char*)"LANG=C.UTF-8", NULL };
++	// every fd up to the limit is closed in the child (fds above the limit cannot exist unless the
++	// limit was lowered; then the engine's launcher closes the rest from /proc/self/fd)
++	struct rlimit rl;
++	int maxfd = 1 << 20;
++	if (getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < (rlim_t)maxfd)
++		maxfd = (int)rl.rlim_cur;
++
++	LOGINFO("runapp: starting %s\n", name.c_str());
++	blankTimer.resetTimerAndUnblank();
++	pid_t pid = fork();
++	if (pid == 0) {
++		struct sigaction dfl;
++		memset(&dfl, 0, sizeof(dfl));
++		dfl.sa_handler = SIG_DFL;
++		for (int s = 1; s < NSIG; s++)
++			sigaction(s, &dfl, NULL);
++		sigset_t none;
++		sigemptyset(&none);
++		sigprocmask(SIG_SETMASK, &none, NULL);
++		setsid();
++		if (dup2(nullfd, 0) < 0 || dup2(logfd, 1) < 0 || dup2(logfd, 2) < 0)
++			_exit(127);
++		for (int fd = 3; fd < maxfd; fd++)
++			close(fd);
++		execve(INETREC_APP_SHELL, argv, envp);
++		_exit(127);
++	}
++	close(logfd);
++	close(nullfd);
++
++	std::string rc = "unknown";
++	if (pid < 0) {
++		LOGERR("runapp: fork failed\n");
++		rc = "refused";
++	} else {
++		bool reaped_elsewhere = false, killed = false;
++		long held_since = -1;
++		for (;;) {
++			siginfo_t si;
++			memset(&si, 0, sizeof(si));
++			if (waitid(P_PID, pid, &si, WEXITED | WNOHANG | WNOWAIT) < 0) {
++				if (errno == EINTR)
++					continue;
++				reaped_elsewhere = true; // ECHILD: it has ended, but its status is gone
++				break;
++			}
++			if (si.si_pid == pid)
++				break;
++			if (poll(keys, nkeys, 100) > 0) {
++				for (int i = 0; i < nkeys; i++) {
++					struct input_event ev;
++					if (!(keys[i].revents & POLLIN))
++						continue;
++					while (read(keys[i].fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
++						if (ev.type != EV_KEY || ev.code != KEY_POWER)
++							continue;
++						if (ev.value == 1 && held_since < 0)
++							held_since = inetrec_app_now_ms();
++						else if (ev.value == 0)
++							held_since = -1;
++					}
++				}
++			}
++			if (held_since >= 0 && inetrec_app_now_ms() - held_since >= INETREC_APP_HOLD_MS && !killed) {
++				LOGINFO("runapp: Power held, ending %s\n", name.c_str());
++				kill(-pid, SIGKILL);
++				kill(pid, SIGKILL);
++				killed = true;
++			}
++		}
++		if (!reaped_elsewhere) {
++			// the group leader is not reaped yet, so its id still names only its own group
++			kill(-pid, SIGKILL);
++			int status = 0;
++			pid_t r;
++			do {
++				r = waitpid(pid, &status, 0);
++			} while (r < 0 && errno == EINTR);
++			if (r == pid) {
++				if (WIFEXITED(status))
++					rc = std::to_string(WEXITSTATUS(status));
++				else if (WIFSIGNALED(status))
++					rc = killed ? "killed" : "signal " + std::to_string(WTERMSIG(status));
++			}
++		}
++	}
++	// whatever the app left running outside its process group still has the screen and the
++	// input devices open: end it before TWRP uses them again
++	bool left = !inetrec_app_end_all();
++	if (left)
++		LOGERR("runapp: processes of %s are still running; restart the recovery\n", name.c_str());
++
++	// give the screen and the input back to TWRP
++	saved.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
++	if (ioctl(fb, FBIOPUT_VSCREENINFO, &saved) < 0)
++		ioctl(fb, FBIOPAN_DISPLAY, &saved);
++	close(fb);
++	for (int i = 0; i < nkeys; i++)
++		close(keys[i].fd);
++	ev_exit();	// drops whatever the app's touches left queued for TWRP
++	ev_init();
++	gui_inetrec_input_reset();
++	blankTimer.resetTimerAndUnblank();
++	DataManager::SetValue("tw_inetrec_app_left", left ? 1 : 0);
++	DataManager::SetValue("tw_inetrec_app_rc", rc);
++	LOGINFO("runapp: %s ended (%s)\n", name.c_str(), rc.c_str());
++	gui_forceRender();
++	return 0;
++}
++
+ #ifndef TW_EXCLUDE_NANO
+ int GUIAction::editfile(std::string arg) {
+ 	if (term != NULL) {
+diff --git a/gui/gui.cpp b/gui/gui.cpp
+index 5c7d27e..32c1e33 100644
+--- a/gui/gui.cpp
++++ b/gui/gui.cpp
+@@ -175,10 +175,30 @@ private:
+ 
+ InputHandler input_handler;
+ 
++// Internet Recovery (JKM-LX2, unofficial): the runapp action (gui/action.cpp) lends the screen and
++// the touch panel to a Recovery App. It may only run in this GUI thread, and afterwards it asks
++// for a fresh touch/key state, because the app saw the release events that TWRP did not.
++static pthread_t gui_inetrec_main_thread;
++static bool gui_inetrec_main_thread_known = false;
++static bool gui_inetrec_reset_input = false;
++
++bool gui_inetrec_on_main_thread(void)
++{
++	return gui_inetrec_main_thread_known && pthread_equal(gui_inetrec_main_thread, pthread_self());
++}
++
++void gui_inetrec_input_reset(void)
++{
++	gui_inetrec_reset_input = true;
++}
+ 
+ bool InputHandler::processInput(int timeout_ms)
+ {
+ 	input_event ev;
++	if (gui_inetrec_reset_input) {
++		gui_inetrec_reset_input = false;
++		init();
++	}
+ 	int ret = ev_get(&ev, timeout_ms);
+ 
+ 	if (ret < 0)
+@@ -560,6 +580,8 @@ static int runPages(const char *page_name, const int stop_on_page_done)
+ 	}
+ 
+ 	gGuiRunning = 1;
++	gui_inetrec_main_thread = pthread_self();
++	gui_inetrec_main_thread_known = true;
+ 
+ 	DataManager::SetValue("tw_loaded", 1);
+ 
+diff --git a/gui/objects.hpp b/gui/objects.hpp
+index f954121..372cf3e 100755
+--- a/gui/objects.hpp
++++ b/gui/objects.hpp
+@@ -331,6 +331,7 @@ protected:
+ 	int unmapsuperdevices(std::string arg);
+ 	int exportvar(std::string arg);
+ 	int importvar(std::string arg);
++	int runapp(std::string arg);
+ 	int removedynamicgroups(std:: string arg);
+ 
+ 	// (originally) threaded actions
+diff --git a/gui/pages.hpp b/gui/pages.hpp
+index 7688604..ff137e0 100644
+--- a/gui/pages.hpp
++++ b/gui/pages.hpp
+@@ -64,6 +64,9 @@ int ConvertStrToColor(std::string str, COLOR* color);
+ int gui_forceRender(void);
+ int gui_changePage(std::string newPage);
+ int gui_changeOverlay(std::string newPage);
++// Internet Recovery (JKM-LX2, unofficial): used by the runapp action
++bool gui_inetrec_on_main_thread(void);
++void gui_inetrec_input_reset(void);
+ 
+ class Resource;
+ class ResourceManager;

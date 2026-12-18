@@ -54,8 +54,8 @@ ACTIONS = {"reboot", "home", "key", "page", "reload", "readBackup", "set", "clea
            "decrypt_backup", "repair", "resize", "changefilesystem", "flashimage", "twcmd", "setbootslot",
            "installapp", "uninstalltwrpsystemapp", "repackimage", "reflashtwrp", "fixabrecoverybootloop",
            "applycustomtwrpfolder", "editfile", "mergesnapshots",
-           # added by twrp/inetrec/patches/0003 (Internet Recovery image only)
-           "exportvar", "importvar"}
+           # added by twrp/inetrec/patches/0003 and 0004 (Internet Recovery image only)
+           "exportvar", "importvar", "runapp"}
 # Pages TWRP's C++ code opens directly (twrp.cpp, gui/gui.cpp, openrecoveryscript.cpp, action.cpp)
 CODE_PAGES = {"main", "decrypt", "fastboot", "system_readonly", "action_page", "singleaction_page",
               "terminalcommand", "lock"}
@@ -324,7 +324,8 @@ ADVANCED_ROWS = ["Install (TWRP)", "Wipe", "Backup", "Restore", "Mount", "File m
 # Pages the Internet Recovery home (main2 and its inetrec_* pages) must lead to directly.
 INETREC_PROMISED = {"twrp_main", "restore", "backup", "wipe", "advancedwipe", "formatdata", "mount",
                     "terminalcommand", "copylog", "reboot", "rebootcheck", "inetrec_kernel", "inetrec_step",
-                    "inetrec_builds", "inetrec_wifi_list", "inetrec_confirm_erase", "inetrec_install"}
+                    "inetrec_builds", "inetrec_wifi_list", "inetrec_confirm_erase", "inetrec_install",
+                    "inetrec_web"}
 
 
 def inetrec_contract(theme, vals):
@@ -357,6 +358,8 @@ def inetrec_contract(theme, vals):
             E.append(f"{name}: restarts directly; use TWRP's rebootcheck page")
         if any(a.get("function") in ("wipe", "flash") and name not in INETREC_THREADED_PAGES for a in p.iter("action")):
             E.append(f"{name}: starts a wipe or flash outside the step/install pages")
+        if any(a.get("function") == "runapp" and name not in INETREC_APP_PAGES for a in p.iter("action")):
+            E.append(f"{name}: starts a Recovery App outside the Web browser pages")
         has_back = any(t.get("key") == "back" for n in expand(p, theme) for t in n.iter("touch"))
         if not has_back and name not in INETREC_BUSY_PAGES:
             E.append(f"{name}: no Back key action")
@@ -370,6 +373,8 @@ def inetrec_contract(theme, vals):
 INETREC_THREADED_PAGES = {"inetrec_step", "inetrec_downloaded", "inetrec_install"}
 # Pages shown while TWRP is busy (step console, install, Format Data): no Back while they run.
 INETREC_BUSY_PAGES = {"inetrec_run", "inetrec_installing", "inetrec_formatting"}
+# Pages that may start a Recovery App with runapp (patches/0004).
+INETREC_APP_PAGES = {"inetrec_web", "inetrec_web_go"}
 
 
 def stock_contract(theme):

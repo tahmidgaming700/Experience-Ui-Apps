@@ -1,0 +1,175 @@
+name: JKM-LX2 Recovery Apps (Internet Recovery web browser)
+
+# Builds the "Recovery Apps" bundle v1 of Internet Recovery for the Huawei Y9 2019 (JKM-LX2):
+# NetSurf 3.11 (framebuffer, with the repo's fbdev/evdev surface and recovery patches), libcurl
+# with mbedTLS and c-ares, DejaVu fonts, the local start page, and the launcher rapp-run that
+# drops root before the browser runs. Static arm64 binaries, built in an Alpine container
+# pinned by digest from sha256-pinned upstream sources (scripts/inetrec/build-apps.sh).
+#
+# With publish=true it ADDS the bundle (named after its own SHA-256), its file list, licences
+# and corresponding source to the pre-release jkm-lx2-recovery-apps. Nothing is ever replaced
+# or deleted there (scripts/ci/publish-assets-addonly.sh): recovery images already out pin a
+# bundle by URL, size and SHA-256. No other release, tag or manifest is touched.
+#
+# Release sequence: 1. dispatch this workflow with publish; 2. copy the apps.lock lines from the
+# job summary into scripts/inetrec/apps.lock and commit; 3. dispatch
+# jkm-lx2-internet-recovery.yml with publish. The recovery image build never needs this
+# workflow's run; it only checks the committed pin. Nothing here is tested on a phone.
+
+on:
+  # The push trigger (this file only) registers the workflow so it can be dispatched by API;
+  # the jobs only run on workflow_dispatch.
+  push:
+    paths:
+      - ".github/workflows/jkm-lx2-recovery-apps.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Add the bundle to the pre-release jkm-lx2-recovery-apps (never replaces anything)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jkm-lx2-recovery-apps
+  cancel-in-progress: false
+
+env:
+  TAG: jkm-lx2-recovery-apps
+  # alpine:3.23 (multi-arch index), pinned by digest
+  ALPINE: alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+
+jobs:
+  build:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Tests (launcher, fbkit, engine, patches, theme)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq jq busybox-static g++ shellcheck > /dev/null
+          python3 -m unittest discover -s tests/twrp -p 'test_recovery_apps.py' -v
+          shellcheck -S warning scripts/inetrec/build-apps.sh scripts/ci/publish-assets-addonly.sh
+
+      - name: Build the bundle (Alpine container pinned by digest, pinned sources)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/apps"
+          docker run --rm --platform linux/arm64 -e GITHUB_SHA -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v "$RUNNER_TEMP/apps:/out" "$ALPINE" sh /repo/scripts/inetrec/build-apps.sh /out
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/apps"
+
+      - name: Check the bundle (size, pin lines, listing)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/apps"
+          ls -la
+          b=$(ls recovery-apps-v1-*.tar.xz)
+          size=$(stat -c %s "$b")
+          echo "bundle $b: $size bytes (limit 12582912)"
+          test "$size" -le 12582912
+          sha=$(sha256sum "$b" | cut -d' ' -f1)
+          test "$b" = "recovery-apps-v1-${sha:0:12}.tar.xz"
+          grep -qx "sha256=$sha" apps.lock
+          grep -qx "bytes=$size" apps.lock
+          grep -qx "status=published" apps.lock
+          # the listing the engine accepts: plain files and directories under root/ only
+          xz -dc "$b" | tar -tvf - > listing.txt
+          if grep -Ev '^[-d]' listing.txt; then echo "::error::the bundle holds links or special files"; exit 1; fi
+          if awk '{ print $6 }' listing.txt | grep -Ev '^root(/[A-Za-z0-9._+-]+)*/?$'; then
+            echo "::error::the bundle holds names outside root/"; exit 1
+          fi
+          # (a file, not "| grep -q": grep -q stops early and pipefail would see tar's SIGPIPE)
+          xz -dc "$b" | tar -tf - > names.txt
+          for f in root/bin/netsurf-fb root/bin/rapp-run root/bin/fbprobe root/.recovery-apps/version \
+                   root/share/netsurf/start.html root/licenses/README.txt; do
+            grep -qx "$f" names.txt || { echo "::error::the bundle has no $f"; exit 1; }
+          done
+          sha256sum "$b" "${b%.tar.xz}.json" "${b%.tar.xz}-LICENSES.txt" "${b%.tar.xz}-sources.tar" > "${b%.tar.xz}-SHA256SUMS"
+          rm -f listing.txt names.txt
+          {
+            echo "### Recovery Apps bundle"
+            echo
+            echo "\`$b\`: $size bytes, sha256 \`$sha\`"
+            echo
+            echo "Lines for \`scripts/inetrec/apps.lock\` (then commit, and build the recovery image again):"
+            echo
+            echo '```'
+            cat apps.lock
+            echo '```'
+            echo
+            echo "Sources (every one sha256-pinned in build-apps.sh) and where they came from:"
+            echo
+            jq -r '.sources | to_entries[] | "- `\(.key)`: \(.value.from)"' "${b%.tar.xz}.json"
+            jq -r '.alpine_packages | "- musl: Alpine \(."musl-dev"), aports \(.musl_aports_commit)"' "${b%.tar.xz}.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jkm-lx2-recovery-apps-${{ github.run_id }}
+          path: ${{ runner.temp }}/apps/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: jkm-lx2-recovery-apps-${{ github.run_id }}
+          path: ${{ runner.temp }}/apps
+
+      - name: Check the assets again
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/apps"
+          sha256sum -c recovery-apps-v1-*-SHA256SUMS
+          mkdir -p "$RUNNER_TEMP/upload"
+          for f in recovery-apps-v1-*; do cp "$f" "$RUNNER_TEMP/upload/"; done
+          ls -la "$RUNNER_TEMP/upload"
+
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          b=$(cd "$RUNNER_TEMP/upload" && ls recovery-apps-v1-*.tar.xz)
+          {
+            echo "**Recovery Apps for Internet Recovery (JKM-LX2), unofficial.** Downloaded by Internet Recovery itself (Web browser row) into memory, checked against the size and SHA-256 pinned in the recovery image, and started without root. Not for manual installation."
+            echo
+            echo "> **Not tested on a phone.** Built and checked on a PC/CI only."
+            echo
+            echo "Latest: \`$b\` (built from commit $GITHUB_SHA). Every bundle stays here unchanged: recovery images pin one by name, size and SHA-256 (see its .json)."
+            echo
+            echo "Contents: NetSurf 3.11 web browser (framebuffer), libcurl, mbedTLS, c-ares, FreeType, DejaVu fonts, launcher. Licences: *-LICENSES.txt. Corresponding source: *-sources.tar."
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Add to the pre-release (add-only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$TAG" = jkm-lx2-recovery-apps
+          bash scripts/ci/publish-assets-addonly.sh "$TAG" \
+            "Recovery Apps for Internet Recovery JKM-LX2 (web browser) - unofficial, untested" \
+            "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/upload"
