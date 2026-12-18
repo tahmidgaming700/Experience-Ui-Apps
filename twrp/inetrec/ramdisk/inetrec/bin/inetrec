@@ -19,6 +19,8 @@
 #   INETREC_BYNAME (/dev/block/bootdevice/by-name)  INETREC_NO_SETTIME=1 (never set the clock)
 #   INETREC_NO_MOUNT=1 (do not mount partitions)  INETREC_WIFI_WAIT (20: seconds to wait for wlan0)
 #   INETREC_WIFI_CONF_ONLY=1 (wifi_connect stops after writing wpa.conf)
+#   INETREC_SYSROOT ("": prefix for /sys, /proc/device-tree, /proc/connectivity and /vendor)
+#   INETREC_UP_TRIES (3) INETREC_UP_PAUSE (3) INETREC_WPA_WAIT (15) INETREC_RETRY_PAUSE (5): Wi-Fi start
 set -u
 umask 077
 
@@ -36,6 +38,9 @@ CA="$R/etc/cacert.pem"
 VARS="$T/vars"
 DLDIR="$SD/InternetRecovery"
 LOG="$T/inetrec.log"
+SYSROOT=${INETREC_SYSROOT:-}
+VND="$SYSROOT/vendor"
+NET="$SYSROOT/sys/class/net"
 
 DEVICE=jkm-lx2
 REPO=tahmidgaming700/Experience-Ui-Apps
@@ -61,6 +66,13 @@ if [ -x "$BB" ] && [ ! -e "$T/bbin/sh" ]; then
 fi
 [ -e "$T/bbin/sh" ] && PATH="$T/bbin:$PATH"
 export PATH
+# Commands that act on the phone run from $T/bbin by path, so tests can replace them there (a
+# busybox sh that runs its own applets before PATH would ignore a replacement found by PATH).
+bbtool() { _bt=$1; shift; if [ -x "$T/bbin/$_bt" ]; then "$T/bbin/$_bt" "$@"; else command "$_bt" "$@"; fi; }
+ip() { bbtool ip "$@"; }
+mount() { bbtool mount "$@"; }
+umount() { bbtool umount "$@"; }
+dmesg() { bbtool dmesg; }
 
 # ------------------------------------------------------------------ output helpers
 
@@ -181,50 +193,248 @@ dhcp() { # iface
   ui "Address $(cat "$T/lease" 2>/dev/null) on $1, DNS $(cat "$T/dns")."
 }
 
-# ------------------------------------------------------------------ Wi-Fi (Hi1102, built into the stock erecovery kernel)
+# ------------------------------------------------------------------ Wi-Fi (HiSilicon Hi110x, built into the stock kernel)
+#
+# How the stock pieces bring Wi-Fi up (read from the JKM 9.1.0.373 firmware, see
+# twrp/inetrec/README.md): the driver is built into the kernel and creates wlan0 at boot; the
+# chip is powered and its firmware is loaded only when wlan0 is set UP (wal_netdev_open ->
+# wlan_pm_open -> firmware_download), from the /vendor/firmware/*_cfg files and the binaries
+# they name. In this image /vendor is the erecovery_vendor ramdisk, which carries them. Huawei's
+# own eRecovery sets wlan0 up itself, then starts its wpa_supplicant with nl80211, and turns
+# SELinux off for Wi-Fi.
 
 wpacli() { "$WPAC" -p "$T/wpa" -i wlan0 "$@"; }
+wpa_ok() { [ "$(wpacli ping 2>/dev/null)" = PONG ]; }
+
+# wpa_supplicant output without anything a password could be in: config parse errors print the
+# rejected value ("Line 6: failed to parse psk '...'", "Invalid PSK '...'", at any -d level),
+# and key lines never leave. Used for everything taken from wpa.err/wpa.log for screen or card.
+redact() {
+  sed -e "/Line [0-9]*:/s/'.*'/'[removed]'/" -e '/psk=/d' -e '/sae_password=/d' -e '/passphrase=/d' \
+    -e '/password=/d'
+}
+wpa_out() { for f in "$@"; do [ -f "$T/$f" ] && redact < "$T/$f"; done; return 0; }
+
+# Text from logs, safe for one line of the theme (no TWRP %variables%, no control bytes).
+clean() { tr -c 'A-Za-z0-9 ._:/()=,+<>[]\n'"'"'-' ' ' | tr -s ' ' | sed 's/^ //; s/ $//'; }
+
+se_state() {
+  case $(cat "$SYSROOT/sys/fs/selinux/enforce" 2>/dev/null) in
+    1) echo Enforcing ;; 0) echo Permissive ;; *) echo "off/unknown" ;;
+  esac
+}
+chip_type() { c=$(head -n 1 "$SYSROOT/proc/connectivity/chiptype" 2>/dev/null | clean); echo "${c:-unknown}"; }
+
+# Files the Hi110x driver reads when wlan0 goes up and that are missing (paths as the driver
+# sees them): the cfg files and every ADDR_FILE_FILES binary they name.
+wifi_missing() {
+  case $(chip_type) in *1103*|*1105*) return 0 ;; esac   # other cfg paths; the list would be wrong
+  for c in wifi_cfg bfgx_and_wifi_cfg bfgx_cfg; do
+    f="$VND/firmware/$c"
+    if [ ! -s "$f" ]; then echo "/vendor/firmware/$c"; continue; fi
+    for b in $(sed -n 's#^ADDR_FILE_FILES=[^,]*,[^,]*,\(/vendor/firmware/[A-Za-z0-9._-]*\);.*#\1#p' "$f"); do
+      [ -s "$SYSROOT$b" ] || echo "$b"
+    done
+  done | sort -u
+}
+
+wifi_ini() { # the board config path the driver uses (its sysfs node, else the device tree)
+  ini=""
+  p=$(find "$SYSROOT/sys/hisys" -maxdepth 3 -name ini_file_name 2>/dev/null | head -n 1)
+  [ -n "$p" ] && ini=$(head -n 1 "$p" 2>/dev/null | tr -d '\000\r ')
+  case "$ini" in *..*) ini="" ;; /vendor/etc/*.ini) echo "$ini"; return ;; esac
+  p=$(find "$SYSROOT/proc/device-tree" -name ini_file_name 2>/dev/null | head -n 1)
+  [ -n "$p" ] && ini=$(tr -d '\000' < "$p")
+  case "$ini" in *..*) echo /vendor/etc/cfg_jkm_l22_hisi.ini ;; /vendor/etc/*.ini) echo "$ini" ;;
+    *) echo /vendor/etc/cfg_jkm_l22_hisi.ini ;; esac
+}
+
+# Is something mounted on /vendor (then it is not the RAM /vendor of this image)?
+vendor_mounted() { grep -q '^[^ ]* /vendor ' "$SYSROOT/proc/mounts" 2>/dev/null; }
 
 wifi_prepare() {
-  # The kernel driver reads its board config from the path in the device tree; Huawei's
-  # erecovery_vendor does not carry the JKM file, the vendor partition does.
-  ini=""
-  p=$(find /proc/device-tree -name ini_file_name 2>/dev/null | head -n 1)
-  [ -n "$p" ] && ini=$(tr -d '\000' < "$p")
-  case "$ini" in /vendor/etc/*.ini) ;; *) ini=/vendor/etc/cfg_jkm_l22_hisi.ini ;; esac
-  if [ ! -s "$ini" ] && [ "${INETREC_NO_MOUNT:-0}" != 1 ]; then
-    mkdir -p "$T/vnd"
-    if mount -t erofs -o ro "$BYNAME/vendor" "$T/vnd" 2>/dev/null || mount -o ro "$BYNAME/vendor" "$T/vnd" 2>/dev/null; then
-      src="$T/vnd/${ini#/vendor/}"
-      if [ -s "$src" ]; then
-        mkdir -p "$(dirname "$ini")" && cp "$src" "$ini" 2>/dev/null && ui "Copied the Wi-Fi board config ${ini##*/} from the vendor partition."
-      else
-        ui "The vendor partition has no ${ini##*/}."
-      fi
-      umount "$T/vnd" 2>/dev/null
-    else
-      ui "Could not mount the vendor partition to read the Wi-Fi board config."
-    fi
+  # The driver reads its board config from the path in the device tree; Huawei's
+  # erecovery_vendor does not carry the JKM file, the vendor partition does. If firmware files
+  # are missing from the RAM /vendor too, they are copied from the vendor partition (mounted
+  # read-only, unmounted again).
+  ini=$(wifi_ini)
+  need=$(wifi_missing)
+  [ -s "$SYSROOT$ini" ] || need="$need $ini"
+  [ -n "$(printf '%s' "$need" | tr -d ' \n')" ] || return 0
+  if [ "${INETREC_NO_MOUNT:-0}" = 1 ]; then
+    for f in $need; do ui "Missing $f: Wi-Fi may not start."; done
+    return 0
   fi
-  for f in /vendor/firmware/wifi_cfg /vendor/firmware/bfgx_and_wifi_cfg; do
-    [ -e "$f" ] || ui "Missing $f (erecovery_vendor): Wi-Fi may not start."
-  done
+  if vendor_mounted; then
+    # /vendor is then a partition, not this image's RAM copy: nothing is written to it.
+    ui "Vendor is mounted in TWRP (Mount menu); unmount it and try again."
+    for f in $need; do ui "Missing $f: Wi-Fi may not start."; done
+    return 0
+  fi
+  mkdir -p "$T/vnd"
+  # read-only; "noload": an ext4 journal is not replayed (that would write to the partition)
+  if mount -t erofs -o ro "$BYNAME/vendor" "$T/vnd" 2>/dev/null || mount -t ext4 -o ro,noload "$BYNAME/vendor" "$T/vnd" 2>/dev/null; then
+    for pass in 1 2; do   # pass 2: binaries named by a cfg file copied in pass 1
+      for f in $need; do
+        [ -s "$SYSROOT$f" ] && continue
+        src="$T/vnd/${f#/vendor/}"
+        if [ -s "$src" ]; then
+          if mkdir -p "$(dirname "$SYSROOT$f")" && cp "$src" "$SYSROOT$f" 2>/dev/null; then
+            ui "Copied ${f##*/} from the vendor partition."
+          else
+            ui "Could not copy ${f##*/} into /vendor (is Vendor mounted in TWRP? Unmount it)."
+          fi
+        elif [ $pass = 1 ]; then
+          ui "The vendor partition has no ${f##*/}."
+        fi
+      done
+      need=$(wifi_missing)
+    done
+    umount "$T/vnd" 2>/dev/null
+  else
+    ui "Could not mount the vendor partition to read the Wi-Fi files."
+  fi
+  for f in $(wifi_missing); do ui "Missing $f: Wi-Fi may not start."; done
+  return 0
 }
 
 wifi_power() {
-  [ -d /sys/class/net/wlan0 ] && return 0
-  ui "Powering on the Wi-Fi chip (Hi1102)..."
+  [ -d "$NET/wlan0" ] && return 0
+  ui "Powering on the Wi-Fi chip..."
   for node in plat wifi; do
-    f=/sys/hisys/boot/$node
+    f=$SYSROOT/sys/hisys/boot/$node
     [ -e "$f" ] || continue
     { echo init > "$f"; } 2>/dev/null || { echo 1 > "$f"; } 2>/dev/null
     log "wrote $f"
     sleep 1
   done
-  [ -e /proc/wifi_enable/wifi_start ] && { echo 1 > /proc/wifi_enable/wifi_start; } 2>/dev/null
+  f=$SYSROOT/proc/wifi_enable/wifi_start
+  [ -e "$f" ] && { echo 1 > "$f"; } 2>/dev/null
   i=0
-  while [ $i -lt "${INETREC_WIFI_WAIT:-20}" ] && [ ! -d /sys/class/net/wlan0 ]; do sleep 1; i=$((i + 1)); done
-  [ -d /sys/class/net/wlan0 ]
+  while [ $i -lt "${INETREC_WIFI_WAIT:-20}" ] && [ ! -d "$NET/wlan0" ]; do sleep 1; i=$((i + 1)); done
+  [ -d "$NET/wlan0" ]
+}
+
+rfkill_unblock() {
+  for r in "$SYSROOT"/sys/class/rfkill/rfkill*; do
+    [ "$(cat "$r/type" 2>/dev/null)" = wlan ] || continue
+    if [ "$(cat "$r/soft" 2>/dev/null)" = 1 ]; then
+      { echo 0 > "$r/soft"; } 2>/dev/null && ui "Wi-Fi was switched off by rfkill; switched it on."
+    fi
+    [ "$(cat "$r/hard" 2>/dev/null)" = 1 ] && ui "Wi-Fi is blocked by a hardware switch (rfkill ${r##*/})."
+  done
+  return 0
+}
+
+# Set wlan0 UP ourselves (as Huawei's eRecovery does): this is when the driver powers the chip
+# and loads the firmware, so its error is the most useful one. Sets UP (ok/fail) and UPERR.
+wifi_up() {
+  UP=fail; UPERR=""; n=0
+  while :; do
+    n=$((n + 1))
+    if out=$(ip link set wlan0 up 2>&1); then
+      UP=ok; log "wlan0 up (attempt $n)"; return 0
+    fi
+    UPERR=$(printf '%s\n' "$out" | head -n 1 | clean | cut -c1-120)
+    log "wlan0 up failed (attempt $n): $UPERR"
+    [ $n -ge "${INETREC_UP_TRIES:-3}" ] && return 1
+    case "$UPERR" in   # these do not change by waiting
+      *"No such device"*|*"not permitted"*|*"No such file"*|*"Permission denied"*) return 1 ;;
+    esac
+    sleep "${INETREC_UP_PAUSE:-3}"   # the firmware download can still be busy
+  done
+}
+
+# An earlier wpa_supplicant of ours (its pid file, or our config on its command line) that does
+# not answer, and its control socket, go away first. Nobody else's process is touched.
+# A process that still runs (a zombie, already dead but not yet reaped by its parent, does not).
+pid_alive() {
+  kill -0 "$1" 2>/dev/null || return 1
+  case "$(sed 's/.*) //' "/proc/$1/stat" 2>/dev/null)" in Z*|X*) return 1 ;; esac
+  return 0
+}
+
+wpa_stop() {
+  for p in $(cat "$T/wpa.pid" 2>/dev/null) $(pidof wpa_supplicant 2>/dev/null); do
+    isnum "$p" || continue
+    c=$(tr '\000' ' ' < "/proc/$p/cmdline" 2>/dev/null)
+    case "$c" in *wpa_supplicant*"$T/wpa.conf"*) ;; *) continue ;; esac
+    kill "$p" 2>/dev/null
+    i=0; while pid_alive "$p" && [ $i -lt 5 ]; do sleep 1; i=$((i + 1)); done
+    if pid_alive "$p"; then
+      # still ours (the pid was not reused meanwhile)?
+      case "$(tr '\000' ' ' < "/proc/$p/cmdline" 2>/dev/null)" in
+        *wpa_supplicant*"$T/wpa.conf"*) kill -9 "$p" 2>/dev/null; sleep 1 ;;
+      esac
+    fi
+    if pid_alive "$p"; then
+      ui "An earlier wpa_supplicant ($p) did not answer and could not be stopped."
+    else
+      ui "Stopped an earlier wpa_supplicant ($p) that did not answer."
+    fi
+  done
+  if [ -e "$T/wpa/wlan0" ]; then log "removed stale control socket $T/wpa/wlan0"; fi
+  rm -f "$T/wpa.pid" "$T/wpa/wlan0"
+}
+
+# One start. With -B, wpa_supplicant sets the driver up in the foreground and only detaches
+# once that worked, so its exit code says whether it started; what it printed before its log
+# file opened goes to wpa.err. TWRP's update-binary pipe (OUTFD) is closed for the daemon, or
+# TWRP would wait for the daemon to exit before it ends the step.
+wpa_launch() {
+  [ -s "$T/wpa.log" ] && mv -f "$T/wpa.log" "$T/wpa.log.1"
+  set -- "$WPAS" -B -d -i wlan0 -D nl80211 -c "$T/wpa.conf" -P "$T/wpa.pid" -f "$T/wpa.log"
+  if isnum "$OUTFD" && [ "$OUTFD" -gt 2 ]; then
+    eval "\"\$@\" < /dev/null > \"\$T/wpa.err\" 2>&1 $OUTFD>&-"
+  else
+    "$@" < /dev/null > "$T/wpa.err" 2>&1
+  fi
+  WPA_RC=$?
+  log "wpa_supplicant exit code $WPA_RC"
+  i=0
+  while [ $i -lt "${INETREC_WPA_WAIT:-15}" ]; do
+    wpa_ok && return 0
+    [ "$WPA_RC" -ne 0 ] && return 1   # it gave up during driver setup: no point waiting
+    sleep 1; i=$((i + 1))
+  done
+  wpa_ok
+}
+
+# The line of wpa_supplicant's own output that says why it stopped (first known cause wins).
+# Specific causes first, in both files; the generic words (which -d debug lines can contain too)
+# only after that, and in what it printed to stderr before its log.
+wpa_reason() {
+  out=$(wpa_out wpa.err wpa.log | grep -v 'CTRL-EVENT')
+  for pat in "Could not set interface" "Could not configure driver mode" "generic netlink not found" \
+    "Failed to allocate netlink" "does not support authentication" "seems to be in use" "bind(PF_UNIX)" \
+    "Failed to open config file" "Failed to read or parse" "Failed to initialize driver" "Unsupported driver"; do
+    l=$(printf '%s\n' "$out" | grep -F -- "$pat" | head -n 1)
+    [ -n "$l" ] && { printf '%s\n' "$l" | clean | cut -c1-160; return 0; }
+  done
+  for f in wpa.err wpa.log; do
+    for pat in "Permission denied" "not permitted" "not found"; do
+      l=$(wpa_out "$f" | grep -v 'CTRL-EVENT' | grep -F -- "$pat" | head -n 1)
+      [ -n "$l" ] && { printf '%s\n' "$l" | clean | cut -c1-160; return 0; }
+    done
+  done
+  printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -n 1 | clean | cut -c1-160
+}
+
+# Short report on the console (also shown on the error page), for phones without a microSD card.
+wifi_report() {
+  ui "--- Wi-Fi report (no password in it) ---"
+  se=$(se_state); [ "$se" = "$SE0" ] || se="$SE0, now $se"
+  ui "chip $(chip_type), SELinux $se, wlan0 up: $UP${UPERR:+ ($UPERR)}, wpa_supplicant exit $WPA_RC"
+  m=$(wifi_missing | tr '\n' ' ')
+  ini=$(wifi_ini); [ -s "$SYSROOT$ini" ] || m="$m$ini"
+  [ -n "$m" ] && ui "missing: $m"
+  [ -n "$PINGERR" ] && ui "wpa_cli: $PINGERR"
+  wpa_out wpa.err wpa.log | grep -v '^[[:space:]]*$' \
+    | grep -iE 'could not|fail|not found|denied|not permitted|in use|unsupported|no such|invalid|error' \
+    | tail -n 4 | clean | cut -c1-150 | while IFS= read -r l; do ui "wpa: $l"; done
+  dmesg 2>/dev/null | grep -iE 'wlan|wifi|hi110|wal_|plat:|firmware|sdio|avc:' | tail -n 5 \
+    | sed 's/^\[[ 0-9.]*\] *//' | clean | cut -c1-150 | while IFS= read -r l; do ui "kernel: $l"; done
+  return 0
 }
 
 wpa_base() {
@@ -244,18 +454,58 @@ wifi_start() {
     fi
     die "Wi-Fi did not start (no wlan0). Insert a microSD card and tap Diagnostics to save a report. Try USB tethering instead."
   fi
-  ip link set wlan0 up 2>/dev/null
-  if ! wpacli ping >/dev/null 2>&1; then
-    mkdir -p "$T/wpa"; chmod 700 "$T/wpa"
-    [ -f "$T/wpa.conf" ] || wpa_base
-    "$WPAS" -B -i wlan0 -D nl80211 -c "$T/wpa.conf" -P "$T/wpa.pid" -f "$T/wpa.log" >> "$LOG" 2>&1
-    i=0
-    while [ $i -lt 10 ] && ! wpacli ping >/dev/null 2>&1; do sleep 1; i=$((i + 1)); done
-    if ! wpacli ping >/dev/null 2>&1; then
-      diag_save "wpa" && die "wpa_supplicant did not start (diagnostics were saved to the microSD card)."
-      die "wpa_supplicant did not start. Insert a microSD card and tap Diagnostics to save a report."
+  wpa_ok && return 0
+  UP=""; UPERR=""; WPA_RC=""; PINGERR=""; SE0=$(se_state)
+  mkdir -p "$T/wpa"; chmod 700 "$T/wpa"
+  [ -f "$T/wpa.conf" ] || wpa_base
+  try=1
+  while :; do
+    rfkill_unblock
+    wpa_stop
+    wifi_up || ui "wlan0 did not come up: ${UPERR:-no error text}."
+    if wpa_launch; then
+      wpacli log_level INFO >/dev/null 2>&1   # -d was for start-up problems only
+      [ $try -gt 1 ] && ui "Wi-Fi started on the second try."
+      return 0
+    fi
+    [ $try -ge 2 ] && break
+    try=2
+    setp 0.5
+    log "wpa_supplicant attempt 1 failed (exit $WPA_RC): $(wpa_reason)"
+    if [ "$(se_state)" = Enforcing ]; then
+      # Huawei's eRecovery turns SELinux off before it starts Wi-Fi; do the same, for this
+      # recovery session only (it is on again after a reboot), and try once more.
+      if { echo 0 > "$SYSROOT/sys/fs/selinux/enforce"; } 2>/dev/null; then
+        ui "SELinux was Enforcing: set to Permissive for this try (Huawei eRecovery does the same for Wi-Fi). Trying again..."
+      else
+        ui "SELinux is Enforcing and could not be switched off. Trying again..."
+      fi
+    else
+      ui "wpa_supplicant did not start; trying again in ${INETREC_RETRY_PAUSE:-5} s..."
+    fi
+    sleep "${INETREC_RETRY_PAUSE:-5}"
+  done
+  why=$(wpa_reason)
+  if [ "$WPA_RC" = 0 ]; then
+    # it started, but its control socket does not answer
+    PINGERR=$(wpacli ping 2>&1 | head -n 1 | clean | cut -c1-120)
+    why="it runs but does not answer on $T/wpa/wlan0 (${PINGERR:-no reply})${why:+; $why}"
+  fi
+  if [ "$UP" = fail ]; then
+    why="wlan0 could not be switched on (${UPERR:-no error}): the driver did not power the chip or load its firmware${why:+; wpa_supplicant: $why}"
+  else
+    why="${why:-no error text (exit $WPA_RC)}"
+  fi
+  wifi_report
+  saved=0; diag_save "wpa" && saved=1
+  # Permissive did not help: SELinux goes back to Enforcing.
+  if [ "$SE0" = Enforcing ] && [ "$(se_state)" = Permissive ]; then
+    if { echo 1 > "$SYSROOT/sys/fs/selinux/enforce"; } 2>/dev/null; then
+      ui "SELinux set back to Enforcing."
     fi
   fi
+  [ $saved = 1 ] && die "wpa_supplicant did not start: $why. Diagnostics were saved to the microSD card (InternetRecovery/). Try USB tethering instead."
+  die "wpa_supplicant did not start: $why. The report is on screen; with a microSD card, tap Diagnostics for the full report. Try USB tethering instead."
 }
 
 # wpa_cli prints SSIDs printf-escaped (\xNN, \\, \", \e, \n, \r, \t); turn that into hex.
@@ -361,6 +611,7 @@ EOF
       psk)
         len=$(filesize "$pw")
         [ "$(tr -d '\n\r' < "$pw" | wc -c)" -eq "$len" ] || die "The password cannot contain line breaks."
+        [ "$(tr -d '\000-\037\177' < "$pw" | wc -c)" -eq "$len" ] || die "The password cannot contain control characters."
         if [ "$len" -eq 64 ] && grep -qx '[0-9a-fA-F]\{64\}' "$pw"; then
           psk=$(tr 'A-F' 'a-f' < "$pw")
         else
@@ -386,6 +637,7 @@ EOF
       sae)
         [ -s "$pw" ] || die "Type the password first."
         [ "$(tr -d '\n\r' < "$pw" | wc -c)" -eq "$(filesize "$pw")" ] || die "The password cannot contain line breaks."
+        [ "$(tr -d '\000-\037\177' < "$pw" | wc -c)" -eq "$(filesize "$pw")" ] || die "The password cannot contain control characters."
         : > "$T/wpa.plain"   # SAE needs the password itself: see the scrub below
         printf '\tkey_mgmt=SAE\n\tieee80211w=2\n\tsae_password="%s"\n' "$(cat "$pw")" ;;
       *)
@@ -422,7 +674,7 @@ EOF
 
 cmd_usb_connect() {
   ifc=""
-  for d in /sys/class/net/*; do
+  for d in "$NET"/*; do
     n=${d##*/}
     case "$n" in usb*|rndis*|eth*|enx*) ifc=$n; break ;; esac
   done
@@ -439,7 +691,7 @@ sysinfo() {
   sdk=""; exp=0; ok=0
   if [ "${INETREC_NO_MOUNT:-0}" != 1 ]; then
     mkdir -p "$T/sys"
-    if mount -t erofs -o ro "$BYNAME/system" "$T/sys" 2>/dev/null || mount -t ext4 -o ro "$BYNAME/system" "$T/sys" 2>/dev/null; then
+    if mount -t erofs -o ro "$BYNAME/system" "$T/sys" 2>/dev/null || mount -t ext4 -o ro,noload "$BYNAME/system" "$T/sys" 2>/dev/null; then
       ok=1
     fi
   fi
@@ -773,16 +1025,32 @@ diag_save() { # tag; returns 1 when there is no microSD card to save to
   f="$DLDIR/diag-$(date -u +%Y%m%d-%H%M%S)-$1.txt"
   {
     echo "Internet Recovery diagnostics ($1), $(date -u)"; cat "$R/etc/version" 2>/dev/null
-    echo "== /sys/class/net"; ls -l /sys/class/net 2>&1
+    echo "== /sys/class/net"; ls -l "$NET" 2>&1
+    echo "== ip link"; ip link 2>&1
     echo "== ip addr"; ip addr 2>&1; echo "== ip route"; ip route 2>&1
-    echo "== /sys/hisys/boot"; ls -l /sys/hisys/boot 2>&1
-    echo "== /vendor/firmware"; ls /vendor/firmware 2>&1 | head -n 50
-    echo "== device tree ini_file_name"; find /proc/device-tree -name ini_file_name 2>/dev/null | while read -r p; do echo "$p: $(tr -d '\000' < "$p")"; done
+    echo "== rfkill"; for r in "$SYSROOT"/sys/class/rfkill/rfkill*; do [ -e "$r" ] || continue
+      echo "${r##*/}: name=$(cat "$r/name" 2>/dev/null) type=$(cat "$r/type" 2>/dev/null) soft=$(cat "$r/soft" 2>/dev/null) hard=$(cat "$r/hard" 2>/dev/null)"; done
+    echo "== SELinux"; echo "enforce: $(se_state); context: $(tr -d '\000' < /proc/self/attr/current 2>/dev/null)"
+    echo "== connectivity chip"; echo "$(chip_type)"
+    echo "== /proc/modules"; cat /proc/modules 2>&1 | head -n 100
+    echo "== /sys/hisys"; find "$SYSROOT/sys/hisys" -maxdepth 3 2>&1 | head -n 80
+    find "$SYSROOT/sys/hisys" -maxdepth 3 \( -name ini_file_name -o -name device_download_mode -o -name install \
+      -o -name wifi_rst_count -o -name device_board_version \) 2>/dev/null | while IFS= read -r f; do
+      echo "$f: $(head -c 200 "$f" 2>&1 | tr -d '\000')"; done
+    echo "== /vendor/firmware"; ls -l "$VND/firmware" 2>&1 | head -n 60
+    echo "== /vendor/etc (Wi-Fi)"; ls -l "$VND"/etc/cfg_*.ini "$VND/etc/wifi" 2>&1 | head -n 40
+    echo "== Wi-Fi files missing"; wifi_missing; echo "ini: $(wifi_ini)"; [ -s "$SYSROOT$(wifi_ini)" ] || echo "ini missing"
+    echo "== device tree ini_file_name"; find "$SYSROOT/proc/device-tree" -name ini_file_name 2>/dev/null | while read -r p; do echo "$p: $(tr -d '\000' < "$p")"; done
     echo "== cmdline"; cat /proc/cmdline 2>&1
     echo "== mounts"; cat /proc/mounts 2>&1
     echo "== inetrec log"; cat "$LOG" 2>&1
-    echo "== wpa_supplicant log (tail)"; tail -n 200 "$T/wpa.log" 2>&1
-    echo "== dmesg (wifi/hi110x/usb, tail)"; dmesg 2>&1 | grep -iE 'wifi|wlan|hi110|hisi_conn|plat|bfgx|firmware|rndis|usb|cfg80211' | tail -n 300
+    echo "== wpa_supplicant control dir, pid"; ls -l "$T/wpa" 2>&1; cat "$T/wpa.pid" 2>&1
+    for p in $(pidof wpa_supplicant 2>/dev/null); do echo "running: $p $(tr '\000' ' ' < "/proc/$p/cmdline" 2>/dev/null)"; done
+    echo "== wpa_supplicant stdout/stderr (password lines removed)"; wpa_out wpa.err | tail -n 50
+    echo "== wpa_supplicant log of the previous start (tail, password lines removed)"; wpa_out wpa.log.1 | tail -n 150
+    echo "== wpa_supplicant log (tail, password lines removed)"; wpa_out wpa.log | tail -n 200
+    echo "== dmesg (SELinux denials, tail)"; dmesg 2>&1 | grep 'avc:' | tail -n 60
+    echo "== dmesg (wifi/hi110x/usb, tail)"; dmesg 2>&1 | grep -iE 'wifi|wlan|hi110|hisi_conn|plat|bfgx|firmware|wal_|sdio|rndis|usb|cfg80211' | tail -n 300
   } > "$f" 2>&1
   ui "Diagnostics saved: $f"
 }

@@ -209,6 +209,81 @@ print("\\tpsk=" + hashlib.pbkdf2_hmac("sha1", pw, ssid, 4096, 32).hex()); print(
 """
 
 
+FAKE_WPA_SUPPLICANT = r'''#!/bin/sh
+# fake wpa_supplicant: models the start-up results of the real one (2.11, -B: exits non-zero
+# when the driver setup fails, before it detaches); no radio, nothing else
+echo "wpa_supplicant $*" >> "$FAKE_DIR/wpa.calls"
+[ -e "/proc/$$/fd/43" ] && echo "outfd open" >> "$FAKE_DIR/wpa.calls"
+log=/dev/null; pid=/dev/null; conf=""
+while [ $# -gt 0 ]; do
+  case "$1" in -f) log=$2; shift ;; -P) pid=$2; shift ;; -c) conf=$2; shift ;; esac
+  shift
+done
+ctrl=$(sed -n 's/^ctrl_interface=DIR=//p' "$conf")
+mode=${FAKE_WPA:-ok}
+if [ -f "$FAKE_DIR/wpa.tried" ] && [ -n "${FAKE_WPA2:-}" ]; then mode=$FAKE_WPA2; fi
+: > "$FAKE_DIR/wpa.tried"
+if [ -e "$ctrl/wlan0" ]; then
+  echo "ctrl_iface exists and seems to be in use - cannot override it" >> "$log"; exit 255
+fi
+case $mode in
+  ok) mkdir -p "$ctrl"; : > "$ctrl/wlan0"; echo 4242 > "$pid"; : > "$FAKE_DIR/wpa.running"; exit 0 ;;
+  noup) printf "nl80211: Could not set interface 'wlan0' UP\nwlan0: Failed to initialize driver interface\n" >> "$log"
+        exit 255 ;;
+  early) echo "Failed to open config file '/nope', error: No such file or directory" >&2; exit 255 ;;
+  badpsk) printf "Line 6: failed to parse psk '\"sekrit\tpw\"'.\nLine 6: Invalid passphrase length 3 (expected: 8..63) '\"sekritB\"'.\n\tpsk=\"sekritC\"\nFailed to read or parse configuration '%s'.\n" "$conf" >> "$log"
+          exit 255 ;;
+  silent) exit 0 ;;
+esac
+exit 1
+'''
+
+FAKE_WPA_CLI = r'''#!/bin/sh
+# fake wpa_cli: wpa_cli -p DIR -i wlan0 <command...>
+while [ $# -gt 0 ]; do case "$1" in -p|-i) shift 2 ;; *) break ;; esac; done
+case "$1" in
+  ping) if [ -f "$FAKE_DIR/wpa.running" ]; then echo PONG; exit 0; fi
+        echo "Failed to connect to non-global ctrl_ifname: wlan0  error: No such file or directory"; exit 255 ;;
+  scan_results) printf 'bssid / frequency / signal level / flags / ssid\n02:00:00:00:00:01\t2412\t-40\t[WPA2-PSK-CCMP][ESS]\tHome\n' ;;
+  log_level) echo "log_level $2" >> "$FAKE_DIR/wpa.calls"; echo OK ;;
+  *) echo OK ;;
+esac
+'''
+
+FAKE_IP = r'''#!/bin/sh
+echo "ip $*" >> "$FAKE_DIR/ip.calls"
+if [ "$*" = "link set wlan0 up" ] && [ -n "${FAKE_IP_UP_ERR:-}" ]; then
+  echo "ip: SIOCSIFFLAGS: $FAKE_IP_UP_ERR" >&2; exit 1
+fi
+exit 0
+'''
+
+FAKE_MOUNT = r'''#!/bin/sh
+# fake mount: "mounts" $FAKE_DIR/vendorpart (a copy) for .../vendor, refuses everything else
+echo "mount $*" >> "$FAKE_DIR/mount.calls"
+for a; do dir=$a; done
+case "$*" in
+  */vendor" "*) [ -d "$FAKE_DIR/vendorpart" ] || exit 32; cp -R "$FAKE_DIR/vendorpart/." "$dir/"; exit 0 ;;
+esac
+exit 32
+'''
+
+FAKE_UMOUNT = r'''#!/bin/sh
+echo "umount $*" >> "$FAKE_DIR/mount.calls"
+rm -rf "$1"/*
+'''
+
+FAKE_DMESG = r'''#!/bin/sh
+cat "$FAKE_DIR/dmesg.txt" 2>/dev/null
+'''
+
+WIFI_CFG = ("@WiFi patch info\nPARA_VERSION=Hi1102V100;      \n"
+            "ADDR_FILE_FILES=1,0x70000,/vendor/firmware/cr4_asic.bin;      \n"
+            "@ADDR_FILE_FILES=1,0x1,/vendor/firmware/commented_out.bin;\nQUIT;\n")
+BFGX_CFG = ("PARA_VERSION=Hi1102V100;\nADDR_FILE_FILES=1,0x70000,/vendor/firmware/cr4_asic.bin;\n"
+            "ADDR_FILE_FILES=1,0x300E4000,/vendor/firmware/CPU_RAM_SCHED.bin;\nQUIT;\n")
+
+
 def make_zip(payload_size=300000, extra=b""):
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w", zipfile.ZIP_STORED) as z:
@@ -642,9 +717,260 @@ class Engine(unittest.TestCase):
         conf, err = self.wifi_conf("psk", "short")
         self.assertIsNone(conf)
         self.assertIn("8 to 63", err)
+        # control characters would come back in wpa_supplicant's parse errors: refused, on every path
+        for sec, ssid in (("psk", "436166c3a9"), ("psk", "410a42"), ("sae", "436166c3a9")):
+            conf, err = self.wifi_conf(sec, "pass\tword\x1b12", ssid_hex=ssid)
+            self.assertIsNone(conf, (sec, ssid))
+            self.assertIn("control characters", err)
         conf, err = self.wifi_conf("unsupported", "whatever12")
         self.assertIsNone(conf)
         self.assertIn("not supported", err)
+
+    # -- Wi-Fi start-up (fake sysfs/vendor under INETREC_SYSROOT, fake ip/mount/dmesg/wpa_*)
+    def wifi_env(self, firmware=True, ini=True, enforce="0"):
+        S = self.S = os.path.join(self.tmp, "sysroot")
+        for d in ("sys/class/net/wlan0", "sys/fs/selinux", "proc/connectivity", "vendor/firmware", "vendor/etc",
+                  "sys/class/rfkill/rfkill0"):
+            os.makedirs(os.path.join(S, d), exist_ok=True)
+        files = {"sys/fs/selinux/enforce": enforce + "\n", "proc/connectivity/chiptype": "hi110x\n",
+                 "sys/class/rfkill/rfkill0/type": "wlan\n", "sys/class/rfkill/rfkill0/soft": "0\n",
+                 "sys/class/rfkill/rfkill0/hard": "0\n"}
+        if firmware:
+            files.update({"vendor/firmware/wifi_cfg": WIFI_CFG, "vendor/firmware/bfgx_and_wifi_cfg": BFGX_CFG,
+                          "vendor/firmware/bfgx_cfg": BFGX_CFG, "vendor/firmware/cr4_asic.bin": "fw",
+                          "vendor/firmware/CPU_RAM_SCHED.bin": "fw"})
+        if ini:
+            files["vendor/etc/cfg_jkm_l22_hisi.ini"] = "[HOST_WIFI_NORMAL]\n"
+        for name, body in files.items():
+            with open(os.path.join(S, name), "w") as f:
+                f.write(body)
+        # busybox applets first in PATH (as on the phone), with fakes for the ones that touch hardware
+        bb = self.T + "/bbin"
+        os.makedirs(bb, exist_ok=True)
+        for a in subprocess.run([BUSYBOX, "--list"], capture_output=True, text=True).stdout.split():
+            if not os.path.lexists(os.path.join(bb, a)):
+                os.symlink(BUSYBOX, os.path.join(bb, a))
+        for d, name, body in ((bb, "ip", FAKE_IP), (bb, "mount", FAKE_MOUNT), (bb, "umount", FAKE_UMOUNT),
+                              (bb, "dmesg", FAKE_DMESG), (self.R + "/bin", "wpa_supplicant", FAKE_WPA_SUPPLICANT),
+                              (self.R + "/bin", "wpa_cli", FAKE_WPA_CLI)):
+            path = os.path.join(d, name)
+            if os.path.lexists(path):
+                os.remove(path)
+            with open(path, "w") as f:
+                f.write(body)
+            os.chmod(path, 0o755)
+        return S
+
+    def wifi_scan(self, **extra):
+        e = dict(INETREC_SYSROOT=self.S, INETREC_WIFI_WAIT="0", INETREC_UP_PAUSE="0", INETREC_RETRY_PAUSE="0",
+                 INETREC_WPA_WAIT="2")
+        e.update(extra)
+        return self.run_engine("wifi_scan", outfd=True, **e)
+
+    def calls(self, name):
+        p = os.path.join(self.F, name)
+        return slurp(p).splitlines() if os.path.exists(p) else []
+
+    def test_wifi_start_ok(self):
+        self.wifi_env()
+        r, ui = self.wifi_scan()
+        self.assertEqual(r.returncode, 0, r.stderr + ui)
+        self.assertIn("ip link set wlan0 up", self.calls("ip.calls"))
+        wpa = self.calls("wpa.calls")
+        self.assertEqual(len([c for c in wpa if c.startswith("wpa_supplicant ")]), 1, wpa)
+        self.assertIn(f"wpa_supplicant -B -d -i wlan0 -D nl80211 -c {self.T}/wpa.conf -P {self.T}/wpa.pid "
+                      f"-f {self.T}/wpa.log", wpa)
+        self.assertNotIn("outfd open", wpa)            # TWRP's pipe is not kept open by the daemon
+        self.assertIn("log_level INFO", wpa)           # the debug level is only for start-up
+        self.assertTrue(any("Home" in x for x in os.listdir(self.T + "/ui/nets")))
+        self.assertNotIn("Missing", ui)
+        self.assertEqual(slurp(self.S + "/sys/fs/selinux/enforce").strip(), "0")
+        # a second step reuses the running wpa_supplicant
+        r, ui = self.wifi_scan()
+        self.assertEqual(r.returncode, 0, r.stderr + ui)
+        self.assertEqual(len([c for c in self.calls("wpa.calls") if c.startswith("wpa_supplicant ")]), 1)
+
+    def test_wifi_daemon_error_is_shown(self):
+        self.wifi_env()
+        with open(self.F + "/dmesg.txt", "w") as f:
+            f.write("[   12.345678] hi110x: plat:I]firmware_download success\n")
+        r, ui = self.wifi_scan(FAKE_WPA="noup")
+        self.assertNotEqual(r.returncode, 0)
+        err = self.out("tw_inetrec_err")
+        self.assertIn("wpa_supplicant did not start: nl80211: Could not set interface 'wlan0' UP", err)
+        self.assertIn("Diagnostics were saved", err)
+        self.assertIn("USB tethering", err)
+        self.assertNotIn("%", err)
+        self.assertIn("Wi-Fi report", ui)
+        self.assertIn("chip hi110x, SELinux Permissive, wlan0 up: ok", ui)
+        self.assertIn("wpa: nl80211: Could not set interface 'wlan0' UP", ui)
+        self.assertIn("kernel: hi110x: plat:I]firmware_download success", ui)
+        self.assertEqual(len([c for c in self.calls("wpa.calls") if c.startswith("wpa_supplicant ")]), 2)
+        self.assertIn("trying again", ui)
+        # with a card, the full report is saved and says what wpa_supplicant printed
+        with open(self.F + "/dmesg.txt", "w") as f:
+            f.write("")
+        os.remove(self.F + "/wpa.calls")
+        r, ui = self.wifi_scan(FAKE_WPA="early")
+        err = self.out("tw_inetrec_err")
+        self.assertIn("Failed to open config file", err)
+        self.assertIn("were saved", err)
+        diag = [x for x in os.listdir(self.SD + "/InternetRecovery") if x.endswith("-wpa.txt")]
+        self.assertEqual(len(diag), 1)
+        text = slurp(self.SD + "/InternetRecovery/" + diag[0])
+        for part in ("== ip link", "== rfkill", "rfkill0: name= type=wlan soft=0 hard=0", "== SELinux",
+                     "enforce: Permissive", "== /proc/modules", "== /vendor/firmware", "cr4_asic.bin",
+                     "== wpa_supplicant stdout/stderr", "Failed to open config file", "== connectivity chip"):
+            self.assertIn(part, text)
+
+    def test_wifi_wlan0_cannot_go_up(self):
+        self.wifi_env()
+        with open(self.F + "/dmesg.txt", "w") as f:
+            f.write("[   20.1] {wal_netdev_open::wlan_pm_open Fail!}\n")
+        r, ui = self.wifi_scan(FAKE_WPA="noup", FAKE_IP_UP_ERR="Input/output error")
+        self.assertNotEqual(r.returncode, 0)
+        err = self.out("tw_inetrec_err")
+        self.assertIn("wlan0 could not be switched on (ip: SIOCSIFFLAGS: Input/output error)", err)
+        self.assertIn("firmware", err)
+        self.assertIn("kernel: wal_netdev_open::wlan_pm_open Fail", ui)
+        self.assertEqual(self.calls("ip.calls").count("ip link set wlan0 up"), 6)   # 3 tries, 2 rounds
+        # an error that waiting does not change is not retried within a round
+        os.remove(self.F + "/ip.calls")
+        r, ui = self.wifi_scan(FAKE_WPA="noup", FAKE_IP_UP_ERR="No such device")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.calls("ip.calls").count("ip link set wlan0 up"), 2)   # 1 try, 2 rounds
+
+    def test_wifi_daemon_that_does_not_answer(self):
+        self.wifi_env()
+        r, ui = self.wifi_scan(FAKE_WPA="silent", INETREC_SD="/external_sd")
+        self.assertNotEqual(r.returncode, 0)
+        err = self.out("tw_inetrec_err")
+        self.assertIn(f"it runs but does not answer on {self.T}/wpa/wlan0 (Failed to connect", err)
+        self.assertIn("The report is on screen", err)
+        self.assertIn("wpa_cli: Failed to connect", ui)
+
+    def test_wifi_selinux_enforcing_retry(self):
+        self.wifi_env(enforce="1")
+        r, ui = self.wifi_scan(FAKE_WPA="noup", FAKE_WPA2="ok")
+        self.assertEqual(r.returncode, 0, r.stderr + ui)
+        self.assertEqual(slurp(self.S + "/sys/fs/selinux/enforce").strip(), "0")
+        self.assertIn("set to Permissive for this try", ui)
+        self.assertIn("second try", ui)
+
+    def test_wifi_selinux_set_back_when_permissive_did_not_help(self):
+        self.wifi_env(enforce="1")
+        r, ui = self.wifi_scan(FAKE_WPA="noup")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("SELinux Enforcing, now Permissive", ui)    # the report shows what was tried
+        self.assertIn("SELinux set back to Enforcing.", ui)
+        self.assertEqual(slurp(self.S + "/sys/fs/selinux/enforce").strip(), "1")
+
+    def test_wifi_selinux_untouched_when_first_start_works(self):
+        self.wifi_env(enforce="1")
+        r, ui = self.wifi_scan()
+        self.assertEqual(r.returncode, 0, r.stderr + ui)
+        self.assertEqual(slurp(self.S + "/sys/fs/selinux/enforce").strip(), "1")
+        self.assertNotIn("Permissive", ui)
+
+    def test_wifi_password_never_leaves_the_logs(self):
+        self.wifi_env()
+        r, ui = self.wifi_scan(FAKE_WPA="badpsk")
+        self.assertNotEqual(r.returncode, 0)
+        err = self.out("tw_inetrec_err")
+        self.assertIn("Failed to read or parse", err)
+        self.assertIn("failed to parse psk '[removed]'", ui)
+        diag = [x for x in os.listdir(self.SD + "/InternetRecovery") if x.endswith("-wpa.txt")]
+        self.assertEqual(len(diag), 1)
+        text = slurp(self.SD + "/InternetRecovery/" + diag[0])
+        self.assertIn("Invalid passphrase length 3 (expected: 8..63) '[removed]'", text)
+        for where, body in (("ui", ui), ("error", err), ("diagnostics", text), ("log", slurp(self.T + "/inetrec.log"))):
+            self.assertNotIn("sekrit", body, where)
+
+    def test_wifi_vendor_mounted_in_twrp_is_not_written(self):
+        S = self.wifi_env(firmware=False)
+        os.makedirs(S + "/proc", exist_ok=True)
+        with open(S + "/proc/mounts", "w") as f:
+            f.write("rootfs / rootfs rw 0 0\n/dev/block/dm-1 /vendor erofs ro,relatime 0 0\n")
+        os.makedirs(self.F + "/vendorpart/firmware")
+        with open(self.F + "/vendorpart/firmware/wifi_cfg", "w") as f:
+            f.write(WIFI_CFG)
+        with open(self.BY + "/vendor", "w") as f:
+            f.write("")
+        r, ui = self.wifi_scan(INETREC_NO_MOUNT="0")
+        self.assertIn("Vendor is mounted in TWRP", ui)
+        self.assertIn("Missing /vendor/firmware/wifi_cfg", ui)
+        self.assertFalse(os.path.exists(S + "/vendor/firmware/wifi_cfg"))
+        self.assertEqual(self.calls("mount.calls"), [])
+
+    def test_wifi_stale_socket_and_hung_daemon(self):
+        self.wifi_env()
+        os.makedirs(self.T + "/wpa", mode=0o700, exist_ok=True)
+        with open(self.T + "/wpa/wlan0", "w") as f:     # stands for a socket nobody answers on
+            f.write("")
+        with open(self.T + "/wpa.conf", "w") as f:
+            f.write(f"ctrl_interface=DIR={self.T}/wpa\nupdate_config=0\nap_scan=1\n")
+        os.makedirs(self.F + "/hung")
+        with open(self.F + "/hung/wpa_supplicant", "w") as f:
+            f.write("while :; do sleep 1; done\n")
+        hung = subprocess.Popen(["/bin/sh", self.F + "/hung/wpa_supplicant", "-c", self.T + "/wpa.conf"])
+        try:
+            with open(self.T + "/wpa.pid", "w") as f:
+                f.write(f"{hung.pid}\n")
+            r, ui = self.wifi_scan()
+            self.assertEqual(r.returncode, 0, r.stderr + ui)
+            self.assertIn(f"Stopped an earlier wpa_supplicant ({hung.pid})", ui)
+            self.assertIsNotNone(hung.wait(timeout=10))
+        finally:
+            if hung.poll() is None:
+                hung.kill()
+        self.assertNotIn("ctrl_iface exists", slurp(self.T + "/wpa.log") if os.path.exists(self.T + "/wpa.log") else "")
+        # someone else's process is never touched, even with our pid file
+        other = subprocess.Popen(["/bin/sh", "-c", "sleep 30"])
+        try:
+            os.remove(self.F + "/wpa.running")
+            with open(self.T + "/wpa.pid", "w") as f:
+                f.write(f"{other.pid}\n")
+            r, ui = self.wifi_scan()
+            self.assertEqual(r.returncode, 0, r.stderr + ui)
+            self.assertIsNone(other.poll())
+        finally:
+            other.kill()
+            other.wait()
+
+    def test_wifi_files_from_vendor_partition(self):
+        S = self.wifi_env(firmware=False, ini=False)
+        os.makedirs(S + "/sys/hisys/hi110x")
+        with open(S + "/sys/hisys/hi110x/ini_file_name", "w") as f:
+            f.write("/vendor/etc/cfg_test_hisi.ini\n")
+        vp = self.F + "/vendorpart"
+        os.makedirs(vp + "/firmware")
+        os.makedirs(vp + "/etc")
+        for name, body in (("firmware/wifi_cfg", WIFI_CFG), ("firmware/bfgx_and_wifi_cfg", BFGX_CFG),
+                           ("firmware/bfgx_cfg", BFGX_CFG), ("firmware/cr4_asic.bin", "fw"),
+                           ("firmware/CPU_RAM_SCHED.bin", "fw"), ("etc/cfg_test_hisi.ini", "[HOST_PLAT]\n")):
+            with open(os.path.join(vp, name), "w") as f:
+                f.write(body)
+        with open(self.BY + "/vendor", "w") as f:
+            f.write("")
+        r, ui = self.wifi_scan(INETREC_NO_MOUNT="0")
+        self.assertEqual(r.returncode, 0, r.stderr + ui)
+        for name in ("firmware/wifi_cfg", "firmware/bfgx_cfg", "firmware/cr4_asic.bin", "firmware/CPU_RAM_SCHED.bin",
+                     "etc/cfg_test_hisi.ini"):
+            self.assertEqual(slurp(S + "/vendor/" + name), slurp(vp + "/" + name), name)
+        self.assertFalse(os.path.exists(S + "/vendor/firmware/commented_out.bin"))
+        self.assertIn("Copied wifi_cfg from the vendor partition.", ui)
+        self.assertIn("Copied cr4_asic.bin from the vendor partition.", ui)
+        self.assertNotIn("Missing", ui)
+        mounts = self.calls("mount.calls")
+        self.assertTrue(mounts[0].startswith("mount -t erofs -o ro ") and mounts[0].endswith(f"/vendor {self.T}/vnd"))
+        self.assertEqual(mounts[-1], f"umount {self.T}/vnd")
+        self.assertTrue(all(" -t " in m for m in mounts if m.startswith("mount ")), mounts)
+        # a file the vendor partition lacks too is reported, and Wi-Fi is still tried
+        os.remove(S + "/vendor/firmware/CPU_RAM_SCHED.bin")
+        os.remove(vp + "/firmware/CPU_RAM_SCHED.bin")
+        r, ui = self.wifi_scan(INETREC_NO_MOUNT="0")
+        self.assertIn("The vendor partition has no CPU_RAM_SCHED.bin.", ui)
+        self.assertIn("Missing /vendor/firmware/CPU_RAM_SCHED.bin", ui)
 
     def test_theme_and_engine_agree_on_variables(self):
         theme = slurp(THEME)

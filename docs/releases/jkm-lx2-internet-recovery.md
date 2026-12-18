@@ -161,17 +161,23 @@ partitions:
 | Erase phone (Format Data) | `userdata` (everything on internal storage) |
 | Repair kernel | `kernel` (the stock kernel, only after typing `KERNEL`; read back and checked) |
 | Start of Internet Recovery | at most 32 bytes of `misc` (see section 3) |
-| Wi-Fi | nothing: the Wi-Fi board config is copied into the RAM-only `/vendor`; the vendor partition is mounted read-only |
+| Wi-Fi | nothing on disk: missing Wi-Fi firmware/board-config files are copied into the RAM-only `/vendor` (the vendor partition is mounted read-only, ext4 with `noload` so no journal is replayed; nothing is copied while Vendor is mounted in TWRP). If `wpa_supplicant` fails while SELinux is Enforcing, the engine tries to set SELinux to Permissive (Huawei's eRecovery does the same before Wi-Fi; the kernel may refuse it) and tries the start once more; if that also fails, SELinux is set back to Enforcing |
 | Classic TWRP | anything TWRP can do (install, wipe, flash images, restore backups) |
 
 ## Risks and unknowns
 
 - **Untested on a phone** (see the top). It may not boot from `erecovery_ramdisk`; then the
   phone still boots Android and ExperienceTWRP normally, and you restore the backup with fastboot.
-- **Wi-Fi bring-up is guesswork**: the Hi1102 chip's driver is built into the stock kernel, but
-  how Huawei's eRecovery powers it on is not documented; this image tries the known sysfs
-  switches and copies the board config from the vendor partition. If Wi-Fi does not appear,
-  use **USB network**, and send the Diagnostics file with a bug report.
+- **Wi-Fi bring-up is unverified on a phone**: the Hi110x driver is built into the stock kernel
+  and loads the chip firmware from `/vendor/firmware` (the `erecovery_vendor` ramdisk) when
+  `wlan0` is switched on. Internet Recovery does what the stock firmware shows Huawei's eRecovery
+  doing: it switches `wlan0` on itself, starts `wpa_supplicant` (nl80211), and, if that fails with
+  SELinux Enforcing, tries to set SELinux to Permissive and tries once more. If Wi-Fi still does not
+  start, the error page names the cause and shows a short report even without a microSD card
+  (wpa_supplicant lines that could hold a password are removed from it and from the Diagnostics
+  file; passwords with control characters are refused); use **USB network**, and send a photo of
+  that page or the Diagnostics file (`InternetRecovery/diag-*-wpa.txt` on the microSD card) with
+  a bug report.
 - **AVB**: the image has no AVB signature. Unlocked bootloaders accept unsigned recovery
   images on this platform; whether that also holds for eRecovery is unverified.
 - **Erasing**: Format Data deletes internal storage, apps and accounts. The microSD card is not

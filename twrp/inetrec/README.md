@@ -43,6 +43,38 @@ TWRP's console and progress bar through the normal `flash` action).
 - Public images use `branding/logo.png` (`pack_inetrec.py check --default-logo`). For a personal
   copy with another logo: `pack_inetrec.py relogo IN.img OUT.img --logo FILE`.
 
+## Wi-Fi start-up
+
+Read from the stock JKM 9.1.0.373 firmware (`scripts/twrp/jkm_stock.py fetch`/`erecovery`; files
+only parsed, never run): `erecovery_vendor` (= `recovery_vendor`) carries the Hi1102 firmware
+(`/vendor/firmware/wifi_cfg`, `bfgx_and_wifi_cfg`, `bfgx_cfg` and the `cr4_asic.bin`,
+`CPU_RAM_SCHED.bin`, `CPU_RAM_WBS.bin` they name) and `init.recovery.hi1102.rc`, but no
+`cfg_jkm_*` board config; the stock kernel has the Hi110x driver built in (it creates `wlan0` at
+boot; `wal_netdev_open` -> `wlan_pm_open` -> `firmware_download` runs when `wlan0` goes up). Huawei's
+eRecovery (`/sbin/recovery`, from its strings) has a close-SELinux step, sets `wlan0` up with
+`netcfg`, then starts `wpa_supplicant_hisi` with `nl80211` and `-ddd`, its control socket under
+`/tmp/eRecovery/wifi`.
+
+The engine (`wifi_start`): copies missing firmware/board-config files from the vendor partition
+into the RAM `/vendor`, clears an rfkill soft block, stops an earlier wpa_supplicant of its own
+that does not answer and removes its stale control socket, sets `wlan0` up itself (3 tries, error
+kept; errors that waiting does not change, such as "No such device", are not retried), starts
+`wpa_supplicant -B -d` (its exit code and stderr are kept; TWRP's update-binary pipe is closed for
+the daemon so the step can end), and retries once (when SELinux was Enforcing, it first tries to
+set it to Permissive; if the retry fails too, SELinux is set back to Enforcing). A failure names
+the cause on the error page and prints a short report (chip, SELinux, `wlan0` result,
+wpa_supplicant's own error, kernel lines) on the console; the Diagnostics file
+(`InternetRecovery/diag-*-wpa.txt` on the microSD card) adds `ip link`, rfkill, `/proc/modules`,
+SELinux denials, `/sys/hisys`, firmware listings and the wpa_supplicant output.
+
+Safety: nothing is copied while Vendor is mounted in TWRP (then `/vendor` is a partition); the
+vendor partition is mounted read-only (ext4 with `noload`, so no journal replay); an ini path
+with `..` is ignored. wpa_supplicant prints a rejected config value in its parse errors at every
+log level, so everything taken from its output for the screen, `inetrec.log` or the Diagnostics
+file goes through `redact()` (quoted values of `Line N:` errors and any `psk=`/`password=`/
+`passphrase=` line removed), and passwords with control characters are refused before
+wpa_supplicant sees them.
+
 ## Tests
 
 `python3 -m unittest discover -s tests/twrp -p 'test_inetrec.py' -v` (needs `jq` and `busybox`

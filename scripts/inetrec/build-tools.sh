@@ -151,7 +151,7 @@ done
 "$OUT/curl" --version | grep -qi 'openssl' || { log "curl without OpenSSL"; exit 1; }
 "$OUT/jq" -n '1+1' | grep -qx 2
 "$OUT/wpa_passphrase" test 12345678 | grep -q 'psk='
-for a in sh udhcpc ip sha256sum unzip date dd stat timeout nslookup od; do
+for a in sh udhcpc ip sha256sum unzip date dd stat timeout nslookup od pidof dmesg find mount umount; do
   "$OUT/busybox" --list | grep -qx "$a" || { log "busybox lacks applet $a"; exit 1; }
 done
 
