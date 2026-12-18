@@ -1948,13 +1948,13 @@
 				<text>Part of the browser is still running.</text>
 			</text>
 
-			<text style="text_s_fail">
+			<text style="text_s">
 				<condition var1="tw_inetrec_app_left" var2="1"/>
 				<placement x="%indent%" y="790"/>
 				<text>Restart the recovery (Startup menu) before you</text>
 			</text>
 
-			<text style="text_s_fail">
+			<text style="text_s">
 				<condition var1="tw_inetrec_app_left" var2="1"/>
 				<placement x="%indent%" y="840"/>
 				<text>type a password or erase anything.</text>
@@ -2003,13 +2003,13 @@
 				<text>not be taken over. Try again in a moment.</text>
 			</text>
 
-			<text style="text_s_fail">
+			<text style="text_s">
 				<condition var1="tw_inetrec_app_left" var2="1"/>
 				<placement x="%indent%" y="%row4_y%"/>
 				<text>Part of an earlier browser is still running: restart</text>
 			</text>
 
-			<text style="text_s_fail">
+			<text style="text_s">
 				<condition var1="tw_inetrec_app_left" var2="1"/>
 				<placement x="%indent%" y="%row4a_y%"/>
 				<text>the recovery (Startup menu) first.</text>
