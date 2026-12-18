@@ -5,13 +5,15 @@ name: JKM-LX2 personal build - pure Pixel Experience 12.1 + new recovery (erases
 # never in the generic GSI manifests. Only the BETA channel of the two JKM-LX2 manifests
 # (experience-ui-12-jkm-lx2.json for 2.0 phones, experience-ui-11-jkm-lx2.json for 1.x phones)
 # offers it, so any JKM-LX2 phone set to the beta channel is offered it too; their stable
-# channels are kept exactly as they are live. The repository is public, so the release itself is
+# channels are kept exactly as they are live. The Pixel Experience updater manifest (pixel-experience-jkm-lx2.json)
+# also lists it (seeded there; job pe-manifest): a republish rewrites only those entries, with the
+# new build number, size and SHA-256. The repository is public, so the release itself is
 # visible to anyone who looks for it.
 #
 # What it builds (docs/releases/jkm-lx2-personal-pe12.1.md):
 #   * system.img: ponces' Pixel Experience 12.1 slim GSI (v416), SHA-256 pinned, with NOTHING from
 #     Experience UI added (no apps, not even Experience Settings, no overlays, properties or
-#     phh-su). Only what the 2,508,193,792-byte system partition needs is removed
+#     phh-su). Only what the original 2,508,193,792-byte system partition needed is removed
 #     (scripts/gsi/devices/jkm-lx2/remove-pe-pure.txt: VNDK v29-v31 and Pixel/US-carrier-only
 #     apps), then deduplicated and fitted with at least 48 MiB free (fit-device-image.py
 #     --pure-base). verify-system-image.py --base-profile pe12-pure --base-image checks that every
@@ -56,7 +58,9 @@ env:
   PE_URL: https://github.com/ponces/treble_build_pe/releases/download/v416/PixelExperience_arm64-ab-slim-12.1-20221117-UNOFFICIAL.img.xz
   PE_FILE: PixelExperience_arm64-ab-slim-12.1-20221117-UNOFFICIAL.img.xz
   PE_SHA256: 4029b9bec3d8b93fb3271ea124f586811b341c79d46f6406f725a8d39426d126
-  PARTITION_BYTES: "2508193792"
+  # The owner's JKM-LX2 system partition, REPARTITIONED (stock: 2508193792 bytes, which cannot
+  # install this build). The image is exactly this size; the zip holds it as 128 MiB pieces.
+  PARTITION_BYTES: "22573744128"
   MIN_FREE_MB: "48"
   TWRP_TAG: twrp-jkm-lx2
   TWRP_IMG: ExperienceTWRP-jkm-lx2.img
@@ -68,7 +72,7 @@ jobs:
   build:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - name: Release tag is a personal tag (never ota, twrp-jkm-lx2 or experience-ui-*)
         env:
@@ -86,6 +90,10 @@ jobs:
           sudo apt-get install -y -qq e2fsprogs xz-utils libext2fs-dev comerr-dev gcc unzip shellcheck > /dev/null
           sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
           df -h /mnt
+          # The fitted image is a sparse 22 GB file (about 2.5 GB of it allocated): the base, the
+          # image, the trees verify-system-image.py compares, the zip and its signed copy need
+          # roughly 14 GB here (the fitted image's unused 20 GB are never allocated).
+          (( $(df --output=avail -B1G "$WORK" | tail -1) >= 18 )) || { echo "::error::less than 18 GB free in $WORK"; exit 1; }
 
       - name: Download and verify the Pixel Experience 12.1 base (SHA-256 pinned)
         run: |
@@ -169,7 +177,7 @@ jobs:
           python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
             --recovery-image "$WORK/recovery.img" \
             --out "$WORK/zip" --name "$NAME" --title "Pixel Experience 12.1 + new recovery" \
-            --update-binary scripts/gsi/devices/jkm-lx2/update-binary-pe-pure \
+            --update-binary scripts/gsi/devices/jkm-lx2/update-binary-pe-pure --split-mib 128 \
             --readme scripts/gsi/devices/jkm-lx2/README-pe-pure.txt \
             --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
             --manifest "$WORK/out/repack-manifest.json"
@@ -251,10 +259,10 @@ jobs:
           notes += f"- Build number (for the updater only; not written into the image): `{m['build_number']}`\n"
           notes += f"- Base: `{m['base_image']}` (SHA-256 `{m['base_image_sha256']}`), unmodified except the removals below\n"
           notes += f"- Fingerprint (the base's, unchanged): `{m['base_fingerprint']}`; security patch `{m['security_patch']}`\n"
-          notes += f"- system.img: {m['image_bytes']:,} bytes = the JKM-LX2 system partition; {m['free_bytes'] / 2**20:.1f} MiB free; SHA-256 `{m['image_sha256']}`\n"
+          notes += f"- system.img: {m['image_bytes']:,} bytes = the repartitioned JKM-LX2 system partition (stock JKM-LX2: 2,508,193,792 bytes, cannot install it); {m['free_bytes'] / 2**20:.1f} MiB free; SHA-256 `{m['image_sha256']}` (in the zip as system.img.000 ... pieces)\n"
           rec = os.environ["RECOVERY_NAME"]
           notes += f"- Recovery image: `{rec}`, {os.path.getsize('assets/' + rec):,} bytes, made from `ExperienceTWRP-jkm-lx2.img` (SHA-256 `{open('assets/recovery-source-ExperienceTWRP.sha256').read().strip()}`)\n"
-          notes += "- Removed to fit this phone:\n"
+          notes += "- Removed (the list made to fit the stock 2,508,193,792-byte partition, kept as it was):\n"
           for r in m.get("removed_for_device", []):
               why = reasons.get(r["path"]) or vndk
               notes += f"  - `{r['path']}` ({r['bytes'] / 2**20:.1f} MiB): {why}\n"
@@ -292,7 +300,7 @@ jobs:
           notes="https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
           api="https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$tag"
           display="Pixel Experience 12.1 + new recovery (personal, erases the phone)"
-          changelog="ERASES THE WHOLE PHONE: internal storage, apps and accounts. Back up first. The microSD card is not erased. A personal build for one JKM-LX2: pure Pixel Experience 12.1 (Android 12L, security patch 2022-11-05) with no Experience apps at all (this Settings app goes too) and no root, plus a new recovery that looks like a stock Android recovery and shows a Pixel-style 'Installing system update' animation. The new recovery is untested, and nothing in this update has been boot-tested or tried on a phone. Install method: TWRP (the zip goes on the microSD card, about 1.2 GB). The zip writes system and the new recovery, then restarts into the new recovery, which runs Format Data and starts Pixel Experience. If the phone stops in the recovery menu instead ('Installation failed.'), the erase did not finish: choose Factory data reset, then Reboot system now. Needs the stock EMUI 9.1 vendor. Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream) and is a userdebug build with USB debugging on without authorization. Release notes: $notes"
+          changelog="ERASES THE WHOLE PHONE: internal storage, apps and accounts. Back up first. The microSD card is not erased. A personal build for one JKM-LX2: pure Pixel Experience 12.1 (Android 12L, security patch 2022-11-05) with no Experience apps at all (this Settings app goes too) and no root, plus a new recovery that looks like a stock Android recovery and shows a Pixel-style 'Installing system update' animation. The new recovery is untested, and nothing in this update has been boot-tested or tried on a phone. Install method: TWRP (the zip goes on the microSD card, about 1.2 GB). The zip writes system and the new recovery, then restarts into the new recovery, which runs Format Data and starts Pixel Experience. If the phone stops in the recovery menu instead ('Installation failed.'), the erase did not finish: choose Factory data reset, then Reboot system now. Needs the stock EMUI 9.1 vendor. Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream) and is a userdebug build with USB debugging on without authorization. Only for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 bytes: a stock JKM-LX2 (2,508,193,792 bytes) cannot install it, and nothing is written. Checking, writing and verifying the 22 GB system image each take several minutes. Release notes: $notes"
           mkdir -p live
           gh release download ota -R "$GITHUB_REPOSITORY" -p experience-ui-12-jkm-lx2.json -p experience-ui-11-jkm-lx2.json -D live --clobber
           python3 -I scripts/rom/check-ota-manifest.py live/experience-ui-12-jkm-lx2.json
@@ -328,3 +336,137 @@ jobs:
           done
           bash scripts/ci/publish-ota.sh experience-ui-12-jkm-lx2.json "$bn" "$tag" beta
           bash scripts/ci/publish-ota.sh experience-ui-11-jkm-lx2.json "$bn" "$tag" beta
+
+  # The Pixel Experience updater manifest (pixel-experience-jkm-lx2.json) also lists this build
+  # (seeded from ota/pixel-experience-jkm-lx2.json). A republish replaces $NAME.zip under the same
+  # name, so every entry there that points at it is rewritten with the new build number, size and
+  # SHA-256; everything else in that manifest is kept. Channels that do not list this zip are not
+  # touched (nothing is added). Runs whenever the release was published, with or without beta_offer.
+  pe-manifest:
+    needs: release
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    # Shared with every workflow that rewrites pixel-experience-jkm-lx2.json.
+    concurrency:
+      group: ota-pixel-experience-jkm-lx2
+      cancel-in-progress: false
+    env:
+      TAG: ${{ inputs.tag }}
+      OTA_MANIFEST: pixel-experience-jkm-lx2.json
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: jkm-lx2-personal-pe-pure-${{ github.run_id }}
+          path: assets
+
+      - name: Rewrite this build's entries in pixel-experience-jkm-lx2.json (if it lists it)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip="assets/$NAME.zip"
+          bn="$(python3 -I -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$NAME.zip"
+          bash scripts/ci/pe-manifest-base.sh "$OTA_MANIFEST" live
+          # The channels that list this zip, and the fields of that entry (kept as they are).
+          python3 -I - "live/$OTA_MANIFEST" "$url" <<'PY'
+          import json, sys
+          m, url = json.load(open(sys.argv[1])), sys.argv[2]
+          hits = {c: [b for b in builds if b["url"] == url] for c, builds in m["channels"].items()}
+          hits = {c: bs for c, bs in hits.items() if bs}
+          entries = [b for bs in hits.values() for b in bs]
+          if not entries:
+              print(f"{sys.argv[1]} does not list {url}; nothing to rewrite")
+              open("pe-entry.json", "w").write("null\n")
+              sys.exit(0)
+          assert all(len(bs) == 1 for bs in hits.values()), f"a channel lists {url} twice"
+          keys = ("version", "android_version", "sdk", "changelog", "data", "requires",
+                  "system_build_date_utc", "self_erasing", "extra_flash")
+          first = {k: entries[0].get(k) for k in keys}
+          assert all({k: b.get(k) for k in keys} == first for b in entries), "the channels list this zip with different fields"
+          first["channels"] = ",".join(c for c in ("stable", "beta") if c in hits)
+          # The zip now needs the repartitioned system partition: say so in the updater's changelog.
+          note = ("Only for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 bytes: "
+                  "a stock JKM-LX2 (2,508,193,792 bytes) cannot install it, and nothing is written.")
+          log = first["changelog"]
+          if note not in log:
+              i = log.find(" Release notes: ")
+              log = log[:i] + " " + note + log[i:] if i >= 0 else log.rstrip() + " " + note
+          first["changelog"] = log
+          json.dump(first, open("pe-entry.json", "w"), indent=2)
+          print("rewriting", url, "in", first["channels"])
+          PY
+          if [[ "$(cat pe-entry.json)" == null ]]; then
+            echo "PE_SKIP=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          args=()
+          while IFS= read -r -d '' a; do args+=("$a"); done < <(python3 -I - pe-entry.json <<'PY'
+          import json, sys
+          e = json.load(open(sys.argv[1]))
+          req = e["requires"]
+          assert set(req) <= {"from_sdk", "experience_ui"}, req
+          out = ["--channels", e["channels"], "--version", e["version"], "--android-version", e["android_version"],
+                 "--sdk", str(e["sdk"]), "--data", e["data"], "--from-sdk", ",".join(map(str, req["from_sdk"])),
+                 "--changelog", e["changelog"]]
+          if req.get("experience_ui") is False:
+              out.append("--not-from-experience-ui")
+          if e.get("self_erasing"):
+              out.append("--self-erasing")
+          if e.get("system_build_date_utc"):
+              out += ["--system-build-date-utc", str(e["system_build_date_utc"])]
+          for s in e.get("extra_flash") or []:
+              out += ["--extra-flash", s]
+          sys.stdout.write("".join(a + "\0" for a in out))
+          PY
+          )
+          # boot_tested stays false: make-pe-manifest.py writes true only with --boot-tested.
+          python3 -I scripts/rom/make-pe-manifest.py --file "$zip" --url "$url" --build-number "$bn" \
+            "${args[@]}" --base-manifest "live/$OTA_MANIFEST" --out "$OTA_MANIFEST"
+          # Only the entries for this zip changed (new build number, size, SHA-256, date, and the
+          # repartition note in the changelog).
+          python3 -I - "live/$OTA_MANIFEST" "$OTA_MANIFEST" "$url" "$bn" <<'PY'
+          import json, sys
+          live, new = (json.load(open(p)) for p in sys.argv[1:3])
+          url, bn = sys.argv[3:5]
+          assert {k: v for k, v in new.items() if k != "channels"} == {k: v for k, v in live.items() if k != "channels"}, "root changed"
+          assert set(new["channels"]) == set(live["channels"]), "channels changed"
+          vary = {"build_number", "date", "size", "sha256", "changelog"}
+          for name, builds in live["channels"].items():
+              old_other = [b for b in builds if b["url"] != url]
+              new_other = [b for b in new["channels"][name] if b["url"] != url]
+              assert old_other == new_other, f"{name}: another build changed"
+              old_mine = [b for b in builds if b["url"] == url]
+              new_mine = [b for b in new["channels"][name] if b["url"] == url]
+              assert len(old_mine) == len(new_mine), name
+              for o, n in zip(old_mine, new_mine):
+                  assert {k: v for k, v in o.items() if k not in vary} == {k: v for k, v in n.items() if k not in vary}, f"{name}: fields changed"
+                  assert n["build_number"] == bn and n["boot_tested"] is False, n
+                  assert "repartitioned to 22,573,744,128 bytes" in n["changelog"], n["changelog"]
+                  assert n["changelog"].startswith(o["changelog"].split(" Release notes: ")[0]), n["changelog"]
+                  print(f"{name}: {o['build_number']} ({o['size']}) -> {n['build_number']} ({n['size']})")
+          PY
+          python3 -I scripts/rom/check-pe-manifest.py "$OTA_MANIFEST" --expect-build-number "$bn" \
+            --release-api "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$TAG"
+          echo "PE_BN=$bn" >> "$GITHUB_ENV"
+          channels="$(python3 -I -c "import json;print(json.load(open('pe-entry.json'))['channels'])")"
+          only=""
+          [[ "$channels" == *,* ]] || only="$channels"
+          echo "PE_ONLY=$only" >> "$GITHUB_ENV"
+
+      - name: Upload pixel-experience-jkm-lx2.json to the ota release and check it end to end
+        if: ${{ env.PE_SKIP != '1' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/publish-ota.sh "$OTA_MANIFEST" "$PE_BN" "$TAG" ${PE_ONLY:+"$PE_ONLY"}
+
+      - name: After a failure here
+        if: ${{ failure() }}
+        run: |
+          echo "::error::The pre-release now holds the new $NAME.zip, but pixel-experience-jkm-lx2.json may still describe the previous one: the updater and Internet Recovery refuse that download (size/SHA-256 mismatch; nothing wrong is installed). Re-run the failed jobs of this run so the manifest matches the release again."

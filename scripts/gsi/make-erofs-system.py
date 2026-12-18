@@ -34,7 +34,7 @@ needs cleaning") for nearly every compressed file. Linux 5.3-6.18 still read the
 image suits both; the comparison mounts the image with erofsfuse (erofs-utils' own reader).
 
   make-erofs-system.py build --src MOUNTED_BASE --out system.img --timestamp N \
-      --partition-bytes 2508193792 [--exclude /system/...]... --base-manifest base.json \
+      --partition-bytes 22573744128 [--exclude /system/...]... --base-manifest base.json \
       --manifest-out repack-manifest.json [--device jkm-lx2 --device-label ...]
   make-erofs-system.py compare --base MOUNTED_BASE --image-dir MOUNTED_OR_EXTRACTED_EROFS \
       [--exclude /system/...]... --report compare.json

@@ -20,19 +20,55 @@
 # image from the zip (TWRP's /tmp is RAM, too small for it) and then verifies the written
 # partition against the image's SHA-256.
 #
+# The image is the whole system partition of a JKM-LX2 that was REPARTITIONED to 22,573,744,128
+# bytes (5,511,168 blocks of 4096). A stock JKM-LX2 (2,508,193,792 bytes) cannot install it: the
+# size check refuses it and nothing is written. In the zip the image is IMG_PARTS pieces,
+# system.img.000, system.img.001, ... (IMG_PART_BYTES each, the last one shorter): this
+# recovery's unzip (ziptool) holds a whole entry in memory to pipe it out, so a 22 GB entry could
+# never be streamed. Checking, writing and reading back 22 GB take several minutes each.
+#
 OUTFD="$2"
 ZIP="$3"
 IMG_BYTES=@IMAGE_BYTES@
 IMG_SHA256=@IMAGE_SHA256@
+IMG_PARTS=@IMAGE_PARTS@
+IMG_PART_BYTES=@IMAGE_PART_BYTES@
 
 ui_print() { echo "ui_print $1" >> /proc/self/fd/$OUTFD; echo "ui_print" >> /proc/self/fd/$OUTFD; }
 abort()    { ui_print " "; ui_print "ERROR: $1"; exit 1; }
+
+# $1 >= $2 for byte counts: these exceed 2^32, and TWRP's shell may do 32-bit arithmetic (awk
+# computes in doubles, exact far beyond them).
+bytes_ge() { awk -v a="$1" -v b="$2" 'BEGIN { exit !(a + 0 >= b + 0) }'; }
+# The image's pieces in the zip: exactly IMG_PARTS entries system.img.000 ..., each IMG_PART_BYTES
+# except the last, IMG_BYTES in all (unzip -l prints the size first and the name last).
+pieces_ok() {
+    unzip -l "$ZIP" 2>/dev/null | awk -v n="$IMG_PARTS" -v pb="$IMG_PART_BYTES" -v total="$IMG_BYTES" '
+        $NF ~ /^system\.img\.[0-9][0-9][0-9]$/ { i = substr($NF, 12) + 0; if (i in sz) bad = 1; sz[i] = $1 + 0; c++ }
+        END {
+            if (bad || c != n) exit 1
+            for (i = 0; i < n; i++) { if (!(i in sz) || (i < n - 1 && sz[i] != pb)) exit 1; sum += sz[i] }
+            exit !(sum == total)
+        }'
+}
+# The whole image to stdout, piece by piece in order.
+image_stream() {
+    i=0
+    while [ "$i" -lt "$IMG_PARTS" ]; do
+        unzip -p "$ZIP" "system.img.$(printf '%03d' "$i")" || return 1
+        i=$((i + 1))
+    done
+}
 
 ui_print " "
 ui_print "============================================"
 ui_print " @TITLE@"
 ui_print " Huawei Y9 2019 (JKM-LX2)"
 ui_print "============================================"
+ui_print " "
+ui_print "Only for a JKM-LX2 whose system partition was"
+ui_print "repartitioned to 22573744128 bytes. A stock"
+ui_print "JKM-LX2 (2508193792 bytes) cannot install it."
 ui_print " "
 
 ui_print "Your data is kept: this installer writes only"
@@ -136,16 +172,19 @@ PART_BYTES="$(blockdev --getsize64 "$SYS" 2>/dev/null)"
 case "$PART_BYTES" in ''|*[!0-9]*) abort "cannot read the size of $SYS. Nothing was written." ;; esac
 ui_print "System partition: $SYS ($PART_BYTES bytes)"
 ui_print "Image:            $IMG_BYTES bytes"
-[ "$PART_BYTES" -ge "$IMG_BYTES" ] || abort "the image is larger than the system partition. Nothing was written."
+bytes_ge "$PART_BYTES" "$IMG_BYTES" || abort "the system partition ($PART_BYTES bytes) is smaller than this $IMG_BYTES-byte image. This build is only for a JKM-LX2 whose system partition was repartitioned to 22573744128 bytes; a stock JKM-LX2 (2508193792 bytes) cannot install it. Nothing was written."
 
-ZIP_BYTES="$(unzip -l "$ZIP" system.img 2>/dev/null | awk '$NF=="system.img"{print $1; exit}')"
-[ "$ZIP_BYTES" = "$IMG_BYTES" ] || abort "system.img in the zip is '$ZIP_BYTES' bytes, expected $IMG_BYTES. Nothing was written."
+# The check after the write reads $IMG_BYTES bytes back with head -c (more than 2^32): a head
+# that cannot take that count must stop the install here, before anything is written.
+head -c "$IMG_BYTES" /dev/null 2>/dev/null || abort "this recovery's head cannot count $IMG_BYTES bytes, which the check after writing needs. Nothing was written."
+pieces_ok || abort "the zip does not hold the $IMG_PARTS pieces of system.img ($IMG_BYTES bytes in all) this installer expects. Re-download the zip. Nothing was written."
 
 # Dry run: read the whole image out of the zip and check it, so a recovery whose unzip
-# cannot handle this 2.5 GB (zip64) entry stops here, before the partition is touched.
+# cannot read the pieces stops here, before the partition is touched.
 ui_print " "
-ui_print "Checking the image inside the zip (a few minutes)..."
-GOT="$(unzip -p "$ZIP" system.img | sha256sum | cut -d' ' -f1)"
+ui_print "Checking the 22 GB image inside the zip"
+ui_print "(this takes several minutes)..."
+GOT="$(image_stream | sha256sum | cut -d' ' -f1)"
 [ "$GOT" = "$IMG_SHA256" ] || abort "the image read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
 ui_print "Image OK."
 
@@ -153,11 +192,14 @@ ui_print "Image OK."
 for m in /system_root /system /mnt/system; do umount "$m" 2>/dev/null; done
 
 ui_print " "
-ui_print "Writing Experience UI to $SYS (a few minutes)..."
-unzip -p "$ZIP" system.img | dd of="$SYS" bs=4194304 2>/dev/null
+ui_print "Writing Experience UI to $SYS (several minutes;"
+ui_print "do not turn the phone off)..."
+image_stream | dd of="$SYS" bs=4194304 2>/dev/null
 sync
 
-ui_print "Verifying the written system partition..."
+ui_print "Verifying the written system partition (several minutes)..."
+# Read back from the device, not from the kernel's cache of what was just written.
+blockdev --flushbufs "$SYS" 2>/dev/null
 GOT="$(head -c "$IMG_BYTES" "$SYS" | sha256sum | cut -d' ' -f1)"
 if [ "$GOT" != "$IMG_SHA256" ]; then
     ui_print " "

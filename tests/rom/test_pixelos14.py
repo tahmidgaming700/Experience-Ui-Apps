@@ -17,7 +17,7 @@
 Run: python3 -m unittest discover -s tests/rom -p 'test_pixelos14.py'
 Set PIXELOS14_REAL_ZIP=<zip>, PIXELOS14_REAL_SYS=<system.img> and PIXELOS14_REAL_KERNEL=<kernel.img>
 (optionally PIXELOS14_REAL_WORK=<dir>) to run the installer mock against a real built zip too
-(writes a 2.5 GB file).
+(writes a 22 GB file).
 """
 import gzip
 import importlib.util
@@ -37,6 +37,7 @@ _h = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_h)
 Sandbox, sha, file_sha, touch, mkimg = _h.Sandbox, _h.sha, _h.file_sha, _h.touch, _h.mkimg
 HAVE_E2FS = _h.HAVE_E2FS
+pieces, fill_pieces = _h.pieces, _h.fill_pieces
 
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 GSI = os.path.join(REPO, "scripts", "gsi")
@@ -53,7 +54,8 @@ PX_SHA256 = "09088b4ec9a3bef71cfc843c3ac9e069ad1fd25dafcb526788d83186ee26c9f7"
 KERNEL_SHA256 = "9179d72694d314530bfe73adeac4cfecfe0f578d90fa73fb931d1369ef1feccb"
 FIRST_LINE = "PixelOS 14 (Android 14). Keeps your data - back up first."
 KERN_PART = 25165824
-JKM_SYSTEM_BYTES = 2508193792
+JKM_SYSTEM_BYTES = 22573744128   # the owner's repartitioned JKM-LX2 (stock: 2508193792)
+STOCK_SYSTEM_BYTES = 2508193792
 REAL_DD = shutil.which("dd") or "/bin/dd"
 REAL_DF = shutil.which("df") or "/bin/df"
 
@@ -89,9 +91,10 @@ fi
 
 
 def fill(template, sys_img, kern_img, title="PixelOS 14 + Iceows kernel (keeps data)"):
-    return (template.replace("@IMAGE_BYTES@", str(len(sys_img))).replace("@IMAGE_SHA256@", sha(sys_img))
-            .replace("@KERNEL_BYTES@", str(len(kern_img))).replace("@KERNEL_SHA256@", sha(kern_img))
-            .replace("@TITLE@", title))
+    """The installer as make-flashable-zip.py --split-mib fills it (1 MiB pieces in these tests)."""
+    return fill_pieces(template.replace("@IMAGE_BYTES@", str(len(sys_img))).replace("@IMAGE_SHA256@", sha(sys_img))
+                       .replace("@KERNEL_BYTES@", str(len(kern_img))).replace("@KERNEL_SHA256@", sha(kern_img))
+                       .replace("@TITLE@", title), len(sys_img))
 
 
 def kernel_bytes(n, seed):
@@ -152,7 +155,7 @@ class InstallerMockRunTest(unittest.TestCase):
         shutil.rmtree(cls.tmp)
 
     @classmethod
-    def make_zip(cls, name, ub=None, kern_img=None, sys_img=None):
+    def make_zip(cls, name, ub=None, kern_img=None, sys_img=None, parts=None):
         path = os.path.join(cls.tmp, name)
         text = ub or fill(cls.template, cls.sys_img, cls.kern_img)
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
@@ -160,7 +163,9 @@ class InstallerMockRunTest(unittest.TestCase):
             zi.external_attr = 0o755 << 16
             z.writestr(zi, text)
             z.writestr("kernel.img", kern_img if kern_img is not None else cls.kern_img)
-            z.writestr("system.img", sys_img if sys_img is not None else cls.sys_img)
+            # The system image as make-flashable-zip.py --split-mib stores it (pieces system.img.NNN).
+            for n, data in (parts if parts is not None else pieces(sys_img if sys_img is not None else cls.sys_img)):
+                z.writestr(n, data)
         return path
 
     def sandbox(self, sys_part=None, old_kernel=None, old_sdk=None, **kw):
@@ -417,6 +422,9 @@ class InstallerMockRunTest(unittest.TestCase):
             "kirin710, unknown kernel": dict(env=jkm_size),
             "kirin710, unknown kernel, small system partition": dict(env={}),
             "kirin710, stock kernel, other system size": dict(env=dict(stock, MOCK_SIZE_system=str(JKM_SYSTEM_BYTES + 4096))),
+            # A stock (not repartitioned) JKM-LX2: the image fits, but a recovery that reports only
+            # kirin710 needs exactly the repartitioned size.
+            "kirin710, stock kernel, stock JKM-LX2 size": dict(env=dict(stock, MOCK_SIZE_system=str(STOCK_SYSTEM_BYTES))),
             "kirin710, Iceows kernel, other system size": dict(old_kernel=iceows,
                                                                env={"MOCK_SIZE_system": str(JKM_SYSTEM_BYTES - 4096)}),
             "kirin710, stock kernel, vendor VNDK 29": dict(sb=dict(vendor_props="ro.vndk.version=29\n"),
@@ -464,6 +472,13 @@ class InstallerMockRunTest(unittest.TestCase):
                 "bigkern.zip", ub=fill(self.template, self.sys_img, self.kern_img)
                 .replace(f"KERNEL_BYTES={self.KERN_BYTES}", f"KERNEL_BYTES={KERN_PART + 1}")),
         }
+        p = pieces(self.sys_img)
+        self.assertGreater(len(p), 2)
+        zips["piece missing"] = self.make_zip("p-missing.zip", parts=p[:-1])
+        zips["piece extra"] = self.make_zip("p-extra.zip", parts=p + [(f"system.img.{len(p):03d}", b"x")])
+        zips["pieces swapped"] = self.make_zip("p-swapped.zip", parts=[(p[1][0], p[0][1]), (p[0][0], p[1][1])] + p[2:])
+        zips["piece short"] = self.make_zip("p-short.zip", parts=p[:-1] + [(p[-1][0], p[-1][1][:-1])])
+        zips["one big entry"] = self.make_zip("p-one.zip", parts=[("system.img", self.sys_img)])
         for what, z in zips.items():
             with self.subTest(what):
                 sb = self.sandbox()
@@ -525,7 +540,7 @@ class InstallerMockRunTest(unittest.TestCase):
         sys_img, kern_img = os.environ["PIXELOS14_REAL_SYS"], os.environ["PIXELOS14_REAL_KERNEL"]
         root = tempfile.mkdtemp(dir=os.environ.get("PIXELOS14_REAL_WORK") or self.tmp)
         try:
-            sb = PxSandbox(root, 2508193792, self.old_kernel, small=False)
+            sb = PxSandbox(root, JKM_SYSTEM_BYTES, self.old_kernel, small=False)
             before = sb.digests([n for n in Sandbox.PARTS if n not in ("system", "kernel")])
             rc, out, calls = sb.run(z)
             self.assertEqual(rc, 0, out)
@@ -586,7 +601,7 @@ class ZipAndCheckTest(unittest.TestCase):
                         "-dname", "CN=test", "-validity", "2"], check=True, capture_output=True)
         cls.sys = os.path.join(cls.tmp, "system.img")
         with open(cls.sys, "wb") as f:
-            f.write(os.urandom(40960))
+            f.write(os.urandom(2 * (1 << 20) + 40960))     # three pieces of at most 1 MiB
         cls.kern = os.path.join(cls.tmp, "kernel.img")
         with open(cls.kern, "wb") as f:
             f.write(kernel_bytes(20000, 3))
@@ -598,12 +613,14 @@ class ZipAndCheckTest(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp)
 
-    def build(self, ub=UB, kernel=True, kern=None):
+    def build(self, ub=UB, kernel=True, kern=None, split=True):
         out = tempfile.mkdtemp(dir=self.tmp)
         args = [sys.executable, "-I", os.path.join(GSI, "make-flashable-zip.py"), "--image", self.sys,
                 "--out", out, "--name", "z", "--keystore", self.ks, "--storepass", "android",
                 "--alias", "testkey", "--update-binary", ub, "--title", "PixelOS 14 + Iceows kernel (keeps data)",
                 "--readme", README, "--manifest", self.man]
+        if split:
+            args += ["--split-mib", "1"]
         if kernel:
             args += ["--kernel-image", kern or self.kern]
         r = subprocess.run(args, capture_output=True, text=True)
@@ -620,7 +637,11 @@ class ZipAndCheckTest(unittest.TestCase):
             names = zf.namelist()
             readme = zf.read("experience-README.txt").decode()
             ub = zf.read("META-INF/com/google/android/update-binary").decode()
-        self.assertLess(names.index("kernel.img"), names.index("system.img"))
+        self.assertLess(names.index("kernel.img"), names.index("system.img.000"))
+        self.assertEqual([n for n in names if n.startswith("system.img")],
+                         ["system.img.000", "system.img.001", "system.img.002"])
+        self.assertIn("IMG_PARTS=3\n", ub)
+        self.assertIn(f"IMG_PART_BYTES={1 << 20}\n", ub)
         self.assertNotIn("recovery.img", names)
         self.assertIn("z.zip", readme)
         self.assertIn("PropImitationHooks", readme)
@@ -629,6 +650,10 @@ class ZipAndCheckTest(unittest.TestCase):
         c = self.check(z)
         self.assertEqual(c.returncode, 0, c.stdout + c.stderr)
         self.assertIn("backs up the kernel to the microSD card first", c.stdout)
+        self.assertIn("(3 pieces)", c.stdout)
+        # Without --split-mib the pieces installer is refused (one 2 GB entry would be held in memory).
+        r, _ = self.build(split=False)
+        self.assertNotEqual(r.returncode, 0)
 
     def test_kernel_image_option_rules(self):
         r, _ = self.build(kernel=False)
@@ -684,7 +709,8 @@ class ZipAndCheckTest(unittest.TestCase):
             "any SoC": good.replace("*kirin710*|*Kirin710*|*KIRIN710*)", "*kirin*)"),
             "kirin710 any size": good.replace('if [ "$SOC_ONLY" = 1 ] && [ "$SYS_BYTES" != "$JKM_SYSTEM_BYTES" ]; then',
                                               'if [ "$SOC_ONLY" = 2 ] && [ "$SYS_BYTES" != "$JKM_SYSTEM_BYTES" ]; then'),
-            "kirin710 other size": good.replace("JKM_SYSTEM_BYTES=2508193792", "JKM_SYSTEM_BYTES=2508197888"),
+            "kirin710 other size": good.replace("JKM_SYSTEM_BYTES=22573744128", "JKM_SYSTEM_BYTES=22573748224"),
+            "kirin710 stock size": good.replace("JKM_SYSTEM_BYTES=22573744128", "JKM_SYSTEM_BYTES=2508193792"),
             "kirin710 any kernel": good.replace('if [ "$SOC_ONLY" = 1 ] && [ "$KKIND" = unknown ]; then',
                                                 'if [ "$SOC_ONLY" = 1 ] && [ "$KKIND" = none ]; then'),
             "kirin710 unknown kernel warns only": good.replace(
@@ -694,6 +720,12 @@ class ZipAndCheckTest(unittest.TestCase):
                 'ui_print "Kernel backup verified', soc_kern + 'ui_print "Kernel backup verified'),
             "any vendor": good.replace('if [ "$VNDK" != "28" ]; then', 'if [ "$VNDK" = "none" ]; then'),
             "no permissive notice": good.replace("permissive", "standard"),
+            "no pieces check": good.replace('pieces_ok || abort', 'true || abort'),
+            "pieces not all read": good.replace('    while [ "$i" -lt "$IMG_PARTS" ]; do', '    while [ "$i" -lt 1 ]; do'),
+            "no system dry run": good.replace('GOT="$(image_stream | sha256sum | cut -d\' \' -f1)"', 'GOT="$IMG_SHA256"'),
+            "one big entry": good.replace('unzip -p "$ZIP" "system.img.$(printf \'%03d\' "$i")" || return 1',
+                                          'unzip -p "$ZIP" system.img || return 1'),
+            "no head count check": good.replace('head -c "$IMG_BYTES" /dev/null 2>/dev/null || abort', 'true || abort'),
             "ends with error": good.rstrip("\n").rsplit("\n", 1)[0] + "\nexit 1\n",
         }
         for what, text in tampered.items():
@@ -1041,10 +1073,11 @@ class WorkflowAndDocTest(unittest.TestCase):
         for want in (f"PX_SHA256: {PX_SHA256}", 'PX_BYTES: "1305730100"', f"KERNEL_SHA256: {KERNEL_SHA256}",
                      'KERNEL_BYTES: "13094912"', "259fed3e43b6edada452e43cf008da7c86160277/Kirin710_EMUI9.1_PM-2025.11.16-04_35.img",
                      'echo "$PX_SHA256  $PX_FILE" | sha256sum -c -', 'echo "$KERNEL_SHA256  kernel.img" | sha256sum -c -',
-                     'PARTITION_BYTES: "2508193792"', "profile=pixelos14-pure", '--profile "$profile"', "remove-pixelos14.txt",
+                     'PARTITION_BYTES: "22573744128"', "profile=pixelos14-pure", '--profile "$profile"', "remove-pixelos14.txt",
                      "make-erofs-system.py build", "make-erofs-system.py compare", "check-kernel-image.py",
                      "--stock-from-firmware", "--expect-selinux permissive", '--kernel-image "$WORK/kernel.img"',
-                     "update-binary-pixelos14", "README-pixelos14.txt", "check-installer-pixelos14.sh",
+                     "update-binary-pixelos14", '--update-binary "$dev/update-binary-pixelos14" --split-mib 128',
+                     "README-pixelos14.txt", "check-installer-pixelos14.sh",
                      "-p 'test_pixelos14*.py'", "|| 'ExperienceUpdate-jkm-lx2-pixelos14-personal' }}", "PropImitationHooks"):
             self.assertIn(want, self.text)
         self.assertNotIn("--recovery-image", self.code)

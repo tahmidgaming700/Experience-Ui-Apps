@@ -1,7 +1,17 @@
 # Experience UI 1.0.3 for the Huawei Y9 2019 (JKM-LX2)
 
-The Experience UI 1.0.3 GSI, **fitted to the JKM-LX2 system partition** (2,508,193,792
-bytes) and packaged as a TWRP zip.
+The Experience UI 1.0.3 GSI, **fitted to the repartitioned JKM-LX2 system partition**
+(22,573,744,128 bytes) and packaged as a TWRP zip.
+
+> **Only for a repartitioned JKM-LX2.** This build is for a JKM-LX2 whose system partition was
+> repartitioned to **22,573,744,128 bytes** (5,511,168 blocks of 4096). The system image is
+> exactly that size, so a **stock JKM-LX2 (2,508,193,792 bytes) cannot install it**: the
+> installer sees the smaller partition and stops before writing anything. The zip holds the image
+> as 128 MiB pieces (`system.img.000`, `system.img.001`, ...), because this phone's TWRP `unzip`
+> holds a whole entry in memory; on a computer, `cat system.img.* > system.img` joins them
+> (about 22.6 GB of free disk space; on Linux `cat system.img.* | cp --sparse=always /dev/stdin system.img`
+> makes a sparse file instead).
+> Checking, writing and verifying 22 GB in the recovery take several minutes each.
 
 ## What's new in 1.0.3
 
@@ -58,18 +68,19 @@ installer would write a cut-off filesystem that does not boot.
 
 | File | What it is |
 |---|---|
-| `ExperienceUI-1.0.3-jkm-lx2.zip` | TWRP zip with the fitted `system.img`. Signed with the public AOSP test key (Huawei's stock recovery rejects it; use TWRP). |
+| `ExperienceUI-1.0.3-jkm-lx2.zip` | TWRP zip with the fitted system image (as `system.img.NNN` pieces). Signed with the public AOSP test key (Huawei's stock recovery rejects it; use TWRP). |
 | `ExperienceUI-1.0.3-jkm-lx2.zip.sha256` | Checksum (also read by Settings › System updates). |
 | `repack-manifest.json`, `verification.json` | Build record and static image checks. |
 
 ## What the installer does
 
-1. Checks the system partition is at least as large as the image.
-2. Reads the whole image out of the zip and checks its SHA-256. If TWRP cannot read it,
-   it stops here, **before anything is written**.
-3. Writes `system.img` to the system partition, streamed from the zip (TWRP's `/tmp` is
-   RAM and too small for it).
-4. Verifies the written partition against the image's SHA-256.
+1. Checks the system partition is at least as large as the image (22,573,744,128 bytes; a
+   stock JKM-LX2 is refused here) and that the zip holds every piece of the image.
+2. Reads the whole image out of the zip and checks its SHA-256 (several minutes). If TWRP
+   cannot read it, it stops here, **before anything is written**.
+3. Writes the image to the system partition, piece by piece, streamed from the zip (TWRP's
+   `/tmp` is RAM and too small for it; several minutes).
+4. Verifies the written partition against the image's SHA-256 (several minutes).
 
 It writes **only the system partition**. vbmeta (keep your official vbmeta), kernel,
 ramdisk, recovery and data are not touched, and nothing is wiped.

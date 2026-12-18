@@ -14,7 +14,13 @@ Pure PixelOS 14 (MisterZtr's last PixelOS GSI, v2024.08.24, security patch 2024-
 PixelOS reports Pixel device identities to some Google apps and hooks Play Integrity checks (PropImitationHooks, upstream; this build adds no spoofing of its own). userdebug build: USB debugging is on without authorization.
 Not boot-tested: nobody has tried it on a phone. Android 14 with a new kernel may need a factory reset (erases the phone). Install with the recovery's Apply update from SD card (about 1.5 GB), then tap Reboot system now.
 Needs the stock EMUI 9.1 vendor. Offered only to pure Pixel Experience 13 (Android 13) and to PixelOS 14 itself (later builds), never to Experience UI.
+Built for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 bytes; a recovery that reports only kirin710 needs exactly that size, so a stock JKM-LX2 (2,508,193,792 bytes) is refused there.
 <!-- /changelog -->
+
+> **Built for a repartitioned JKM-LX2.** The owner's JKM-LX2 system partition was repartitioned
+> to **22,573,744,128 bytes**. The EROFS image is much smaller than that (the rest of the
+> partition is left as it is). A recovery that reports only `kirin710` must find exactly that
+> size, so a **stock JKM-LX2 (2,508,193,792 bytes) is refused there**, nothing written.
 
 > **Read this first**
 > - **This zip replaces the kernel, and the recovery boots with the same kernel.** If Iceows'
@@ -66,7 +72,7 @@ Needs the stock EMUI 9.1 vendor. Offered only to pure Pixel Experience 13 (Andro
 
 | File | What it is |
 |---|---|
-| `ExperienceUpdate-jkm-lx2-pixelos14-personal.zip` | The TWRP zip: `system.img` (pure PixelOS 14, EROFS), `kernel.img` (Iceows' kernel) and the installer. Signed with the public AOSP test key (Huawei's stock recovery rejects it; use the phone's TWRP-based recovery). |
+| `ExperienceUpdate-jkm-lx2-pixelos14-personal.zip` | The TWRP zip: `system.img` (pure PixelOS 14, EROFS, as 128 MiB pieces `system.img.000` ...), `kernel.img` (Iceows' kernel) and the installer. Signed with the public AOSP test key (Huawei's stock recovery rejects it; use the phone's TWRP-based recovery). |
 | `ExperienceUpdate-jkm-lx2-pixelos14-personal.zip.sha256` | Checksum. |
 | `repack-manifest.json`, `verification.json`, `kernel-check.json`, `identity-hooks.txt`, `installer-check.txt`, `system-build.prop`, `SHA256SUMS` | Build record (what was left out and the bytes it held, the EROFS options and the check against the phone's EROFS driver), static image checks, kernel header checks, the PixelOS identity code found in the image, installer checks and tests, the image's build.prop, checksums. |
 
@@ -94,8 +100,9 @@ Pixel launcher and PixelOS's face unlock (ParanoidSense).
 
 ### Why EROFS, and what was left out
 
-The JKM-LX2 system partition is 2,508,193,792 bytes; the PixelOS image is 3,404,390,400 bytes of
-ext4. As **ext4** it does not fit without removing Google features: with the VNDK snapshots and
+The stock JKM-LX2 system partition is 2,508,193,792 bytes (the owner's phone is now repartitioned
+to 22,573,744,128; the EROFS build and its removals are kept as they were); the PixelOS image is
+3,404,390,400 bytes of ext4. As **ext4** it does not fit without removing Google features: with the VNDK snapshots and
 the touch gestures app removed and the blocks deduplicated it is still **436.7 MiB too large**;
 ten more apps out, it is still 155 MiB too large; fitting would also take Android System
 Intelligence, Private Compute Services and the offline speech models. So the image is written as
@@ -188,8 +195,9 @@ configs differ in one line (`CONFIG_UNIX_SCM=y` in the newer LX2 build). The pho
 comes from its own partition, which this zip does not touch. So the same kernel is expected to
 work on the JKM-LX2; it has not been tried on one.
 
-**System partition size.** Every build for this phone uses 2,508,193,792 bytes (2,392 MiB, the
-size measured on the owner's phone, which is also the JKM-AL00b's). The partition table in the
+**System partition size.** Every build for this phone now uses 22,573,744,128 bytes (21,528 MiB,
+the size the owner repartitioned the phone's system partition to; the stock size measured on the
+phone was 2,508,193,792 bytes, 2,392 MiB, which is also the JKM-AL00b's). The partition table in the
 official JKM-LX2 9.1.0.373 package says 1,912,602,624 bytes for `system_a`. The package table is
 not proof of the phone's, but if the phone's partition were that small the image (1,966,399,488
 bytes) would not fit. The installer reads the real partition size on the phone and **stops
@@ -222,8 +230,8 @@ LineageOS, not a Pixel-style system.
    recovery reports only the Kirin 710 and that the following checks decide, stops if the
    recovery's or the vendor's identity properties name another Huawei/Honor model code (such as
    `JSN-L21` or `MAR-LX1A`), shows any JKM name in the vendor or the device tree, and requires the
-   `system` partition to be **exactly** the JKM-LX2's 2,508,193,792 bytes (measured on the
-   owner's phone only, not verified to be unique to it) **and** the kernel
+   `system` partition to be **exactly** the repartitioned JKM-LX2's 22,573,744,128 bytes (the
+   owner's size, not verified to be unique to it) **and** the kernel
    partition to hold the stock JKM-LX2 9.1.0.373 kernel or this Iceows kernel. A recovery that
    reports `Jackman` counts as a JKM. With only
    `kirin710` and an unknown kernel it **stops**, nothing written: nothing then identifies the

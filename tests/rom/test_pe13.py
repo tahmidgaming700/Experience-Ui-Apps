@@ -13,7 +13,7 @@
 
 Run: python3 -m unittest discover -s tests/rom -p 'test_pe13.py'
 Set PE13_REAL_ZIP=<zip> and PE13_REAL_SYS=<system.img> (optionally PE13_REAL_WORK=<dir>) to run
-the installer mock against a real built zip too (writes a 2.5 GB file).
+the installer mock against a real built zip too (writes a 22 GB file).
 """
 import importlib.util
 import json
@@ -31,6 +31,8 @@ _spec = importlib.util.spec_from_file_location("pe_pure_helpers", os.path.join(H
 _h = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_h)
 Sandbox, sha, file_sha, touch, mkimg = _h.Sandbox, _h.sha, _h.file_sha, _h.touch, _h.mkimg
+pieces, fill_pieces, PIECE_BYTES = _h.pieces, _h.fill_pieces, _h.PIECE_BYTES
+STOCK_SYSTEM_BYTES = _h.STOCK_SYSTEM_BYTES
 HAVE_E2FS, HAVE_LIBEXT2FS = _h.HAVE_E2FS, _h.HAVE_LIBEXT2FS
 
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -44,12 +46,12 @@ WORKFLOW = os.path.join(REPO, ".github", "workflows", "jkm-lx2-personal-pe13.yml
 DOC = os.path.join(REPO, "docs", "releases", "jkm-lx2-personal-pe13.md")
 PE_SHA256 = "61ad25bcbb451214983284ff88c1fb7289314b36c5d7881fdf2d1ec2d4a03067"
 FIRST_LINE = "Pixel Experience 13 (Android 13). Keeps your data - back up first."
-JKM_SYSTEM_BYTES = 2508193792
+JKM_SYSTEM_BYTES = 22573744128   # the owner's repartitioned JKM-LX2 (stock: 2508193792)
 
 
 def fill(template, sys_bytes, sys_sha, title="Pixel Experience 13 (keeps data)"):
-    return (template.replace("@IMAGE_BYTES@", str(sys_bytes)).replace("@IMAGE_SHA256@", sys_sha)
-            .replace("@TITLE@", title))
+    return fill_pieces(template.replace("@IMAGE_BYTES@", str(sys_bytes)).replace("@IMAGE_SHA256@", sys_sha)
+                       .replace("@TITLE@", title), sys_bytes)
 
 
 class InstallerMockRunTest(unittest.TestCase):
@@ -71,14 +73,15 @@ class InstallerMockRunTest(unittest.TestCase):
         shutil.rmtree(cls.tmp)
 
     @classmethod
-    def make_zip(cls, name, sys_sha=None, sys_bytes=None, ub=None):
+    def make_zip(cls, name, sys_sha=None, sys_bytes=None, ub=None, parts=None):
         path = os.path.join(cls.tmp, name)
         text = ub or fill(cls.template, sys_bytes or len(cls.sys_img), sys_sha or sha(cls.sys_img))
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
             zi = zipfile.ZipInfo("META-INF/com/google/android/update-binary")
             zi.external_attr = 0o755 << 16
             z.writestr(zi, text)
-            z.writestr("system.img", cls.sys_img)
+            for n, data in (parts if parts is not None else pieces(cls.sys_img)):
+                z.writestr(n, data)
         return path
 
     def sandbox(self, sys_part=None, old_sdk=None, **kw):
@@ -190,7 +193,7 @@ class InstallerMockRunTest(unittest.TestCase):
     def test_kirin710_only_recovery(self):
         # The owner's phone reports only the chip (kirin710, as in the recovery's
         # TARGET_OTA_ASSERT_DEVICE) and no JKM name: accepted with a warning, and then only with
-        # exactly the JKM-LX2's system partition size; the vendor check still applies.
+        # exactly the repartitioned JKM-LX2's system partition size; the vendor check still applies.
         soc = {"ro.product.device": "kirin710", "ro.build.product": "kirin710", "ro.product.model": "kirin710"}
         jkm_size = {"MOCK_SIZE_system": str(JKM_SYSTEM_BYTES)}
         sb = self.sandbox(old_sdk=32)
@@ -200,7 +203,8 @@ class InstallerMockRunTest(unittest.TestCase):
                      f"!! {JKM_SYSTEM_BYTES} bytes).", "System partition size is the JKM-LX2's: accepted.",
                      "System verified (SHA-256 matches).", "Tap Reboot system now.",
                      "Vendor identity: none", "Device tree: not readable",
-                     "!! Nothing on this phone names the JKM. Only", "!! phone only; it is not known to be unique."):
+                     "!! Nothing on this phone names the JKM. Only", "!! repartitioned system size is the owner's;",
+                     "!! it is not known to be unique.", "repartitioned to 22573744128 bytes. A stock"):
             self.assertIn(want, out)
         self.assertNotIn("ERROR", out)
         with open(sb.block("system"), "rb") as f:
@@ -234,6 +238,7 @@ class InstallerMockRunTest(unittest.TestCase):
         cases = {
             "kirin710, other system size": dict(env={"MOCK_SIZE_system": str(JKM_SYSTEM_BYTES + 4096)}),
             "kirin710, small system partition": dict(env={}),
+            "kirin710, stock JKM-LX2 size": dict(env={"MOCK_SIZE_system": str(STOCK_SYSTEM_BYTES)}),
             "kirin710, vendor VNDK 29": dict(sb=dict(vendor_props="ro.vndk.version=29\n"), env=jkm_size),
             "kirin710, no vendor props": dict(sb=dict(vendor_props=""), env=jkm_size),
             "Kirin710, other system size": dict(props={"ro.product.device": "", "ro.build.product": "",
@@ -263,6 +268,12 @@ class InstallerMockRunTest(unittest.TestCase):
             "system sha": self.make_zip("badsha.zip", sys_sha="0" * 64),
             "system size": self.make_zip("badsize.zip", sys_bytes=self.SYS_BYTES + 1),
         }
+        p = pieces(self.sys_img)
+        zips["piece missing"] = self.make_zip("p-missing.zip", parts=p[:-1])
+        zips["piece extra"] = self.make_zip("p-extra.zip", parts=p + [(f"system.img.{len(p):03d}", b"x")])
+        zips["pieces swapped"] = self.make_zip("p-swapped.zip", parts=[(p[1][0], p[0][1]), (p[0][0], p[1][1])] + p[2:])
+        zips["piece short"] = self.make_zip("p-short.zip", parts=p[:-1] + [(p[-1][0], p[-1][1][:-1])])
+        zips["one big entry"] = self.make_zip("p-one.zip", parts=[("system.img", self.sys_img)])
         for what, z in zips.items():
             with self.subTest(what):
                 sb = self.sandbox()
@@ -271,6 +282,27 @@ class InstallerMockRunTest(unittest.TestCase):
                 self.assertEqual(rc, 1, out)
                 self.assertIn("Nothing was written", out)
                 self.assert_nothing_written(sb, before, calls)
+
+    def test_repartitioned_size_rules(self):
+        # The image is the whole repartitioned partition (22573744128 bytes): with a recovery that
+        # reports jkm, a stock JKM-LX2 (2508193792) and any smaller partition are refused before
+        # anything is written, also where 32-bit shell arithmetic would wrap (5500000000).
+        big = self.make_zip("big.zip", sys_bytes=JKM_SYSTEM_BYTES)
+        for size in (STOCK_SYSTEM_BYTES, 5500000000, JKM_SYSTEM_BYTES - 4096):
+            with self.subTest(size):
+                sb = self.sandbox()
+                before = sb.digests()
+                rc, out, calls = sb.run(big, env={"MOCK_SIZE_system": str(size)})
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"the system partition ({size} bytes) is smaller than this {JKM_SYSTEM_BYTES}-byte image", out)
+                self.assertIn("a stock JKM-LX2 (2508193792 bytes) cannot install it. Nothing was written.", out)
+                self.assert_nothing_written(sb, before, calls)
+        sb = self.sandbox()
+        before = sb.digests()
+        rc, out, calls = sb.run(big, env={"MOCK_SIZE_system": str(JKM_SYSTEM_BYTES)})
+        self.assertEqual(rc, 1, out)
+        self.assertIn("the zip does not hold the", out)
+        self.assert_nothing_written(sb, before, calls)
 
     def test_missing_system_partition_aborts(self):
         sb = self.sandbox()
@@ -301,7 +333,7 @@ class InstallerMockRunTest(unittest.TestCase):
         z, sys_img = os.environ["PE13_REAL_ZIP"], os.environ["PE13_REAL_SYS"]
         root = tempfile.mkdtemp(dir=os.environ.get("PE13_REAL_WORK") or self.tmp)
         try:
-            sb = Sandbox(root, 2508193792, 64 * 1024, small=False)
+            sb = Sandbox(root, JKM_SYSTEM_BYTES, 64 * 1024, small=False)
             before = sb.digests([n for n in Sandbox.PARTS if n != "system"])
             rc, out, calls = sb.run(z)
             self.assertEqual(rc, 0, out)
@@ -361,7 +393,7 @@ class ZipAndCheckTest(unittest.TestCase):
                         "-dname", "CN=test", "-validity", "2"], check=True, capture_output=True)
         cls.sys = os.path.join(cls.tmp, "system.img")
         with open(cls.sys, "wb") as f:
-            f.write(os.urandom(40960))
+            f.write(os.urandom(2 * PIECE_BYTES + 40960))     # three pieces of at most 1 MiB
         cls.man = os.path.join(cls.tmp, "repack-manifest.json")
         with open(cls.man, "w") as f:
             json.dump({"build_number": "PE13.202612140900"}, f)
@@ -375,7 +407,8 @@ class ZipAndCheckTest(unittest.TestCase):
         r = subprocess.run([sys.executable, "-I", os.path.join(GSI, "make-flashable-zip.py"), "--image", self.sys,
                             "--out", out, "--name", "z", "--keystore", self.ks, "--storepass", "android",
                             "--alias", "testkey", "--update-binary", ub, "--title", "Pixel Experience 13 (keeps data)",
-                            "--readme", os.path.join(DEV, "README-pe13.txt"), "--manifest", self.man, *extra],
+                            "--readme", os.path.join(DEV, "README-pe13.txt"), "--manifest", self.man,
+                            "--split-mib", "1", *extra],
                            capture_output=True, text=True)
         return r, os.path.join(out, "z.zip")
 
@@ -390,6 +423,10 @@ class ZipAndCheckTest(unittest.TestCase):
             names = zf.namelist()
             readme = zf.read("experience-README.txt").decode()
         self.assertNotIn("recovery.img", names)
+        self.assertNotIn("system.img", names)
+        self.assertEqual([n for n in names if n.startswith("system.img")],
+                         ["system.img.000", "system.img.001", "system.img.002"])
+        self.assertIn("ONLY FOR A REPARTITIONED JKM-LX2", readme)
         self.assertIn("z.zip", readme)
         self.assertIn("KEEPS YOUR DATA - BACK UP FIRST", readme)
         self.assertIn("PixelPropsUtils", readme)
@@ -416,7 +453,15 @@ class ZipAndCheckTest(unittest.TestCase):
             "no flush": good.replace('blockdev --flushbufs "$SYS" 2>/dev/null\n', ""),
             "truncating write": good.replace('bs=4194304 conv=notrunc', 'bs=4194304'),
             "no read-back": good.replace('GOT="$(head -c "$IMG_BYTES" "$SYS" | sha256sum | cut -d\' \' -f1)"', 'GOT="$IMG_SHA256"'),
-            "no dry run": good.replace('GOT="$(unzip -p "$ZIP" system.img | sha256sum | cut -d\' \' -f1)"', 'GOT="$IMG_SHA256"'),
+            "no dry run": good.replace('GOT="$(image_stream | sha256sum | cut -d\' \' -f1)"', 'GOT="$IMG_SHA256"'),
+            "32-bit size check": good.replace('bytes_ge "$SYS_BYTES" "$IMG_BYTES" || abort',
+                                              '[ "$SYS_BYTES" -ge "$IMG_BYTES" ] || abort'),
+            "no pieces check": good.replace('pieces_ok || abort', 'true || abort'),
+            "no head count check": good.replace('head -c "$IMG_BYTES" /dev/null 2>/dev/null || abort', 'true || abort'),
+            "one big entry": good.replace('unzip -p "$ZIP" "system.img.$(printf \'%03d\' "$i")" || return 1',
+                                          'unzip -p "$ZIP" system.img || return 1'),
+            "pieces not all read": good.replace('    while [ "$i" -lt "$IMG_PARTS" ]; do', '    while [ "$i" -lt 1 ]; do'),
+            "no repartition notice": good.replace("repartitioned to 22573744128 bytes", "repartitioned"),
             "any device": good.replace("*jkm*|*JKM*|*Jackman*|*jackman*|*JACKMAN*)", "*)"),
             "kirin710 other model warns only": good.replace(
                 '    abort "the recovery reports only \'kirin710\' and this phone names another model',
@@ -428,7 +473,8 @@ class ZipAndCheckTest(unittest.TestCase):
             "kirin710 any size": good.replace('if [ "$SOC_ONLY" = 1 ] && [ "$SYS_BYTES" != "$JKM_SYSTEM_BYTES" ]; then',
                                               'if [ "$SOC_ONLY" = 2 ] && [ "$SYS_BYTES" != "$JKM_SYSTEM_BYTES" ]; then'),
             "kirin710 warns only": good.replace('    abort "the recovery reports only', '    ui_print "the recovery reports only'),
-            "kirin710 other size": good.replace("JKM_SYSTEM_BYTES=2508193792", "JKM_SYSTEM_BYTES=2508197888"),
+            "kirin710 other size": good.replace("JKM_SYSTEM_BYTES=22573744128", "JKM_SYSTEM_BYTES=22573748224"),
+            "kirin710 stock size": good.replace("JKM_SYSTEM_BYTES=22573744128", "JKM_SYSTEM_BYTES=2508193792"),
             "any SoC": good.replace("*kirin710*|*Kirin710*|*KIRIN710*)", "*kirin*)"),
             "kirin710 check after the dry run": good.replace(soc_block, "").replace(
                 'ui_print "Image OK.', soc_block + 'ui_print "Image OK.'),
@@ -659,7 +705,7 @@ class WorkflowAndDocTest(unittest.TestCase):
                      '--min-free-mb "$MIN_FREE_MB"', "--base-profile pe13-pure", "--base-image",
                      "update-binary-pe13", "README-pe13.txt", "check-installer-pe13.sh", "test_pe13.py",
                      "NAME: ExperienceUpdate-jkm-lx2-pe13-personal", 'MIN_FREE_MB: "48"',
-                     'PARTITION_BYTES: "2508193792"', "e2fsck -fn"):
+                     'PARTITION_BYTES: "22573744128"', "--split-mib 128", "e2fsck -fn"):
             self.assertIn(want, self.text)
         self.assertNotIn("--recovery-image", self.text)
         self.assertNotIn("make-stock-style", self.text)

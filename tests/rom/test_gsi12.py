@@ -684,12 +684,23 @@ class JkmInstaller20Test(unittest.TestCase):
         with open(os.path.join(GSI, "devices", "jkm-lx2", "update-binary")) as f:
             v1 = f.read()
         # every 1.x safety check is still there
-        for line in ('[ "$PART_BYTES" -ge "$IMG_BYTES" ] || abort',
-                     '[ "$ZIP_BYTES" = "$IMG_BYTES" ] || abort',
+        # (the size is compared with awk: the 22573744128-byte repartitioned size does not fit
+        # 32-bit shell arithmetic; the image is read as IMG_PARTS pieces, each checked)
+        for line in ('bytes_ge "$PART_BYTES" "$IMG_BYTES" || abort',
+                     'pieces_ok || abort',
+                     'GOT="$(image_stream | sha256sum | cut -d\' \' -f1)"',
                      '[ "$GOT" = "$IMG_SHA256" ] || abort',
-                     'if [ "$GOT" != "$IMG_SHA256" ]; then'):
+                     'image_stream | dd of="$SYS" bs=4194304 2>/dev/null',
+                     'if [ "$GOT" != "$IMG_SHA256" ]; then',
+                     "IMG_PARTS=@IMAGE_PARTS@", "IMG_PART_BYTES=@IMAGE_PART_BYTES@",
+                     "repartitioned to 22573744128 bytes"):
             self.assertIn(line, v1)
             self.assertIn(line, self.text)
+        self.assertNotIn('-ge "$IMG_BYTES"', self.text)
+        self.assertNotIn('unzip -p "$ZIP" system.img ', self.text)
+        for t in (v1, self.text):
+            self.assertLess(t.index('pieces_ok || abort'), t.index('GOT="$(image_stream'))
+            self.assertLess(t.index('[ "$GOT" = "$IMG_SHA256" ] || abort'), t.index('dd of="$SYS"'))
         # never wipes, never says a wipe is required, never touches the recovery ramdisks
         self.assertNotIn("FORMAT DATA", self.text)
         self.assertNotIn("recovery_ramdisk", self.text)

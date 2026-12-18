@@ -18,6 +18,7 @@ Writes the system partition AND the kernel partition (Iceows' patched Kirin 710 
 Otherwise the same as the plain PixelOS 14 build: MisterZtr's last PixelOS GSI (v2024.08.24, security patch 2024-08-05; archived), no Experience apps. PixelOS reports Pixel device identities to some Google apps and hooks Play Integrity checks (PropImitationHooks, upstream; this build adds no spoofing of its own); banking apps may still refuse a phone with su.
 Not boot-tested: nobody has tried it on a phone, and phh su has not been tried on Android 14 on this phone. Android 14 with a new kernel may need a factory reset (erases the phone). Install with the recovery's Apply update from SD card (about 1.5 GB), then tap Reboot system now. To remove root, install the plain PixelOS 14 zip (keeps data).
 Needs the stock EMUI 9.1 vendor. Offered only to pure Pixel Experience 13 (Android 13) and to PixelOS 14 itself, never to Experience UI.
+Built for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 bytes; a recovery that reports only kirin710 needs exactly that size, so a stock JKM-LX2 (2,508,193,792 bytes) is refused there.
 <!-- /changelog -->
 
 > **Read this first**
@@ -56,7 +57,7 @@ Needs the stock EMUI 9.1 vendor. Offered only to pure Pixel Experience 13 (Andro
 
 | File | What it is |
 |---|---|
-| `ExperienceUpdate-jkm-lx2-pixelos14-su-personal.zip` | The TWRP zip: `system.img` (PixelOS 14 with phh su, EROFS), `kernel.img` (Iceows' kernel) and the installer (the plain build's `update-binary-pixelos14`). Signed with the public AOSP test key. |
+| `ExperienceUpdate-jkm-lx2-pixelos14-su-personal.zip` | The TWRP zip: `system.img` (PixelOS 14 with phh su, EROFS, as 128 MiB pieces `system.img.000` ...), `kernel.img` (Iceows' kernel) and the installer (the plain build's `update-binary-pixelos14`). Signed with the public AOSP test key. |
 | `ExperienceUpdate-jkm-lx2-pixelos14-su-personal.zip.sha256` | Checksum. |
 | `repack-manifest.json`, `verification.json`, `kernel-check.json`, `identity-hooks.txt`, `installer-check.txt`, `system-build.prop`, `SHA256SUMS` | As in the plain build; `repack-manifest.json` also lists the added files (`added`) and the changed date (`pure_base.changed_properties`), and `verification.json` checks both. |
 | `jkm-lx2-personal-pixelos14.md` | The plain build's notes (the kernel, the installer, the way back). |
@@ -98,8 +99,9 @@ owner, every extended attribute); the staging directory is mounted over the base
 overlay, and `mkfs.erofs` (same options as the plain build) reads that. The comparison afterwards
 expects every base path except the removals unchanged and **exactly these six paths** added, each
 with the pinned content, mode, owner, group and label and no other extended attribute. The
-image is about 1.5 MB larger than the plain one and still far below the 2,508,193,792-byte system
-partition (the build requires at least 48 MiB to spare).
+image is about 1.5 MB larger than the plain one and still far below the stock 2,508,193,792-byte
+system partition, let alone the repartitioned 22,573,744,128-byte one this build is made for (the
+build requires at least 48 MiB to spare).
 
 **One property changes:** `ro.system.build.date.utc` in `/system/build.prop` is the base's plus one
 second (1724494044 -> 1724494045 for v2024.08.24; `make-erofs-system.py --system-date-utc-plus 1`).

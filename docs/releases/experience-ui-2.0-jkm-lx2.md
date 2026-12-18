@@ -1,8 +1,18 @@
 # Experience UI 2.0 for the Huawei Y9 2019 (JKM-LX2) — Android 12L
 
 The Experience UI 2.0 GSI (Android 12L on ponces' Pixel Experience 12.1, with **phh-su**
-built in), **fitted to the JKM-LX2 system partition** (2,508,193,792 bytes) and packaged as a
-TWRP zip.
+built in), **fitted to the repartitioned JKM-LX2 system partition** (22,573,744,128 bytes) and
+packaged as a TWRP zip.
+
+> **Only for a repartitioned JKM-LX2.** This build is for a JKM-LX2 whose system partition was
+> repartitioned to **22,573,744,128 bytes** (5,511,168 blocks of 4096). The system image is
+> exactly that size, so a **stock JKM-LX2 (2,508,193,792 bytes) cannot install it**: the
+> installer sees the smaller partition and stops before writing anything. The zip holds the image
+> as 128 MiB pieces (`system.img.000`, `system.img.001`, ...), because this phone's TWRP `unzip`
+> holds a whole entry in memory; on a computer, `cat system.img.* > system.img` joins them
+> (about 22.6 GB of free disk space; on Linux `cat system.img.* | cp --sparse=always /dev/stdin system.img`
+> makes a sparse file instead).
+> Checking, writing and verifying 22 GB in the recovery take several minutes each.
 
 > **Read this first**
 > - **Your data is kept.** The installer writes only the system partition and never wipes or
@@ -33,7 +43,7 @@ TWRP zip.
 
 | File | What it is |
 |---|---|
-| `ExperienceUI-2.0-jkm-lx2.zip` | TWRP zip with the fitted `system.img`. Signed with the public AOSP test key (Huawei's stock recovery rejects it; use TWRP). |
+| `ExperienceUI-2.0-jkm-lx2.zip` | TWRP zip with the fitted system image (as `system.img.NNN` pieces). Signed with the public AOSP test key (Huawei's stock recovery rejects it; use TWRP). |
 | `ExperienceUI-2.0-jkm-lx2.zip.sha256` | Checksum (also read by Settings › System updates). |
 | `repack-manifest.json`, `verification.json` | Build record (including every path removed for this phone) and static image checks. |
 
@@ -42,8 +52,9 @@ larger than the partition and still carries VNDK libraries this phone does not u
 
 ## What was removed to fit
 
-The generic 2.0 image is about 3.5 GB (3.2 GiB). To fit 2,508,193,792 bytes with at least
-64 MiB free (the build fails otherwise):
+The generic 2.0 image is about 3.5 GB (3.2 GiB). To fit the stock 2,508,193,792-byte partition
+with at least 64 MiB free, the paths below were removed; the list is kept unchanged now that the
+partition is 22,573,744,128 bytes:
 
 - **VNDK v29, v30 and v31** (each as `.apex` and flattened directory, about 490 MiB): the
   libraries Android 10, 11 and 12 vendors need. The JKM-LX2 vendor is EMUI 9.1 = Android 9 =
@@ -64,7 +75,8 @@ The list lives in `scripts/gsi/devices/jkm-lx2/remove-2.0.txt`; every path is lo
 size in `repack-manifest.json` (`removed_for_device`). The build checks that at least 64 MiB
 stay free; the free space of this build is listed under "This build" below. Measured locally on
 2026-12-08 with the 2.0.0 apps and phh-su: after the removals and re-deduplication the
-filesystem needs 593,973 of 612,352 blocks, **71.8 MiB free**.
+filesystem needs 593,973 of the stock partition's 612,352 blocks (71.8 MiB free); fitted to the
+repartitioned 5,511,168 blocks, about 19 GiB stay free.
 
 ## What the installer does
 
@@ -81,8 +93,9 @@ filesystem needs 593,973 of 612,352 blocks, **71.8 MiB free**.
 3. Checks the system partition is at least as large as the image.
 4. Reads the whole image out of the zip and checks its SHA-256. If TWRP cannot read it, it stops
    here, **before anything is written**.
-5. Writes `system.img` to the system partition, streamed from the zip.
-6. Verifies the written partition against the image's SHA-256.
+5. Writes the image to the system partition, piece by piece, streamed from the zip (several
+   minutes).
+6. Verifies the written partition against the image's SHA-256 (several minutes).
 
 It writes **only the system partition**. vbmeta (keep your official vbmeta), kernel, ramdisk,
 `recovery_ramdisk`, `erecovery_ramdisk`, vendor and data are not touched, and nothing is

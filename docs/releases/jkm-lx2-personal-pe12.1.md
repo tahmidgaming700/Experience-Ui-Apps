@@ -4,6 +4,16 @@ A **personal build for one phone**, the repository owner's Huawei Y9 2019 (JKM-L
 Experience UI release: it is **pure Pixel Experience 12.1** with **no Experience apps at all**,
 plus a **new recovery** that looks like a stock Android recovery. Both come in one TWRP zip.
 
+> **Only for a repartitioned JKM-LX2.** This build is for a JKM-LX2 whose system partition was
+> repartitioned to **22,573,744,128 bytes** (5,511,168 blocks of 4096). The system image is
+> exactly that size, so a **stock JKM-LX2 (2,508,193,792 bytes) cannot install it**: the
+> installer sees the smaller partition and stops before writing anything. The zip holds the image
+> as 128 MiB pieces (`system.img.000`, `system.img.001`, ...), because this phone's TWRP `unzip`
+> holds a whole entry in memory; on a computer, `cat system.img.* > system.img` joins them
+> (about 22.6 GB of free disk space; on Linux `cat system.img.* | cp --sparse=always /dev/stdin system.img`
+> makes a sparse file instead).
+> Checking, writing and verifying 22 GB in the recovery take several minutes each.
+
 > **Read this first**
 > - **ERASES THE WHOLE PHONE: internal storage, apps and accounts.** Back up everything you want
 >   to keep first, from Android, to the microSD card or a computer. This phone's TWRP cannot
@@ -26,7 +36,7 @@ plus a **new recovery** that looks like a stock Android recovery. Both come in o
 
 | File | What it is |
 |---|---|
-| `ExperienceUpdate-jkm-lx2-pe12.1-personal.zip` | The TWRP zip: `system.img` (pure Pixel Experience 12.1, fitted) + `recovery.img` (the new recovery) + the installer. Signed with the public AOSP test key (Huawei's stock recovery rejects it; use TWRP). |
+| `ExperienceUpdate-jkm-lx2-pe12.1-personal.zip` | The TWRP zip: the system image (pure Pixel Experience 12.1, fitted; as `system.img.NNN` pieces) + `recovery.img` (the new recovery) + the installer. Signed with the public AOSP test key (Huawei's stock recovery rejects it; use TWRP). |
 | `ExperienceUpdate-jkm-lx2-pe12.1-personal.zip.sha256` | Checksum (also read by Settings > System updates). |
 | `ExperienceRecovery-jkm-lx2-pe12.1-personal.img` (+ `.sha256`) | The new recovery alone, for fastboot. |
 | `repack-manifest.json`, `verification.json`, `SHA256SUMS` | Build record (every path removed and why), static image checks, checksums. |
@@ -50,8 +60,9 @@ are gone too**: later updates are installed by hand in the recovery.
 
 ### What was removed to fit, and why
 
-The JKM-LX2 system partition is 2,508,193,792 bytes; the Pixel Experience image is larger. The
-removals are listed, with the reason for each, in
+The stock JKM-LX2 system partition is 2,508,193,792 bytes; the Pixel Experience image is larger.
+The removals were made for that size and are kept unchanged now that the owner's phone is
+repartitioned to 22,573,744,128 bytes. They are listed, with the reason for each, in
 [`scripts/gsi/devices/jkm-lx2/remove-pe-pure.txt`](../../scripts/gsi/devices/jkm-lx2/remove-pe-pure.txt)
 and, with the bytes each held, in the release's `repack-manifest.json` (`removed_for_device`):
 
@@ -117,12 +128,16 @@ See [the JKM-LX2 recovery notes](../recovery/jkm-lx2.md) for what this TWRP can 
 
 The installer itself never formats anything. It:
 
-1. **checks**, before writing anything: TWRP reports the device `jkm` (JKM-LX*); the vendor is
+1. **checks**, before writing anything: TWRP reports the device `jkm` (JKM-LX*, Jackman), or only
+   the chip `kirin710` (then with a warning: it stops if the recovery or the vendor names another
+   Huawei/Honor model, and the system partition must be exactly the repartitioned JKM-LX2's
+   22,573,744,128 bytes, a size not known to be unique to the JKM-LX2); the vendor is
    VNDK 28 (or, without `ro.vndk.version`, says Android 9 / SDK 28); `system` and
    `recovery_ramdisk` exist and are large enough; `/cache` can be mounted and written; both
    images in the zip have the expected size and, read in full out of the zip, the expected
    SHA-256. Any failure stops here with **nothing written**;
-2. writes `system.img` to `system` and verifies the written partition (SHA-256);
+2. writes the system image (its pieces, in order) to `system` and verifies the written partition
+   (SHA-256; writing and verifying 22 GB take several minutes each);
 3. writes `recovery.img` to `recovery_ramdisk` and verifies the written bytes (SHA-256; both
    read-backs flush the kernel's buffers first, so they read the device, not the cache);
 4. writes `/cache/recovery/openrecoveryscript` with four TWRP OpenRecoveryScript commands

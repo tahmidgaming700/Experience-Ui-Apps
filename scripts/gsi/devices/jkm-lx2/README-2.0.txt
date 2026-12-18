@@ -2,11 +2,22 @@ Experience UI 2.0 for the Huawei Y9 2019 (JKM-LX2) - TWRP zip ({name})
 ======================================================================
 
 This is the Experience UI 2.0 GSI (Android 12L, built on ponces' Pixel Experience 12.1, with
-phh-su built in) fitted to the JKM-LX2 system partition (2,508,193,792 bytes). The generic 2.0
-GSI image is too large for this phone and must not be flashed on it. To fit, the Android 10-12
-VNDK APEXes (v29, v30, v31; this phone's EMUI 9.1 vendor uses VNDK 28, which is kept) and a few
-optional Google apps were removed; the list is in experience-build-info.json
+phh-su built in) fitted to the JKM-LX2 system partition. The generic 2.0 GSI zip is not made
+for this phone and must not be flashed on it. The Android 10-12 VNDK APEXes (v29, v30, v31; this
+phone's EMUI 9.1 vendor uses VNDK 28, which is kept) and a few optional Google apps were removed
+(the list made for the stock partition, kept as it was); it is in experience-build-info.json
 ("removed_for_device") and in the release notes.
+
+ONLY FOR A REPARTITIONED JKM-LX2. This build is for a JKM-LX2 whose system partition was
+repartitioned to 22,573,744,128 bytes (5,511,168 blocks of 4096). The system image is exactly that
+size, so a stock JKM-LX2 (system partition 2,508,193,792 bytes) cannot install it: the installer
+sees the smaller partition and stops before writing anything. In the zip the image is split into
+128 MiB pieces (system.img.000, system.img.001, ...), because this phone's TWRP unzip holds a
+whole entry in memory; to get the plain image on a computer, join them in order
+(cat system.img.* > system.img; that needs about 22.6 GB free, or
+cat system.img.* | cp --sparse=always /dev/stdin system.img for a sparse file on Linux).
+Checking, writing and verifying 22 GB in the recovery takes
+several minutes for each step: leave the phone connected to a charger and do not interrupt it.
 
 YOUR DATA IS KEPT. The installer writes only the system partition and never wipes or formats
 anything. Upgrading from Experience UI 1.x keeps your apps and data: this is a dirty upgrade

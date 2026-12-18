@@ -1,11 +1,12 @@
 name: Publish Experience UI JKM-LX2 (GSI fitted to the Huawei Y9 2019)
 
-# The generic Experience UI GSI image (about 3.27 GB) is larger than the
-# Huawei Y9 2019 (JKM-LX2) system partition (2,508,193,792 bytes, measured on the phone),
-# so its zip must not be flashed there. This takes the published, verified GSI image of
+# For the owner's Huawei Y9 2019 (JKM-LX2) whose system partition was REPARTITIONED to
+# 22,573,744,128 bytes (5,511,168 blocks of 4096; stock is 2,508,193,792 bytes, which cannot
+# install this build). The generic Experience UI GSI zip is not made for this phone. This takes the published, verified GSI image of
 # source_tag (no apps are rebuilt), points its updater at experience-ui-11-jkm-lx2.json,
 # re-deduplicates identical blocks (as the base GSI ships; checked file by file), resizes the filesystem to exactly the partition (fails if it does not fit), runs the
-# static image checks and packages it in a TWRP zip whose installer checks the size and
+# static image checks and packages it (as 128 MiB pieces system.img.NNN: the recovery's unzip
+# holds a whole entry in memory) in a TWRP zip whose installer checks the size and
 # the image's SHA-256 before writing, writes only the system partition (never vbmeta,
 # kernel, ramdisk or data) and verifies the written partition.
 
@@ -20,9 +21,6 @@ on:
       source_tag:
         description: "Release holding the GSI image to fit"
         default: "experience-ui-1.0.3"
-      partition_bytes:
-        description: "JKM-LX2 system partition size in bytes"
-        default: "2508193792"
       publish:
         description: "Publish the GitHub release and the OTA manifest"
         type: boolean
@@ -48,7 +46,9 @@ concurrency:
 
 env:
   SOURCE_TAG: ${{ inputs.source_tag || 'experience-ui-1.0.3' }}
-  PARTITION_BYTES: ${{ inputs.partition_bytes || '2508193792' }}
+  # The owner's REPARTITIONED JKM-LX2 system partition (stock: 2508193792). Fixed, not an input:
+  # the installer's texts and refusals name this size.
+  PARTITION_BYTES: "22573744128"
   NAME: ExperienceUI-1.0.3-jkm-lx2
   OTA_URL: https://github.com/${{ github.repository }}/releases/download/ota/experience-ui-11-jkm-lx2.json
   WORK: /mnt/experience-jkm
@@ -56,7 +56,7 @@ env:
 jobs:
   fit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
 
@@ -66,6 +66,10 @@ jobs:
           sudo apt-get install -y -qq e2fsprogs xz-utils libext2fs-dev comerr-dev gcc > /dev/null
           sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
           df -h /mnt
+          # The fitted image is a sparse 22 GB file (about 2.5 GB of it allocated): the GSI, the
+          # image, the zip and its signed copy need roughly 9 GB here (the image's unused 20 GB
+          # are never allocated).
+          (( $(df --output=avail -B1G "$WORK" | tail -1) >= 12 )) || { echo "::error::less than 12 GB free in $WORK"; exit 1; }
 
       - name: Download and verify the GSI image
         env:
@@ -111,7 +115,7 @@ jobs:
             -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
           python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
             --out "$WORK/zip" --name "$NAME" --title "Experience UI 1.0.3 (Android 11)" \
-            --update-binary scripts/gsi/devices/jkm-lx2/update-binary --readme scripts/gsi/devices/jkm-lx2/README.txt \
+            --update-binary scripts/gsi/devices/jkm-lx2/update-binary --readme scripts/gsi/devices/jkm-lx2/README.txt --split-mib 128 \
             --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
             --manifest "$WORK/out/repack-manifest.json"
 
@@ -128,8 +132,20 @@ jobs:
           grep -q "IMG_BYTES=$PARTITION_BYTES\$" "$WORK/ub.sh"
           sha="$(sha256sum "$WORK/out/system.img" | cut -d' ' -f1)"
           grep -q "IMG_SHA256=$sha\$" "$WORK/ub.sh"
-          test "$(unzip -p "$z" system.img | sha256sum | cut -d' ' -f1)" = "$sha"
-          echo "installer OK: size $PARTITION_BYTES, sha256 $sha"
+          # The image is in the zip as 128 MiB pieces (the recovery's unzip holds a whole entry in
+          # memory): system.img.000 .. contiguous, IMG_PARTS of them, concatenated = the image.
+          pieces="$(unzip -Z1 "$z" | grep -x 'system\.img\.[0-9][0-9][0-9]' | sort)"
+          n="$(grep -c . <<< "$pieces")"
+          test "$pieces" = "$(seq -f 'system.img.%03g' 0 $((n - 1)))"
+          grep -q "^IMG_PARTS=$n\$" "$WORK/ub.sh"
+          grep -q '^IMG_PART_BYTES=134217728$' "$WORK/ub.sh"
+          grep -q '^image_stream | dd of="$SYS" bs=4194304 2>/dev/null$' "$WORK/ub.sh"
+          grep -q '^bytes_ge "$PART_BYTES" "$IMG_BYTES" || abort ' "$WORK/ub.sh"
+          grep -q '^pieces_ok || abort ' "$WORK/ub.sh"
+          grep -q '^head -c "$IMG_BYTES" /dev/null 2>/dev/null || abort ' "$WORK/ub.sh"
+          grep -qx 'blockdev --flushbufs "$SYS" 2>/dev/null' "$WORK/ub.sh"
+          test "$(for p in $pieces; do unzip -p "$z" "$p"; done | sha256sum | cut -d' ' -f1)" = "$sha"
+          echo "installer OK: size $PARTITION_BYTES in $n pieces, sha256 $sha"
 
       - name: Collect assets
         run: |
@@ -170,7 +186,7 @@ jobs:
           v = json.load(open("assets/verification.json"))
           notes = open("docs/releases/experience-ui-1.0.3-jkm-lx2.md").read().rstrip() + "\n\n## This build\n\n"
           notes += f"- Build number: `{m['build_number']}` (the GSI build of the same number, fitted)\n"
-          notes += f"- system.img: {m['image_bytes']:,} bytes = the JKM-LX2 system partition; {m['free_bytes'] // 2**20} MiB free; SHA-256 `{m['image_sha256']}`\n"
+          notes += f"- system.img: {m['image_bytes']:,} bytes = the repartitioned JKM-LX2 system partition (stock JKM-LX2: 2,508,193,792 bytes, cannot install it); {m['free_bytes'] // 2**20} MiB free; SHA-256 `{m['image_sha256']}` (in the zip as system.img.000 ... pieces)\n"
           notes += f"- Generic GSI image it was fitted from: {m['derived_from_gsi_image_bytes']:,} bytes\n"
           ok = sum(1 for c in v.get("checks", []) if c["ok"])
           notes += f"- Static image checks: {ok}/{len(v.get('checks', []))} passed (verification.json)\n"

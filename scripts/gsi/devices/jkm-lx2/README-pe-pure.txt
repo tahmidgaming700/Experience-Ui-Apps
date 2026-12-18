@@ -4,13 +4,25 @@ Pixel Experience 12.1 + new recovery - personal build for one Huawei Y9 2019 (JK
 THIS ERASES THE WHOLE PHONE: internal storage, apps and accounts. Back up first.
 The microSD card is not erased.
 
+ONLY FOR A REPARTITIONED JKM-LX2. This build is for a JKM-LX2 whose system partition was
+repartitioned to 22,573,744,128 bytes (5,511,168 blocks of 4096). The system image is exactly that
+size, so a stock JKM-LX2 (system partition 2,508,193,792 bytes) cannot install it: the installer
+sees the smaller partition and stops before writing anything. In the zip the image is split into
+128 MiB pieces (system.img.000, system.img.001, ...), because this phone's TWRP unzip holds a
+whole entry in memory; to get the plain image on a computer, join them in order
+(cat system.img.* > system.img; that needs about 22.6 GB free, or
+cat system.img.* | cp --sparse=always /dev/stdin system.img for a sparse file on Linux).
+Checking, writing and verifying 22 GB in the recovery takes
+several minutes for each step: leave the phone connected to a charger and do not interrupt it.
+
 NOT BOOT-TESTED. Nobody has installed this zip on a phone, booted the system it writes or
 started the recovery it writes. Keep a way back (see "Going back").
 
 What it is
   * system.img: ponces' Pixel Experience 12.1 slim GSI (treble_build_pe v416, Android 12L,
-    security patch 2022-11-05, userdebug), unmodified except for what had to go so that it fits
-    this phone's 2,508,193,792-byte system partition: the VNDK v29/v30/v31 APEXes (this phone's
+    security patch 2022-11-05, userdebug), unmodified except for what had to go so that it fit
+    the stock 2,508,193,792-byte system partition (kept as it was for the repartitioned
+    22,573,744,128-byte one): the VNDK v29/v30/v31 APEXes (this phone's
     EMUI 9.1 vendor uses VNDK 28, which is kept, with vndk.current) and a few Pixel-only or
     US-carrier-only apps (the list and the reason for each are in experience-build-info.json,
     "removed_for_device", and in the release notes). No Experience UI app, overlay, boot
@@ -21,7 +33,11 @@ What it is
     update..." animation. It is what finishes the installation (below).
 
 What the installer does
-  1. Checks, before writing anything: the recovery reports the device jkm (JKM-LX*); the vendor
+  1. Checks, before writing anything: the recovery reports the device jkm (JKM-LX*, Jackman),
+     or only the chip, kirin710: then it warns, stops if the recovery or the vendor names
+     another Huawei/Honor model (JSN-L21, MAR-LX1A, ...), and the system partition must be
+     exactly the repartitioned JKM-LX2's 22,573,744,128 bytes (the owner's size: not known to
+     be unique to the JKM-LX2, so install this zip only on a Huawei Y9 2019); the vendor
      is the stock EMUI 9.1 vendor (VNDK 28; without ro.vndk.version, a vendor that says
      Android 9 / SDK 28); the system and recovery_ramdisk partitions exist and are large
      enough; /cache can be mounted and written; both images in the zip have the right size and

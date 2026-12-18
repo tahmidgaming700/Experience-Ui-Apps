@@ -10,7 +10,7 @@ name: JKM-LX2 personal build - PixelOS 14 (keeps data, replaces the kernel)
 # What it builds (docs/releases/jkm-lx2-personal-pixelos14.md):
 #   * system.img: MisterZtr's PixelOS 14 slim GSI (PixelOS_gsi v2024.08.24, the last release; the
 #     project is archived), size and SHA-256 pinned, with NOTHING added (no Experience apps,
-#     overlays, properties or phh-su). As ext4 it cannot fit the 2,508,193,792-byte system
+#     overlays, properties or phh-su). As ext4 it could not fit the stock 2,508,193,792-byte system
 #     partition without removing working Google features, so it is rebuilt as EROFS (the stock
 #     EMUI 9.1 system filesystem) by scripts/gsi/make-erofs-system.py, leaving out only
 #     scripts/gsi/devices/jkm-lx2/remove-pixelos14.txt (VNDK v29-v33 and the touch gestures app).
@@ -100,7 +100,9 @@ env:
   # The image built locally with erofs-utils 1.7.1 on 2026-12-14 (reproducible there); the su
   # image on 2026-12-15. A different value is reported, not an error: the checks below decide.
   EXPECTED_IMAGE_SHA256: ${{ inputs.su && '57882c654af38baf6727bfeec7bd38310347e01345df95aecf997c8820a3660c' || '868ed268f82a0a4c14a50ce963d38d74a91dcddd3040ce9770bedefe0dff41ce' }}
-  PARTITION_BYTES: "2508193792"
+  # The owner's JKM-LX2 system partition, REPARTITIONED (stock: 2508193792 bytes). The EROFS image
+  # must fit it; the installer, with only kirin710 reported, requires exactly this size.
+  PARTITION_BYTES: "22573744128"
   MIN_FREE_MB: "48"
   # The plain build and the su build (input su) are two release families; everything that names a
   # release, an asset or a build number follows SU.
@@ -316,7 +318,7 @@ jobs:
           python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
             --kernel-image "$WORK/kernel.img" \
             --out "$WORK/zip" --name "$NAME" --title "$title" \
-            --update-binary "$dev/update-binary-pixelos14" \
+            --update-binary "$dev/update-binary-pixelos14" --split-mib 128 \
             --readme "$readme" \
             --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
             --manifest "$WORK/out/repack-manifest.json"
@@ -425,9 +427,9 @@ jobs:
                     + (" and the phh su files added below" if su else "") + "\n")
           notes += f"- Fingerprint (the base's, unchanged): `{m['base_fingerprint']}`; security patch `{m['security_patch']}`\n"
           notes += (f"- system.img: EROFS, {m['image_bytes']:,} bytes; {m['free_bytes'] / 2**20:.1f} MiB below the "
-                    f"{m['partition_bytes']:,}-byte system partition; SHA-256 `{m['image_sha256']}`; "
-                    f"`{m['erofs']['mkfs']}` (erofs-utils {m['erofs']['erofs_utils']})\n")
-          notes += "- Removed to fit this phone:\n"
+                    f"{m['partition_bytes']:,}-byte system partition of the repartitioned JKM-LX2; SHA-256 `{m['image_sha256']}`; "
+                    f"`{m['erofs']['mkfs']}` (erofs-utils {m['erofs']['erofs_utils']}); in the zip as system.img.000 ... pieces\n")
+          notes += "- Removed (the list made to fit the stock 2,508,193,792-byte partition, kept as it was):\n"
           for r in m.get("removed_for_device", []):
               notes += f"  - `{r['path']}` ({r['bytes'] / 2**20:.1f} MiB): {reasons.get(r['path']) or vndk}\n"
           added = m.get("added")

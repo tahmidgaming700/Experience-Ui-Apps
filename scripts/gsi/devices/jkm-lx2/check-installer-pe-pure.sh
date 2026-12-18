@@ -11,8 +11,11 @@
 # partition to write (no eRecovery, vbmeta, kernel/boot, userdata, no microSD); it formats
 # nothing itself; it schedules exactly "format data / <erase check> / wipe cache / reboot system"
 # for TWRP, with the erase-failed script the check falls back to, and reboots to recovery after
-# that; it prints the erase warning; and the sizes and SHA-256 in it match the images, which
-# match the zip's entries.
+# that; it checks the device (jkm, or only kirin710 with a warning and then no other Huawei/Honor
+# model named and exactly the repartitioned JKM-LX2 system partition size, else it stops); it
+# prints the erase warning and that it is only for a JKM-LX2 repartitioned to 22573744128 bytes;
+# and the sizes and SHA-256 in it match the images, which match the zip's
+# entries (the system image as its pieces system.img.000 ..., read in order by image_stream()).
 set -euo pipefail
 zip=$1 sys_img=$2 rec_img=$3 part_bytes=$4
 fail() { echo "::error::installer check: $*"; exit 1; }
@@ -32,6 +35,10 @@ n="$(grep -cE '(^|[^[:alnum:]_])dd ' "$code" || true)"
 [[ "$n" == 2 ]] || fail "expected exactly 2 dd commands, found $n"
 grep -q '| dd of="$SYS" bs=' "$code" || fail "no dd to \$SYS"
 grep -q '| dd of="$REC" bs=' "$code" || fail "no dd to \$REC"
+grep -q '^image_stream | dd of="$SYS" bs=4194304 2>/dev/null$' "$code" || fail "the system write is not 'image_stream | dd of=\"\$SYS\"'"
+grep -qxF 'image_stream() {' "$code" || fail "no image_stream()"
+grep -qxF '        unzip -p "$ZIP" "system.img.$(printf '"'"'%03d'"'"' "$i")" || return 1' "$code" || fail "image_stream() does not read the pieces"
+grep -qxF '    while [ "$i" -lt "$IMG_PARTS" ]; do' "$code" || fail "image_stream() does not read IMG_PARTS pieces"
 grep -q 'SYS="$(part system)"' "$code" || fail "\$SYS is not the system partition"
 grep -q 'REC="$(part recovery_ramdisk)"' "$code" || fail "\$REC is not recovery_ramdisk"
 sys_line="$(grep -n '| dd of="$SYS" bs=' "$code" | cut -d: -f1)"
@@ -69,13 +76,47 @@ if grep -v "printf 'format data\|^ORS_CHECK='" "$code" | grep -nE 'sys\.powerctl
 fi
 
 # Device and vendor checks, and the warning.
-grep -q '\*jkm\*|\*JKM\*) ui_print "Device: $DEV" ;;' "$code" || fail "device check"
+grep -q '\*jkm\*|\*JKM\*|\*Jackman\*|\*jackman\*|\*JACKMAN\*) ui_print "Device: $DEV" ;;' "$code" || fail "device check"
+grep -q '\*) abort "this zip is only for the Huawei Y9 2019' "$code" || fail "device refusal"
 grep -q '\[ "$VNDK" != "28" \]' "$code" || fail "VNDK 28 check"
 grep -q 'if \[ -z "$VNDK" \] && \[ "$VSDK" = "28" \]; then' "$code" || fail "VNDK fallback"
 grep -q 'THIS ERASES THE WHOLE PHONE' "$code" || fail "erase warning"
 grep -q 'internal storage, apps and accounts' "$code" || fail "erase warning (what)"
 grep -q 'The microSD card is not erased' "$code" || fail "erase warning (microSD)"
 grep -q 'Not boot-tested' "$code" || fail "not boot-tested notice"
+grep -q 'repartitioned to 22573744128 bytes' "$code" || fail "repartitioned-phone notice"
+# The system image is never written to a smaller partition (a 64-bit-safe comparison), and the
+# pieces are checked against the zip, both before the dry run.
+ge_line="$(grep -n '^bytes_ge "$SYS_BYTES" "$IMG_BYTES" || abort ' "$code" | cut -d: -f1)"
+pieces_line="$(grep -n '^pieces_ok || abort ' "$code" | cut -d: -f1)"
+dry_line="$(grep -n 'GOT="$(image_stream | sha256sum' "$code" | head -1 | cut -d: -f1)"
+[[ -n "$ge_line" && -n "$pieces_line" && -n "$dry_line" ]] || fail "no size, pieces or dry-run check of the system image"
+(( ge_line < dry_line && pieces_line < dry_line && dry_line < sys_line )) || fail "order: size and pieces checks < dry run < system write"
+# A recovery that reports only the chip (kirin710, as in TARGET_OTA_ASSERT_DEVICE) is accepted
+# with a warning, and then only with exactly the repartitioned JKM-LX2's system partition size
+# and no other Huawei/Honor model named, all checked before the dry run and any write.
+grep -qx 'JKM_SYSTEM_BYTES=22573744128' "$code" || fail "JKM-LX2 (repartitioned) system partition size constant"
+grep -qx '    \*kirin710\*|\*Kirin710\*|\*KIRIN710\*)' "$code" || fail "kirin710 device branch"
+grep -qx '        SOC_ONLY=1' "$code" || fail "kirin710 branch does not set SOC_ONLY"
+grep -q 'The recovery reports only the Kirin 710 chip' "$code" || fail "kirin710 warning"
+soc_line="$(grep -nxF 'if [ "$SOC_ONLY" = 1 ] && [ "$SYS_BYTES" != "$JKM_SYSTEM_BYTES" ]; then' "$code" | cut -d: -f1)"
+[[ -n "$soc_line" ]] || fail "kirin710: no exact system partition size check"
+grep -q '^    abort "the recovery reports only' <<< "$(sed -n "$((soc_line + 1))p" "$code")" || fail "kirin710 size check does not abort"
+sz_line="$(grep -n 'SYS_BYTES="$(size_of "$SYS")"' "$code" | cut -d: -f1)"
+(( sz_line < soc_line && soc_line < dry_line )) || fail "order: system size read < kirin710 size check < dry run"
+grep -qx 'other_model() {' "$code" || fail "kirin710: no other_model()"
+grep -qF '[A-Z][A-Z][A-Z]-[A-Z]*[0-9]*|HW[A-Z][A-Z][A-Z]|HW[A-Z][A-Z][A-Z]-[A-Z]*) set +f; echo "$w"; return 0 ;;' "$code" || fail "kirin710: other_model() patterns"
+grep -qxF '    OTHER="$(other_model "$DEV")"' "$code" || fail "kirin710: recovery properties not checked for another model"
+grep -qxF '    [ -n "$OTHER" ] || OTHER="$(other_model "$VIDENT")"' "$code" || fail "kirin710: vendor properties not checked for another model"
+other_line="$(grep -nxF 'if [ "$SOC_ONLY" = 1 ] && [ -n "$OTHER" ]; then' "$code" | cut -d: -f1)"
+[[ -n "$other_line" ]] || fail "kirin710: no other-model refusal"
+grep -q '^    abort "the recovery reports only' <<< "$(sed -n "$((other_line + 1))p" "$code")" || fail "kirin710 other-model check does not abort"
+(( other_line < dry_line )) || fail "order: kirin710 other-model check < dry run"
+# The read-back counts IMG_BYTES (more than 2^31) with head -c: a recovery whose head cannot take
+# that count stops before the dry run and any write, not after the write.
+head_line="$(grep -n '^head -c "$IMG_BYTES" /dev/null 2>/dev/null || abort ' "$code" | cut -d: -f1)"
+[[ -n "$head_line" ]] || fail "no check that head can count IMG_BYTES"
+(( head_line < dry_line )) || fail "order: head count check < dry run"
 
 # Sizes and checksums.
 sys_sha="$(sha256sum "$sys_img" | cut -d' ' -f1)"
@@ -89,5 +130,20 @@ grep -q "^IMG_SHA256=$sys_sha\$" "$code" || fail "IMG_SHA256"
 grep -q "^REC_BYTES=$rec_bytes\$" "$code" || fail "REC_BYTES"
 grep -q "^REC_SHA256=$rec_sha\$" "$code" || fail "REC_SHA256"
 [[ "$(unzip -p "$zip" recovery.img | sha256sum | cut -d' ' -f1)" == "$rec_sha" ]] || fail "recovery.img in the zip"
-[[ "$(unzip -p "$zip" system.img | sha256sum | cut -d' ' -f1)" == "$sys_sha" ]] || fail "system.img in the zip"
-echo "installer OK: system $part_bytes bytes sha256 $sys_sha; recovery $rec_bytes bytes sha256 $rec_sha"
+# The image is in the zip as pieces system.img.000, system.img.001, ... (the recovery's unzip
+# holds a whole entry in memory to pipe it): contiguous names, IMG_PARTS of them, each
+# IMG_PART_BYTES except the last, and their concatenation is the image.
+pieces="$(unzip -Z1 "$zip" | grep -x 'system\.img\.[0-9][0-9][0-9]' | sort || true)"
+n_pieces="$(grep -c . <<< "$pieces" || true)"
+(( n_pieces >= 1 )) || fail "no system.img.NNN pieces in the zip"
+[[ "$pieces" == "$(seq -f 'system.img.%03g' 0 $((n_pieces - 1)))" ]] || fail "system.img pieces are not system.img.000 .. contiguous"
+grep -q "^IMG_PARTS=$n_pieces\$" "$code" || fail "IMG_PARTS is not the $n_pieces pieces in the zip"
+piece_bytes="$(sed -n 's/^IMG_PART_BYTES=\([0-9][0-9]*\)$/\1/p' "$code")"
+[[ -n "$piece_bytes" ]] && (( piece_bytes > 0 && piece_bytes <= 268435456 )) || fail "IMG_PART_BYTES"
+unzip -l "$zip" | awk -v n="$n_pieces" -v pb="$piece_bytes" -v total="$part_bytes" '
+    $NF ~ /^system\.img\.[0-9][0-9][0-9]$/ { i = substr($NF, 12) + 0; sz[i] = $1 + 0 }
+    END { for (i = 0; i < n; i++) { if (i < n - 1 && sz[i] != pb) exit 1; sum += sz[i] }; exit !(sum == total) }' \
+  || fail "system.img piece sizes (each $piece_bytes except the last, $part_bytes in all)"
+# shellcheck disable=SC2086
+[[ "$(for p in $pieces; do unzip -p "$zip" "$p"; done | sha256sum | cut -d' ' -f1)" == "$sys_sha" ]] || fail "system.img pieces in the zip"
+echo "installer OK: system $part_bytes bytes ($n_pieces pieces) sha256 $sys_sha; recovery $rec_bytes bytes sha256 $rec_sha"

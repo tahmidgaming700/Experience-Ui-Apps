@@ -10,7 +10,7 @@ name: JKM-LX2 personal build - Pixel Experience 13 (keeps data)
 # What it builds (docs/releases/jkm-lx2-personal-pe13.md):
 #   * system.img: ponces' Pixel Experience 13 slim GSI (treble_build_pe v2023.09.14, the last PE 13
 #     build), SHA-256 pinned, with NOTHING added (no Experience apps, overlays, properties or
-#     phh-su). Only what the 2,508,193,792-byte system partition needs is removed
+#     phh-su). Only what the original 2,508,193,792-byte system partition needed is removed
 #     (scripts/gsi/devices/jkm-lx2/remove-pe13.txt: VNDK v29-v32 and the touch gestures app), then
 #     deduplicated and fitted with at least 48 MiB free (fit-device-image.py --pure-base).
 #     verify-system-image.py --base-profile pe13-pure --base-image checks that every other path of
@@ -67,7 +67,9 @@ env:
   PE_BYTES: "1055338332"
   PE_SHA256: 61ad25bcbb451214983284ff88c1fb7289314b36c5d7881fdf2d1ec2d4a03067
   SECURITY_PATCH: "2023-08-05"
-  PARTITION_BYTES: "2508193792"
+  # The owner's JKM-LX2 system partition, REPARTITIONED (stock: 2508193792 bytes, which cannot
+  # install this build). The image is exactly this size; the zip holds it as 128 MiB pieces.
+  PARTITION_BYTES: "22573744128"
   MIN_FREE_MB: "48"
   NAME: ExperienceUpdate-jkm-lx2-pe13-personal
   DOC: docs/releases/jkm-lx2-personal-pe13.md
@@ -78,7 +80,7 @@ jobs:
   build:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - name: Release tag is this build's own personal tag (jkm-lx2-personal-pe13*)
         env:
@@ -96,6 +98,10 @@ jobs:
           sudo apt-get install -y -qq e2fsprogs xz-utils libext2fs-dev comerr-dev gcc unzip shellcheck > /dev/null
           sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
           df -h /mnt
+          # The fitted image is a sparse 22 GB file (about 2.5 GB of it allocated): the base, the
+          # image, the trees verify-system-image.py compares, the zip and its signed copy need
+          # roughly 14 GB here (the fitted image's unused 20 GB are never allocated).
+          (( $(df --output=avail -B1G "$WORK" | tail -1) >= 18 )) || { echo "::error::less than 18 GB free in $WORK"; exit 1; }
 
       - name: Download and verify the Pixel Experience 13 base (size and SHA-256 pinned)
         run: |
@@ -161,7 +167,7 @@ jobs:
             -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
           python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
             --out "$WORK/zip" --name "$NAME" --title "Pixel Experience 13 (keeps data)" \
-            --update-binary scripts/gsi/devices/jkm-lx2/update-binary-pe13 \
+            --update-binary scripts/gsi/devices/jkm-lx2/update-binary-pe13 --split-mib 128 \
             --readme scripts/gsi/devices/jkm-lx2/README-pe13.txt \
             --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
             --manifest "$WORK/out/repack-manifest.json"
@@ -254,8 +260,8 @@ jobs:
           notes += f"- Build number (for the updater only; not written into the image): `{m['build_number']}`\n"
           notes += f"- Base: `{m['base_image']}` (SHA-256 `{m['base_image_sha256']}`), unmodified except the removals below\n"
           notes += f"- Fingerprint (the base's, unchanged): `{m['base_fingerprint']}`; security patch `{m['security_patch']}`\n"
-          notes += f"- system.img: {m['image_bytes']:,} bytes = the JKM-LX2 system partition; {m['free_bytes'] / 2**20:.1f} MiB free; SHA-256 `{m['image_sha256']}`\n"
-          notes += "- Removed to fit this phone:\n"
+          notes += f"- system.img: {m['image_bytes']:,} bytes = the repartitioned JKM-LX2 system partition (stock JKM-LX2: 2,508,193,792 bytes, cannot install it); {m['free_bytes'] / 2**20:.1f} MiB free; SHA-256 `{m['image_sha256']}` (in the zip as system.img.000 ... pieces)\n"
+          notes += "- Removed (the list made to fit the stock 2,508,193,792-byte partition, kept as it was):\n"
           for r in m.get("removed_for_device", []):
               notes += f"  - `{r['path']}` ({r['bytes'] / 2**20:.1f} MiB): {reasons.get(r['path']) or vndk}\n"
           hooks = v.get("info", {}).get("base_identity_hooks") or {}

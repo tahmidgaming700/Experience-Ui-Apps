@@ -6,12 +6,24 @@
 #
 # THIS ERASES THE WHOLE PHONE (internal storage, apps, accounts). The microSD card is not erased.
 #
+# ONLY FOR A REPARTITIONED JKM-LX2: the system image is the whole system partition of the
+# owner's JKM-LX2, repartitioned to 22,573,744,128 bytes (5,511,168 blocks of 4096). A stock
+# JKM-LX2 (2,508,193,792 bytes) cannot install it: the size check refuses it and nothing is
+# written. In the zip the image is IMG_PARTS pieces, system.img.000, system.img.001, ...
+# (IMG_PART_BYTES each, the last one shorter): the recovery's unzip (ziptool) holds a whole
+# entry in memory to pipe it out, so a 22 GB entry could never be streamed. Checking, writing
+# and reading back 22 GB take several minutes each.
+#
 # What it does, in this order:
-#   1. checks, before anything is written: TWRP reports the device jkm (JKM-LX*); the vendor is
+#   1. checks, before anything is written: TWRP reports the device jkm (JKM-LX*, Jackman), or
+#      only the chip kirin710 (then, with a warning: no other Huawei/Honor model code in the
+#      recovery's or the vendor's properties, the vendor's and the device tree's JKM name shown
+#      when there is one, and the system partition exactly the repartitioned JKM-LX2's
+#      22,573,744,128 bytes, which is not verified to be unique to it); the vendor is
 #      the stock EMUI 9.1 vendor (VNDK 28, same rule and fallback as update-binary-2.0); the
 #      system and recovery_ramdisk partitions exist and are large enough; /cache can be mounted
-#      and written; both images in the zip have the expected size, and the whole of each,
-#      read out of the zip, matches its SHA-256 (dry run);
+#      and written; both images in the zip have the expected size (system.img as its
+#      pieces), and the whole of each, read out of the zip, matches its SHA-256 (dry run);
 #   2. writes system.img to the system partition (streamed from the zip) and verifies it;
 #   3. writes recovery.img (the new stock-style recovery, a TWRP build) to recovery_ramdisk and
 #      verifies it (SHA-256 of the written bytes);
@@ -51,6 +63,8 @@ OUTFD="$2"
 ZIP="$3"
 IMG_BYTES=@IMAGE_BYTES@
 IMG_SHA256=@IMAGE_SHA256@
+IMG_PARTS=@IMAGE_PARTS@
+IMG_PART_BYTES=@IMAGE_PART_BYTES@
 REC_BYTES=@RECOVERY_BYTES@
 REC_SHA256=@RECOVERY_SHA256@
 
@@ -58,6 +72,7 @@ BYNAME_DIRS="${EXP_TEST_BYNAME_DIRS:-/dev/block/by-name /dev/block/bootdevice/by
 VENDOR_DIR="${EXP_TEST_VENDOR_DIR:-/vendor}"
 CACHE_DIR="${EXP_TEST_CACHE_DIR:-/cache}"
 TMP_DIR="${EXP_TEST_TMP_DIR:-/tmp}"
+DT_DIR="${EXP_TEST_DT_DIR:-/proc/device-tree}"
 MOUNTS="${EXP_TEST_MOUNTS:-/proc/mounts}"
 ORS="$CACHE_DIR/recovery/openrecoveryscript"
 ORS_FAILED="$CACHE_DIR/recovery/experience-erase-failed"
@@ -85,12 +100,56 @@ size_of() {
     case "$s" in ''|*[!0-9]*) echo "" ;; *) echo "$s" ;; esac
 }
 zip_size() { unzip -l "$ZIP" "$1" 2>/dev/null | awk -v n="$1" '$NF==n{print $1; exit}'; }
+# $1 >= $2 for byte counts: these exceed 2^32, and TWRP's shell may do 32-bit arithmetic (awk
+# computes in doubles, exact far beyond them).
+bytes_ge() { awk -v a="$1" -v b="$2" 'BEGIN { exit !(a + 0 >= b + 0) }'; }
+# The image's pieces in the zip: exactly IMG_PARTS entries system.img.000 ..., each IMG_PART_BYTES
+# except the last, IMG_BYTES in all (unzip -l prints the size first and the name last).
+pieces_ok() {
+    unzip -l "$ZIP" 2>/dev/null | awk -v n="$IMG_PARTS" -v pb="$IMG_PART_BYTES" -v total="$IMG_BYTES" '
+        $NF ~ /^system\.img\.[0-9][0-9][0-9]$/ { i = substr($NF, 12) + 0; if (i in sz) bad = 1; sz[i] = $1 + 0; c++ }
+        END {
+            if (bad || c != n) exit 1
+            for (i = 0; i < n; i++) { if (!(i in sz) || (i < n - 1 && sz[i] != pb)) exit 1; sum += sz[i] }
+            exit !(sum == total)
+        }'
+}
+# The whole image to stdout, piece by piece in order.
+image_stream() {
+    i=0
+    while [ "$i" -lt "$IMG_PARTS" ]; do
+        unzip -p "$ZIP" "system.img.$(printf '%03d' "$i")" || return 1
+        i=$((i + 1))
+    done
+}
+
+prop_of() { grep -m1 "^$1=" "$2" 2>/dev/null | cut -d= -f2 | tr -d ' \r'; }
+
+# With only kirin710 reported (see the device check): the first word of $1 that is a Huawei/Honor
+# model or device code other than the JKM's (JSN-L21, MAR-LX1A, INE-LX1r, HRY-LX1MEB, HWMAR,
+# HWJSN-H...); nothing if there is none. The three-letter prefix is upper case as Huawei writes
+# it, so recovery and GSI names (kirin710, AOSP-ARM64, twrp) never match.
+other_model() {
+    set -f
+    for w in $1; do
+        case "$w" in
+            *[Jj][Kk][Mm]*|*[Jj][Aa][Cc][Kk][Mm][Aa][Nn]*) ;;
+            [A-Z][A-Z][A-Z]-[A-Z]*[0-9]*|HW[A-Z][A-Z][A-Z]|HW[A-Z][A-Z][A-Z]-[A-Z]*) set +f; echo "$w"; return 0 ;;
+        esac
+    done
+    set +f
+    return 0
+}
 
 ui_print " "
 ui_print "============================================"
 ui_print " @TITLE@"
 ui_print " Huawei Y9 2019 (JKM-LX2) - personal build"
 ui_print "============================================"
+ui_print " "
+ui_print "Only for a JKM-LX2 whose system partition was"
+ui_print "repartitioned to 22573744128 bytes. A stock"
+ui_print "JKM-LX2 (2508193792 bytes) cannot install it."
 ui_print " "
 ui_print "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
 ui_print "!!  THIS ERASES THE WHOLE PHONE:          !!"
@@ -107,9 +166,26 @@ ui_print " "
 progress 0.05
 
 # --- 1. checks: nothing is written until all of them pass ------------------------------------
+# The device: jkm / JKM-LX* / Jackman in the recovery's properties, or only the chip, kirin710
+# (the recovery's TARGET_OTA_ASSERT_DEVICE also accepts it: some JKM-LX2 recoveries and GSIs
+# report just the SoC). With only kirin710: another Huawei/Honor model code in the recovery's or
+# the vendor's properties stops it; a JKM name in the vendor or the device tree confirms the
+# phone; and the vendor check and the exact system partition size of the owner's repartitioned
+# JKM-LX2 (JKM_SYSTEM_BYTES) must pass. That no other Kirin 710 phone has this system partition
+# size is NOT verified (it is the size the owner repartitioned to; stock is 2508193792).
+JKM_SYSTEM_BYTES=22573744128
 DEV="$(getprop ro.product.device 2>/dev/null) $(getprop ro.build.product 2>/dev/null) $(getprop ro.product.model 2>/dev/null)"
+SOC_ONLY=0
 case "$DEV" in
-    *jkm*|*JKM*) ui_print "Device: $DEV" ;;
+    *jkm*|*JKM*|*Jackman*|*jackman*|*JACKMAN*) ui_print "Device: $DEV" ;;
+    *kirin710*|*Kirin710*|*KIRIN710*)
+        SOC_ONLY=1
+        ui_print "Device: $DEV"
+        ui_print "!! The recovery reports only the Kirin 710 chip,"
+        ui_print "!! not the JKM-LX2 model. The vendor and"
+        ui_print "!! partition checks below decide (the system"
+        ui_print "!! partition must be exactly the JKM-LX2's"
+        ui_print "!! $JKM_SYSTEM_BYTES bytes)." ;;
     *) abort "this zip is only for the Huawei Y9 2019 (JKM-LX*); the recovery reports '$DEV'. Nothing was written." ;;
 esac
 
@@ -139,6 +215,19 @@ read_vsdk() {
         [ -n "$v" ] && VSDK="$v"
     fi
 }
+# The vendor's identity properties (the same keys the updater reads on the vendor side); used
+# only when the recovery reports only kirin710.
+VIDENT=""
+read_ident() {
+    for f in "$1/default.prop" "$1/build.prop" "$1/odm/etc/build.prop"; do
+        [ -f "$f" ] || continue
+        for k in 'ro\.product\.vendor\.model' 'ro\.product\.vendor\.device' 'ro\.product\.vendor\.name' \
+                 'ro\.product\.vendor\.board' 'ro\.product\.odm\.model' 'ro\.product\.odm\.device' 'ro\.product\.board'; do
+            v="$(prop_of "$k" "$f")"
+            [ -n "$v" ] && VIDENT="$VIDENT $v"
+        done
+    done
+}
 VDEV="$(part vendor)"
 if [ -n "$VDEV" ]; then
     mkdir -p "$VMNT"
@@ -146,10 +235,12 @@ if [ -n "$VDEV" ]; then
         VMOUNTED=1
         read_vndk "$VMNT"
         read_vsdk "$VMNT"
+        read_ident "$VMNT"
     fi
 fi
 [ -n "$VNDK" ] || read_vndk "$VENDOR_DIR"
 [ -n "$VSDK" ] || read_vsdk "$VENDOR_DIR"
+[ -n "$VIDENT" ] || read_ident "$VENDOR_DIR"
 [ "$VMOUNTED" = 1 ] && umount "$VMNT" 2>/dev/null
 if [ -z "$VNDK" ]; then
     v="$(getprop ro.vndk.version 2>/dev/null | tr -d ' \r')"
@@ -162,6 +253,38 @@ if [ -z "$VNDK" ] && [ "$VSDK" = "28" ]; then
 fi
 if [ "$VNDK" != "28" ]; then
     abort "this build needs the stock EMUI 9.1 vendor (VNDK 28); this phone's vendor reports VNDK '${VNDK:-nothing}', SDK '${VSDK:-nothing}'. Nothing was written."
+fi
+
+# Only kirin710 reported: look for the model where the recovery can (it runs as root), in the
+# vendor's identity properties and the device tree. Another Huawei/Honor model in the recovery's
+# or the vendor's properties stops here. A JKM name in either confirms the phone. The device tree
+# is only positive evidence (what this phone's kernel writes there is not known). With no JKM
+# name anywhere, the vendor check above and the exact system partition size below decide, and
+# that this size is unique to the JKM-LX2 is NOT verified (it is the owner's repartitioned size).
+JKM_SEEN=0
+OTHER=""
+if [ "$SOC_ONLY" = 1 ]; then
+    DTIDENT=""
+    for n in hisi,product_name hisi,boardname model; do
+        v="$(head -c 256 "$DT_DIR/$n" 2>/dev/null | tr '\000' ' ' | tr -cd 'A-Za-z0-9 ,._-')"
+        [ -n "$(echo "$v" | tr -d ' ')" ] && DTIDENT="$DTIDENT $n=$v"
+    done
+    OTHER="$(other_model "$DEV")"
+    [ -n "$OTHER" ] || OTHER="$(other_model "$VIDENT")"
+    case "$VIDENT $DTIDENT" in *[Jj][Kk][Mm]*|*[Jj][Aa][Cc][Kk][Mm][Aa][Nn]*) JKM_SEEN=1 ;; esac
+    ui_print "Vendor identity:${VIDENT:- none}"
+    ui_print "Device tree:${DTIDENT:- not readable}"
+fi
+if [ "$SOC_ONLY" = 1 ] && [ -n "$OTHER" ]; then
+    abort "the recovery reports only 'kirin710' and this phone names another model, '$OTHER', not the Huawei Y9 2019 (JKM-LX2). Nothing was written."
+fi
+if [ "$SOC_ONLY" = 1 ] && [ "$JKM_SEEN" = 1 ]; then
+    ui_print "The vendor or the device tree names the JKM."
+elif [ "$SOC_ONLY" = 1 ]; then
+    ui_print "!! Nothing on this phone names the JKM. Only"
+    ui_print "!! the partition checks below decide. The"
+    ui_print "!! repartitioned system size is the owner's;"
+    ui_print "!! it is not known to be unique."
 fi
 
 SYS="$(part system)"
@@ -178,8 +301,12 @@ ui_print "System partition:   $SYS ($SYS_BYTES bytes)"
 ui_print "System image:       $IMG_BYTES bytes"
 ui_print "Recovery partition: $REC ($REC_PART_BYTES bytes)"
 ui_print "Recovery image:     $REC_BYTES bytes"
-[ "$SYS_BYTES" -ge "$IMG_BYTES" ] || abort "the system image is larger than the system partition. Nothing was written."
+bytes_ge "$SYS_BYTES" "$IMG_BYTES" || abort "the system partition ($SYS_BYTES bytes) is smaller than this $IMG_BYTES-byte image. This build is only for a JKM-LX2 whose system partition was repartitioned to 22573744128 bytes; a stock JKM-LX2 (2508193792 bytes) cannot install it. Nothing was written."
 [ "$REC_PART_BYTES" -ge "$REC_BYTES" ] || abort "the recovery image is larger than recovery_ramdisk. Nothing was written."
+if [ "$SOC_ONLY" = 1 ] && [ "$SYS_BYTES" != "$JKM_SYSTEM_BYTES" ]; then
+    abort "the recovery reports only 'kirin710' and the system partition is $SYS_BYTES bytes, not the JKM-LX2's $JKM_SYSTEM_BYTES: this does not look like a Huawei Y9 2019 (JKM-LX2). Nothing was written."
+fi
+[ "$SOC_ONLY" = 1 ] && ui_print "System partition size is the JKM-LX2's: accepted."
 
 # /cache must be mountable and writable now, so the erase script can be written at the end.
 CACHE_MOUNTED_HERE=0
@@ -195,8 +322,10 @@ PROBE="$CACHE_DIR/recovery/.experience-probe"
 echo probe > "$PROBE" 2>/dev/null || abort "cannot write to $CACHE_DIR/recovery. Nothing was written."
 rm -f "$PROBE"
 
-GOT="$(zip_size system.img)"
-[ "$GOT" = "$IMG_BYTES" ] || abort "system.img in the zip is '$GOT' bytes, expected $IMG_BYTES. Nothing was written."
+# The check after the write reads $IMG_BYTES bytes back with head -c (more than 2^32): a head
+# that cannot take that count must stop the install here, before anything is written.
+head -c "$IMG_BYTES" /dev/null 2>/dev/null || abort "this recovery's head cannot count $IMG_BYTES bytes, which the check after writing needs. Nothing was written."
+pieces_ok || abort "the zip does not hold the $IMG_PARTS pieces of system.img ($IMG_BYTES bytes in all) this installer expects. Re-download the zip. Nothing was written."
 GOT="$(zip_size recovery.img)"
 [ "$GOT" = "$REC_BYTES" ] || abort "recovery.img in the zip is '$GOT' bytes, expected $REC_BYTES. Nothing was written."
 GOT="$(unzip -p "$ZIP" recovery.img | head -c 8)"
@@ -206,14 +335,15 @@ set_progress 1
 progress 0.30
 
 # Dry run: read each whole image out of the zip and check it, so a recovery whose unzip cannot
-# handle the 2.5 GB (zip64) entry stops here, before any partition is touched.
+# read them stops here, before any partition is touched.
 ui_print " "
 ui_print "Checking the recovery image inside the zip..."
 GOT="$(unzip -p "$ZIP" recovery.img | sha256sum | cut -d' ' -f1)"
 [ "$GOT" = "$REC_SHA256" ] || abort "recovery.img read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
 set_progress 0.02
-ui_print "Checking the system image inside the zip (a few minutes)..."
-GOT="$(unzip -p "$ZIP" system.img | sha256sum | cut -d' ' -f1)"
+ui_print "Checking the 22 GB system image inside the zip"
+ui_print "(this takes several minutes)..."
+GOT="$(image_stream | sha256sum | cut -d' ' -f1)"
 [ "$GOT" = "$IMG_SHA256" ] || abort "system.img read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
 ui_print "Both images OK. Writing now; do not turn the phone off."
 set_progress 1
@@ -222,12 +352,13 @@ progress 0.30
 # --- 2. system --------------------------------------------------------------------------------
 for m in /system_root /system /mnt/system; do umount "$m" 2>/dev/null; done
 ui_print " "
-ui_print "Writing Pixel Experience to $SYS (a few minutes)..."
-unzip -p "$ZIP" system.img | dd of="$SYS" bs=4194304 2>/dev/null
+ui_print "Writing Pixel Experience to $SYS"
+ui_print "(several minutes; do not turn the phone off)..."
+image_stream | dd of="$SYS" bs=4194304 2>/dev/null
 sync
 set_progress 1
 progress 0.25
-ui_print "Verifying the written system partition..."
+ui_print "Verifying the written system partition (several minutes)..."
 # Read back from the device, not from the kernel's cache of what was just written.
 blockdev --flushbufs "$SYS" 2>/dev/null
 GOT="$(head -c "$IMG_BYTES" "$SYS" | sha256sum | cut -d' ' -f1)"

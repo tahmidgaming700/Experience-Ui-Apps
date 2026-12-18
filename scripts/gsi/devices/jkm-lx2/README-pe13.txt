@@ -5,6 +5,17 @@ KEEPS YOUR DATA - BACK UP FIRST. The installer writes only the system partition 
 nothing. This phone's TWRP cannot decrypt Huawei's encrypted /data, so it cannot back up Data:
 back up photos, files and app data from Android first (microSD card or a computer).
 
+ONLY FOR A REPARTITIONED JKM-LX2. This build is for a JKM-LX2 whose system partition was
+repartitioned to 22,573,744,128 bytes (5,511,168 blocks of 4096). The system image is exactly that
+size, so a stock JKM-LX2 (system partition 2,508,193,792 bytes) cannot install it: the installer
+sees the smaller partition and stops before writing anything. In the zip the image is split into
+128 MiB pieces (system.img.000, system.img.001, ...), because this phone's TWRP unzip holds a
+whole entry in memory; to get the plain image on a computer, join them in order
+(cat system.img.* > system.img; that needs about 22.6 GB free, or
+cat system.img.* | cp --sparse=always /dev/stdin system.img for a sparse file on Linux).
+Checking, writing and verifying 22 GB in the recovery takes
+several minutes for each step: leave the phone connected to a charger and do not interrupt it.
+
 NOT BOOT-TESTED. Nobody has installed this zip on a phone or booted the system it writes.
 Android 13 on this phone's stock EMUI 9.1 kernel (4.9) is expected to work from what is known
 about Android 13 GSIs on 4.9 kernels, but that is not proof for this phone.
@@ -12,7 +23,8 @@ about Android 13 GSIs on 4.9 kernels, but that is not proof for this phone.
 What it is
   * system.img: ponces' Pixel Experience 13 slim GSI (treble_build_pe v2023.09.14, the last
     Pixel Experience 13 build; Android 13, security patch 2023-08-05, userdebug), unmodified
-    except for what had to go so that it fits this phone's 2,508,193,792-byte system partition:
+    except for what had to go so that it fit the stock 2,508,193,792-byte system partition (kept
+    as it was for the repartitioned 22,573,744,128-byte one):
     the VNDK v29/v30/v31/v32 APEXes (this phone's EMUI 9.1 vendor uses VNDK 28, which is kept,
     with vndk.current) and the screen-off touch gestures app (needs a LineageOS touch HAL the
     EMUI vendor does not have). The list and the bytes each held are in
@@ -30,14 +42,15 @@ What the installer does
      it warns that the recovery names only the Kirin 710 and lets the next checks decide, stops
      if the recovery or the vendor names another Huawei/Honor model (JSN-L21, MAR-LX1A, ...),
      shows any JKM name in the vendor or the device tree, and the system partition must be
-     exactly the JKM-LX2's 2,508,193,792 bytes (measured on one phone only: not known to be
-     unique to the JKM-LX2, so install this zip only on a Huawei Y9 2019); the vendor
+     exactly the repartitioned JKM-LX2's 22,573,744,128 bytes (the owner's size: not known to
+     be unique to the JKM-LX2, so install this zip only on a Huawei Y9 2019); the vendor
      is the stock EMUI 9.1 vendor (VNDK 28; without ro.vndk.version, a vendor that says
-     Android 9 / SDK 28); the system partition exists and is large enough; system.img in the zip
-     has the right size and, read in full out of the zip, matches its SHA-256. Any failure:
+     Android 9 / SDK 28); the system partition exists and is at least 22,573,744,128 bytes; the
+     pieces of system.img in the zip have the right sizes and the image, read in full out of the
+     zip, matches its SHA-256. Any failure:
      nothing written. It also reads which Android version is installed now (read-only).
-  2. Writes system.img to system.
-  3. Verifies the written partition (SHA-256, read back from the device).
+  2. Writes the image to system (several minutes).
+  3. Verifies the written partition (SHA-256, read back from the device; several minutes).
   4. Stops. It does not reboot: tap "Reboot system now".
 It never touches the recovery, kernel/boot, vbmeta, vendor, userdata, cache, the eRecovery
 partitions or the microSD card.

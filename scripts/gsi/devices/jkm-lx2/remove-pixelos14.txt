@@ -4,6 +4,9 @@
 # scripts/gsi/make-erofs-system.py --exclude (each path must exist in the base; one path per line,
 # "#" starts a comment). Nothing is added or changed: no Experience apps, overlays, properties or
 # phh-su.
+# The owner's JKM-LX2 has since been repartitioned: its system partition is now 22,573,744,128
+# bytes and the EROFS image must fit that size. This list, made for the stock 2,508,193,792-byte
+# partition, is kept unchanged.
 #
 # Why EROFS and not ext4 (measured 2026-12-14 on the v2024.08.24 slim base, SHA-256
 # 09088b4e...26c9f7, e2fsprogs 1.47.0, ext4-dedup.c, erofs-utils 1.7.1):

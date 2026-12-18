@@ -8,8 +8,11 @@ name: Publish Experience UI 2.0 JKM-LX2 (Android 12 GSI fitted to the Huawei Y9 
 # removes what scripts/gsi/devices/jkm-lx2/remove-2.0.txt lists (the VNDK v29/v30/v31
 # APEXes this phone's EMUI 9.1 = VNDK 28 vendor does not use, plus the fewest optional Google
 # apps needed), points the updater at experience-ui-12-jkm-lx2.json, re-deduplicates identical
-# blocks (checked file by file) and resizes the filesystem to exactly the 2,508,193,792-byte
-# system partition with at least 64 MiB free (fit-device-image.py fails otherwise). The TWRP
+# blocks (checked file by file) and resizes the filesystem to exactly the 22,573,744,128-byte
+# system partition of the owner's REPARTITIONED JKM-LX2 (stock: 2,508,193,792 bytes, which cannot
+# install this build) with at least 64 MiB free (fit-device-image.py fails otherwise). The image
+# goes into the zip as 128 MiB pieces system.img.NNN (the recovery's unzip holds a whole entry
+# in memory). The TWRP
 # zip's installer (update-binary-2.0) refuses vendors that are not VNDK 28 (or, without
 # ro.vndk.version, not Android 9 / SDK 28), never wipes data (an upgrade from 1.x keeps apps and
 # data; untested, back up first), checks the size and SHA-256 before writing, writes only the
@@ -36,9 +39,6 @@ on:
       source_tag:
         description: "Release holding the 2.0 GSI image to fit"
         default: "experience-ui-2.0"
-      partition_bytes:
-        description: "JKM-LX2 system partition size in bytes"
-        default: "2508193792"
       publish:
         description: "Publish the GitHub release and the OTA manifest"
         type: boolean
@@ -74,7 +74,9 @@ env:
   SOURCE_TAG: ${{ inputs.source_tag || 'experience-ui-2.0' }}
   # The generic 2.0 image (with phh-su: phh's "bgS") this build is fitted from.
   SOURCE_NAME: ExperienceUI-2.0-arm64_bgS
-  PARTITION_BYTES: ${{ inputs.partition_bytes || '2508193792' }}
+  # The owner's REPARTITIONED JKM-LX2 system partition (stock: 2508193792). Fixed, not an input:
+  # the installer's texts and refusals name this size.
+  PARTITION_BYTES: "22573744128"
   NAME: ExperienceUI-2.0-jkm-lx2
   OTA_URL: https://github.com/${{ github.repository }}/releases/download/ota/experience-ui-12-jkm-lx2.json
   WORK: /mnt/experience-jkm-v2
@@ -83,7 +85,7 @@ jobs:
   fit:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
 
@@ -93,6 +95,10 @@ jobs:
           sudo apt-get install -y -qq e2fsprogs xz-utils libext2fs-dev comerr-dev gcc > /dev/null
           sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
           df -h /mnt
+          # The fitted image is a sparse 22 GB file (about 2.5 GB of it allocated): the GSI, the
+          # image, the zip and its signed copy need roughly 9 GB here (the image's unused 20 GB
+          # are never allocated).
+          (( $(df --output=avail -B1G "$WORK" | tail -1) >= 12 )) || { echo "::error::less than 12 GB free in $WORK"; exit 1; }
 
       - name: Download and verify the 2.0 GSI image
         env:
@@ -157,7 +163,7 @@ jobs:
             -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
           python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
             --out "$WORK/zip" --name "$NAME" --title "Experience UI 2.0 (Android 12)" \
-            --update-binary scripts/gsi/devices/jkm-lx2/update-binary-2.0 --readme scripts/gsi/devices/jkm-lx2/README-2.0.txt \
+            --update-binary scripts/gsi/devices/jkm-lx2/update-binary-2.0 --readme scripts/gsi/devices/jkm-lx2/README-2.0.txt --split-mib 128 \
             --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
             --manifest "$WORK/out/repack-manifest.json"
 
@@ -182,8 +188,20 @@ jobs:
           grep -q 'keeps your apps and data' "$WORK/ub.sh"
           if grep -n 'FORMAT DATA\|recovery_ramdisk\|erecovery' "$WORK/ub.sh"; then echo "::error::forbidden text in the installer"; exit 1; fi
           if grep -nE '^[[:space:]]*[^#]*\b(mkfs|make_ext4fs|mke2fs|twrp wipe|rm -rf?)\b' "$WORK/ub.sh"; then echo "::error::forbidden text in the installer"; exit 1; fi
-          test "$(unzip -p "$z" system.img | sha256sum | cut -d' ' -f1)" = "$sha"
-          echo "installer OK: size $PARTITION_BYTES, sha256 $sha"
+          # The image is in the zip as 128 MiB pieces (the recovery's unzip holds a whole entry in
+          # memory): system.img.000 .. contiguous, IMG_PARTS of them, concatenated = the image.
+          pieces="$(unzip -Z1 "$z" | grep -x 'system\.img\.[0-9][0-9][0-9]' | sort)"
+          n="$(grep -c . <<< "$pieces")"
+          test "$pieces" = "$(seq -f 'system.img.%03g' 0 $((n - 1)))"
+          grep -q "^IMG_PARTS=$n\$" "$WORK/ub.sh"
+          grep -q '^IMG_PART_BYTES=134217728$' "$WORK/ub.sh"
+          grep -q '^image_stream | dd of="$SYS" bs=4194304 2>/dev/null$' "$WORK/ub.sh"
+          grep -q '^bytes_ge "$PART_BYTES" "$IMG_BYTES" || abort ' "$WORK/ub.sh"
+          grep -q '^pieces_ok || abort ' "$WORK/ub.sh"
+          grep -q '^head -c "$IMG_BYTES" /dev/null 2>/dev/null || abort ' "$WORK/ub.sh"
+          grep -qx 'blockdev --flushbufs "$SYS" 2>/dev/null' "$WORK/ub.sh"
+          test "$(for p in $pieces; do unzip -p "$z" "$p"; done | sha256sum | cut -d' ' -f1)" = "$sha"
+          echo "installer OK: size $PARTITION_BYTES in $n pieces, sha256 $sha"
 
       - name: Collect assets
         run: |
@@ -231,7 +249,7 @@ jobs:
           v = json.load(open("assets/verification.json"))
           notes = open("docs/releases/experience-ui-2.0-jkm-lx2.md").read().rstrip() + "\n\n## This build\n\n"
           notes += f"- Build number: `{m['build_number']}` (the 2.0 GSI build of the same number, fitted)\n"
-          notes += f"- system.img: {m['image_bytes']:,} bytes = the JKM-LX2 system partition; {m['free_bytes'] // 2**20} MiB free; SHA-256 `{m['image_sha256']}`\n"
+          notes += f"- system.img: {m['image_bytes']:,} bytes = the repartitioned JKM-LX2 system partition (stock JKM-LX2: 2,508,193,792 bytes, cannot install it); {m['free_bytes'] // 2**20} MiB free; SHA-256 `{m['image_sha256']}` (in the zip as system.img.000 ... pieces)\n"
           notes += f"- Generic 2.0 GSI image it was fitted from: {m['derived_from_gsi_image_bytes']:,} bytes\n"
           notes += f"- Security patch level (the Pixel Experience base's, unchanged): `{m.get('security_patch', '')}`\n"
           su = m["phh_su"]

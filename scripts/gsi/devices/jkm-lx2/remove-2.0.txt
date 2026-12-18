@@ -2,6 +2,9 @@
 # partition (2,508,193,792 bytes) with at least 64 MiB free. Read by
 # .github/workflows/experience-ui-jkm-lx2-v2.yml and passed to fit-device-image.py --remove
 # (each path must exist; one path per line, "#" starts a comment).
+# The owner's JKM-LX2 has since been repartitioned: its system partition is now 22,573,744,128
+# bytes and the build is fitted to that size. This list, made for the stock 2,508,193,792-byte
+# partition, is kept unchanged.
 #
 # Measured 2026-12-08 on the PE 12.1 v416 slim base: after removing only the VNDK APEXes
 # the deduplicated filesystem needed 643,115 blocks (2,512 MiB) for a 612,352-block (2,392 MiB)

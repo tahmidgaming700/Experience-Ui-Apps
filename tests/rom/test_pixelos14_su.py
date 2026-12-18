@@ -450,7 +450,7 @@ class SuWorkflowTest(unittest.TestCase):
         bn = "PX14S.202612151400" if su else "PX14.202612151400"
         rm = {"build_number": bn, "base_image": "PixelOS.img.xz", "base_image_sha256": "a" * 64,
               "base_fingerprint": _px.FP14, "security_patch": "2024-08-05", "image_bytes": 1967661056,
-              "free_bytes": 540532736, "partition_bytes": 2508193792, "image_sha256": "b" * 64,
+              "free_bytes": 20606083072, "partition_bytes": 22573744128, "image_sha256": "b" * 64,
               "erofs": {"mkfs": "mkfs.erofs -zlz4hc,12", "erofs_utils": "1.7.1"},
               "removed_for_device": [{"path": p, "bytes": 1 << 20} for p in _px.removal_list()]}
         if su:

@@ -13,18 +13,26 @@
 # the microSD card it only ADDS the kernel backup files. Data is kept, but Android 14 on this
 # phone may still need a factory reset (see below). Not tried on a phone.
 #
+# FOR A REPARTITIONED JKM-LX2: built for the owner's JKM-LX2, whose system partition was
+# repartitioned to 22,573,744,128 bytes. With only kirin710 reported, the system partition must be
+# exactly that size, so a stock JKM-LX2 (2,508,193,792 bytes) is refused and nothing is written.
+# The EROFS image is smaller than the partition (the rest of it is left as it is). In the zip the
+# image is IMG_PARTS pieces, system.img.000, system.img.001, ... (IMG_PART_BYTES each, the last
+# one shorter): the recovery's unzip (ziptool) holds a whole entry in memory to pipe it out, so
+# one 2 GB entry could fail on a phone with little free RAM; one piece at a time needs 128 MiB.
+#
 # What it does, in this order:
 #   1. checks, before anything is written: TWRP reports the device jkm (JKM-LX*, Jackman), or
 #      only the chip kirin710 (then, with a warning: no other Huawei/Honor model code in the
-#      recovery's or the vendor's properties, the system partition exactly the JKM-LX2's
-#      2,508,193,792 bytes AND the kernel partition holding the stock JKM-LX2 9.1.0.373 kernel
+#      recovery's or the vendor's properties, the system partition exactly the repartitioned
+#      JKM-LX2's 22,573,744,128 bytes AND the kernel partition holding the stock JKM-LX2 9.1.0.373 kernel
 #      or this Iceows kernel, else it stops); the vendor is
 #      the stock EMUI 9.1 vendor (VNDK 28, same rule and fallback as update-binary-pe13); the
 #      system and kernel partitions exist and are large enough (the kernel partition 16-64 MiB:
 #      25,165,824 bytes on this phone) and the kernel partition holds an Android boot image
 #      (ANDROID! at offset 0, or at 4096 after Huawei's header); it says whether that is the
 #      stock JKM-LX2 9.1.0.373 kernel, this Iceows kernel or an unknown one; the microSD card is
-#      mounted and has room for the backup; system.img and kernel.img in the zip have the expected sizes, kernel.img starts
+#      mounted and has room for the backup; the pieces of system.img and kernel.img in the zip have the expected sizes, kernel.img starts
 #      with the Android boot image magic, and the whole of each, read out of the zip, matches
 #      its SHA-256 (dry run). It also reads the installed system's Android version (read-only
 #      mount) to say what the upgrade does;
@@ -53,6 +61,8 @@ OUTFD="$2"
 ZIP="$3"
 IMG_BYTES=@IMAGE_BYTES@
 IMG_SHA256=@IMAGE_SHA256@
+IMG_PARTS=@IMAGE_PARTS@
+IMG_PART_BYTES=@IMAGE_PART_BYTES@
 KERNEL_BYTES=@KERNEL_BYTES@
 KERNEL_SHA256=@KERNEL_SHA256@
 
@@ -87,6 +97,28 @@ size_of() {
     case "$s" in ''|*[!0-9]*) echo "" ;; *) echo "$s" ;; esac
 }
 zip_size() { unzip -l "$ZIP" "$1" 2>/dev/null | awk -v n="$1" '$NF==n{print $1; exit}'; }
+# $1 >= $2 for byte counts: these exceed 2^32, and TWRP's shell may do 32-bit arithmetic (awk
+# computes in doubles, exact far beyond them).
+bytes_ge() { awk -v a="$1" -v b="$2" 'BEGIN { exit !(a + 0 >= b + 0) }'; }
+# The image's pieces in the zip: exactly IMG_PARTS entries system.img.000 ..., each IMG_PART_BYTES
+# except the last, IMG_BYTES in all (unzip -l prints the size first and the name last).
+pieces_ok() {
+    unzip -l "$ZIP" 2>/dev/null | awk -v n="$IMG_PARTS" -v pb="$IMG_PART_BYTES" -v total="$IMG_BYTES" '
+        $NF ~ /^system\.img\.[0-9][0-9][0-9]$/ { i = substr($NF, 12) + 0; if (i in sz) bad = 1; sz[i] = $1 + 0; c++ }
+        END {
+            if (bad || c != n) exit 1
+            for (i = 0; i < n; i++) { if (!(i in sz) || (i < n - 1 && sz[i] != pb)) exit 1; sum += sz[i] }
+            exit !(sum == total)
+        }'
+}
+# The whole image to stdout, piece by piece in order.
+image_stream() {
+    i=0
+    while [ "$i" -lt "$IMG_PARTS" ]; do
+        unzip -p "$ZIP" "system.img.$(printf '%03d' "$i")" || return 1
+        i=$((i + 1))
+    done
+}
 prop_of() { grep -m1 "^$1=" "$2" 2>/dev/null | cut -d= -f2 | tr -d ' \r'; }
 
 # With only kirin710 reported (see the device check): the first word of $1 that is a Huawei/Honor
@@ -142,6 +174,11 @@ ui_print " @TITLE@"
 ui_print " Huawei Y9 2019 (JKM-LX2) - personal build"
 ui_print "============================================"
 ui_print " "
+ui_print "Built for a JKM-LX2 whose system partition was"
+ui_print "repartitioned to 22573744128 bytes. A recovery"
+ui_print "that reports only kirin710 needs exactly that"
+ui_print "size: a stock JKM-LX2 (2508193792) is refused."
+ui_print " "
 ui_print "This writes TWO partitions: system (PixelOS 14)"
 ui_print "and kernel (Iceows' Kirin 710 kernel, SELinux"
 ui_print "permissive). The recovery uses the same kernel."
@@ -160,11 +197,12 @@ progress 0.05
 # The device: jkm / JKM-LX* / Jackman in the recovery's properties, or only the chip, kirin710
 # (the recovery's TARGET_OTA_ASSERT_DEVICE also accepts it: some JKM-LX2 recoveries and GSIs
 # report just the SoC). With only kirin710, the checks below decide: no other Huawei/Honor model
-# code in the recovery's or the vendor's properties, the vendor, the exact JKM-LX2 system
-# partition size (JKM_SYSTEM_BYTES; not verified to be unique to it) and the kernel partition
+# code in the recovery's or the vendor's properties, the vendor, the exact system partition size
+# of the owner's repartitioned JKM-LX2 (JKM_SYSTEM_BYTES; stock is 2508193792; not verified to be
+# unique to it) and the kernel partition
 # must hold the stock JKM-LX2 9.1.0.373 kernel or this Iceows kernel (a JKM kernel is never
 # written over an unidentified kernel of an unidentified Kirin 710 phone).
-JKM_SYSTEM_BYTES=2508193792
+JKM_SYSTEM_BYTES=22573744128
 DEV="$(getprop ro.product.device 2>/dev/null) $(getprop ro.build.product 2>/dev/null) $(getprop ro.product.model 2>/dev/null)"
 SOC_ONLY=0
 case "$DEV" in
@@ -250,7 +288,7 @@ fi
 # or the vendor's properties stops here. A JKM name in either confirms the phone. The device tree
 # is only positive evidence (what this phone's kernel writes there is not known). With no JKM
 # name anywhere, the exact system partition size and the stock JKM-LX2 / Iceows kernel below
-# decide (the size alone is NOT verified to be unique to the JKM-LX2: measured on one phone only).
+# decide (the size alone is NOT verified to be unique to the JKM-LX2: it is the owner's repartitioned size).
 JKM_SEEN=0
 OTHER=""
 if [ "$SOC_ONLY" = 1 ]; then
@@ -272,9 +310,9 @@ if [ "$SOC_ONLY" = 1 ] && [ "$JKM_SEEN" = 1 ]; then
     ui_print "The vendor or the device tree names the JKM."
 elif [ "$SOC_ONLY" = 1 ]; then
     ui_print "!! Nothing on this phone names the JKM. Only"
-    ui_print "!! the partition checks below decide. The JKM-LX2"
-    ui_print "!! system partition size was measured on one"
-    ui_print "!! phone only; it is not known to be unique."
+    ui_print "!! the partition checks below decide. The"
+    ui_print "!! repartitioned system size is the owner's;"
+    ui_print "!! it is not known to be unique."
 fi
 
 SYS="$(part system)"
@@ -283,7 +321,7 @@ SYS_BYTES="$(size_of "$SYS")"
 [ -n "$SYS_BYTES" ] || abort "cannot read the size of $SYS. Nothing was written."
 ui_print "System partition: $SYS ($SYS_BYTES bytes)"
 ui_print "System image:     $IMG_BYTES bytes (EROFS)"
-[ "$SYS_BYTES" -ge "$IMG_BYTES" ] || abort "the system image is larger than the system partition. Nothing was written."
+bytes_ge "$SYS_BYTES" "$IMG_BYTES" || abort "the system image is larger than the system partition. Nothing was written."
 if [ "$SOC_ONLY" = 1 ] && [ "$SYS_BYTES" != "$JKM_SYSTEM_BYTES" ]; then
     abort "the recovery reports only 'kirin710' and the system partition is $SYS_BYTES bytes, not the JKM-LX2's $JKM_SYSTEM_BYTES: this does not look like a Huawei Y9 2019 (JKM-LX2). Nothing was written."
 fi
@@ -372,8 +410,10 @@ case "$FREE_KB" in ''|*[!0-9]*) abort "cannot read the free space on the microSD
 [ "$FREE_KB" -ge $((KERN_BYTES / 1024 + 4096)) ] \
     || abort "not enough free space on the microSD card for the kernel backup ($KERN_BYTES bytes). Nothing was written."
 
-GOT="$(zip_size system.img)"
-[ "$GOT" = "$IMG_BYTES" ] || abort "system.img in the zip is '$GOT' bytes, expected $IMG_BYTES. Nothing was written."
+# The check after the write reads $IMG_BYTES bytes back with head -c (more than 2^32): a head
+# that cannot take that count must stop the install here, before anything is written.
+head -c "$IMG_BYTES" /dev/null 2>/dev/null || abort "this recovery's head cannot count $IMG_BYTES bytes, which the check after writing needs. Nothing was written."
+pieces_ok || abort "the zip does not hold the $IMG_PARTS pieces of system.img ($IMG_BYTES bytes in all) this installer expects. Re-download the zip. Nothing was written."
 GOT="$(zip_size kernel.img)"
 [ "$GOT" = "$KERNEL_BYTES" ] || abort "kernel.img in the zip is '$GOT' bytes, expected $KERNEL_BYTES. Nothing was written."
 [ "$(unzip -p "$ZIP" kernel.img | head -c 8)" = "ANDROID!" ] \
@@ -381,12 +421,12 @@ GOT="$(zip_size kernel.img)"
 set_progress 1
 progress 0.30
 
-# Dry run: read both images out of the zip and check them, so a recovery whose unzip cannot handle
-# the large (zip64) entry stops here, before any partition is touched.
+# Dry run: read both images out of the zip and check them, so a recovery whose unzip cannot read
+# them (system.img as its pieces) stops here, before any partition is touched.
 ui_print "Checking the images inside the zip (a few minutes)..."
 GOT="$(unzip -p "$ZIP" kernel.img | sha256sum | cut -d' ' -f1)"
 [ "$GOT" = "$KERNEL_SHA256" ] || abort "kernel.img read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
-GOT="$(unzip -p "$ZIP" system.img | sha256sum | cut -d' ' -f1)"
+GOT="$(image_stream | sha256sum | cut -d' ' -f1)"
 [ "$GOT" = "$IMG_SHA256" ] || abort "system.img read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
 ui_print "Images OK."
 set_progress 1
@@ -454,7 +494,7 @@ for m in /system_root /system /mnt/system "$SMNT"; do umount "$m" 2>/dev/null; d
 ui_print " "
 ui_print "Writing PixelOS 14 to $SYS (a few minutes)..."
 ui_print "Do not turn the phone off."
-unzip -p "$ZIP" system.img | dd of="$SYS" bs=4194304 conv=notrunc 2>/dev/null
+image_stream | dd of="$SYS" bs=4194304 conv=notrunc 2>/dev/null
 sync
 set_progress 0.7
 ui_print "Verifying the written system partition..."

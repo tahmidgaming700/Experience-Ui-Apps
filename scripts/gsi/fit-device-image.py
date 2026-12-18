@@ -2,9 +2,11 @@
 """Fit a published Experience UI GSI system image to one device's system partition.
 
 The GSI image is shrunk to its contents plus a small reserve, but on a raw (unsparse)
-image the build leaves it larger than some phones' system partitions: the Huawei Y9 2019
+image the build leaves it larger than some phones' system partitions: the stock Huawei Y9 2019
 (JKM-LX2) has a 2,508,193,792-byte system partition and the 1.0.2 GSI is 3,270,725,632
-bytes. Writing it there with dd fills the partition and leaves a cut-off filesystem.
+bytes. Writing it there with dd fills the partition and leaves a cut-off filesystem. The owner's
+JKM-LX2 was repartitioned to 22,573,744,128 bytes: the JKM-LX2 workflows now pass that size, and
+the filesystem is grown to it (the output is a sparse file of exactly that size).
 
 This takes the already-built and verified GSI system.img (no apps are rebuilt) and:
 
@@ -35,7 +37,7 @@ e2fsck -E unshare_blocks exactly as repack-gsi.py does, then --remove, --dedup a
 usual. --gsi-manifest is then the base manifest written by scripts/gsi/pe-pure-base-manifest.py.
 
   fit-device-image.py --image system.img --gsi-manifest repack-manifest.json \
-      --device jkm-lx2 --partition-bytes 2508193792 \
+      --device jkm-lx2 --partition-bytes 22573744128 \
       --ota-manifest-url https://.../experience-ui-11-jkm-lx2.json --out OUT_DIR
 """
 import argparse

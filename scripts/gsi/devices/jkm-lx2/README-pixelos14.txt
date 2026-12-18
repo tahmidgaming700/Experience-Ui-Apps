@@ -13,12 +13,19 @@ reset (it erases the phone) - see "If Android 14 does not start".
 
 NOT BOOT-TESTED. Nobody has installed this zip on a phone or booted the system it writes.
 
+BUILT FOR A REPARTITIONED JKM-LX2: the owner's JKM-LX2, whose system partition was repartitioned
+to 22,573,744,128 bytes. The EROFS image is much smaller than that partition (the rest of the
+partition is left as it is). With a recovery that reports only kirin710, the installer requires
+exactly 22,573,744,128 bytes, so a stock JKM-LX2 (2,508,193,792 bytes) is refused there and
+nothing is written.
+
 What it is
   * system.img: MisterZtr's PixelOS 14 slim GSI (PixelOS_gsi v2024.08.24, the last release;
     the project was archived in September 2024; Android 14 QPR3 AP2A.240805.005.F1, security
     patch 2024-08-05, userdebug, adb without authorisation), as an EROFS image (the read-only
-    compressed filesystem EMUI 9.1 itself uses for system) because as ext4 it does not fit this
-    phone's 2,508,193,792-byte system partition without removing Google features. Left out:
+    compressed filesystem EMUI 9.1 itself uses for system) because as ext4 it did not fit the
+    stock 2,508,193,792-byte system partition without removing Google features (kept as it was
+    for the repartitioned 22,573,744,128-byte one). Left out:
     the VNDK v29-v33 APEXes (this phone's EMUI 9.1 vendor uses VNDK 28, which is kept, with the
     platform's v34) and the screen-off touch gestures app (needs a LineageOS touch HAL the EMUI
     vendor does not have). The list and the bytes each held are in experience-build-info.json,
@@ -50,15 +57,18 @@ What the installer does
      recoveries and systems report nothing else; Jackman counts as a JKM). With only kirin710
      it warns and lets the next checks decide: no other Huawei/Honor model (JSN-L21,
      MAR-LX1A, ...) in the recovery's or the vendor's properties, the system partition must be
-     exactly the JKM-LX2's 2,508,193,792 bytes (not known to be unique to it), and the kernel
+     exactly the repartitioned JKM-LX2's 22,573,744,128 bytes (the owner's size: not known to
+     be unique to it), and the kernel
      partition must hold the stock JKM-LX2 9.1.0.373 kernel or this
      Iceows kernel; with any other kernel it stops (nothing identifies the phone, and a JKM
      kernel on another Kirin 710 phone would leave neither Android nor the recovery
      starting). The vendor is the stock EMUI 9.1 vendor
      (VNDK 28); the system and kernel partitions exist and are large enough, and the kernel
      partition holds an Android boot image; the microSD card is mounted and has room;
-     system.img and kernel.img in the zip have the right sizes and, read in full out of the zip,
-     match their SHA-256. Any failure: nothing written. It says whether the current kernel is
+     system.img (stored as 128 MiB pieces system.img.000, system.img.001, ..., because this
+     phone's TWRP unzip holds a whole entry in memory; on a computer, cat system.img.* >
+     system.img joins them) and kernel.img in the zip have the right sizes and, read in full out
+     of the zip, match their SHA-256. Any failure: nothing written. It says whether the current kernel is
      the stock 9.1.0.373 kernel, this Iceows kernel or an unknown one. Only Android 13 -> 14 is
      a supported keep-data upgrade; from older versions it warns that a Factory data reset
      will most likely be needed.

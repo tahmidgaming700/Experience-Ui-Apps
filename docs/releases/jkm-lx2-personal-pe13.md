@@ -13,7 +13,18 @@ Pixel Experience reports a Pixel device identity to some Google apps (PixelProps
 Not boot-tested: nobody has tried it on a phone. Install with the recovery's Apply update from SD card (the zip goes on the microSD card, about 1.1 GB), then tap Reboot system now.
 If the phone keeps restarting afterwards: recovery (Power + Volume Up, USB unplugged) > Factory data reset (erases the phone) > Reboot system now.
 Needs the stock EMUI 9.1 vendor.
+Only for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 bytes: a stock JKM-LX2 (2,508,193,792 bytes) cannot install it. Checking, writing and verifying the 22 GB system image each take several minutes.
 <!-- /changelog -->
+
+> **Only for a repartitioned JKM-LX2.** This build is for a JKM-LX2 whose system partition was
+> repartitioned to **22,573,744,128 bytes** (5,511,168 blocks of 4096). The system image is
+> exactly that size, so a **stock JKM-LX2 (2,508,193,792 bytes) cannot install it**: the
+> installer sees the smaller partition and stops before writing anything. The zip holds the image
+> as 128 MiB pieces (`system.img.000`, `system.img.001`, ...), because this phone's TWRP `unzip`
+> holds a whole entry in memory; on a computer, `cat system.img.* > system.img` joins them
+> (about 22.6 GB of free disk space; on Linux `cat system.img.* | cp --sparse=always /dev/stdin system.img`
+> makes a sparse file instead).
+> Checking, writing and verifying 22 GB in the recovery take several minutes each.
 
 > **Read this first**
 > - **Keeps your data, but back up first.** The installer writes only `system` and wipes
@@ -31,8 +42,8 @@ Needs the stock EMUI 9.1 vendor.
 >   recovery that reports **only the chip, `kirin710`** (as the owner's phone does; the
 >   recovery's own `TARGET_OTA_ASSERT_DEVICE` lists `kirin710` too) is accepted with a warning,
 >   and then only if neither the recovery's nor the vendor's properties name another Huawei/Honor
->   model (such as `JSN-L21` or `MAR-LX1A`) and the system partition is **exactly** the JKM-LX2's
->   2,508,193,792 bytes. That size was measured on the owner's phone only: **it is not verified
+>   model (such as `JSN-L21` or `MAR-LX1A`) and the system partition is **exactly** the
+>   repartitioned JKM-LX2's 22,573,744,128 bytes. That is the size the owner repartitioned to: **it is not verified
 >   that other Kirin 710 phones (Honor 8X, P30 lite, Mate 20 lite, nova 3i, ...) have another
 >   layout**, so on such a phone with a generic Kirin 710 recovery that names no model, the size
 >   and VNDK 28 checks may not stop it. The installer also shows any JKM name it finds in the
@@ -53,7 +64,7 @@ Needs the stock EMUI 9.1 vendor.
 
 | File | What it is |
 |---|---|
-| `ExperienceUpdate-jkm-lx2-pe13-personal.zip` | The TWRP zip: `system.img` (pure Pixel Experience 13, fitted) + the installer. Signed with the public AOSP test key (Huawei's stock recovery rejects it; use the phone's TWRP-based recovery). |
+| `ExperienceUpdate-jkm-lx2-pe13-personal.zip` | The TWRP zip: the system image (pure Pixel Experience 13, fitted; as `system.img.NNN` pieces) + the installer. Signed with the public AOSP test key (Huawei's stock recovery rejects it; use the phone's TWRP-based recovery). |
 | `ExperienceUpdate-jkm-lx2-pe13-personal.zip.sha256` | Checksum. |
 | `repack-manifest.json`, `verification.json`, `installer-check.txt`, `system-build.prop`, `SHA256SUMS` | Build record (every path removed and the bytes it held), static image checks, installer checks and tests, the image's build.prop (its `ro.system.build.date.utc` lets Experience Updater recognise the installed build), checksums. |
 | `jkm-lx2-personal-pe13.md` | This document. |
@@ -81,8 +92,10 @@ of them can be installed from the Play Store. TalkBack is included.
 
 ### What was removed to fit, and why
 
-The JKM-LX2 system partition is 2,508,193,792 bytes; the Pixel Experience 13 image is
-2,819,948,544 bytes (3,180 MiB once its shared blocks are unshared). The removals are listed, with
+The stock JKM-LX2 system partition is 2,508,193,792 bytes; the Pixel Experience 13 image is
+2,819,948,544 bytes (3,180 MiB once its shared blocks are unshared). The removals were made for
+that size and are kept unchanged now that the owner's phone is repartitioned to 22,573,744,128
+bytes (the image is fitted to that). The removals are listed, with
 the reason for each, in
 [`scripts/gsi/devices/jkm-lx2/remove-pe13.txt`](../../scripts/gsi/devices/jkm-lx2/remove-pe13.txt)
 and, with the bytes each held, in the release's `repack-manifest.json` (`removed_for_device`):
@@ -156,8 +169,9 @@ Experience 12.1 personal build, or ExperienceTWRP).
    with `sha256sum -c ExperienceUpdate-jkm-lx2-pe13-personal.zip.sha256`.
 3. Start the recovery: power off, unplug USB, hold **Power + Volume Up**.
 4. **Apply update from SD card** > the zip. Do not wipe anything.
-5. The installer checks the phone and the zip (a few minutes: it reads the whole 2.5 GB image),
-   writes Pixel Experience 13 to `system`, reads it back and verifies it, and says **Done**. It
+5. The installer checks the phone and the zip (several minutes: it reads the whole 22 GB image),
+   writes Pixel Experience 13 to `system` (several minutes), reads it back and verifies it
+   (several minutes), and says **Done**. It
    does not restart by itself: tap **Reboot system now**. The first start of Android 13 takes
    several minutes (apps are optimized again).
 
@@ -169,12 +183,12 @@ What the installer does, in order:
    that the vendor and partition checks decide; it stops if the recovery's or the vendor's
    identity properties name another Huawei/Honor model code; it shows the vendor's identity and
    any JKM name in the device tree, or says that nothing names the JKM; and the `system`
-   partition must be exactly the JKM-LX2's 2,508,193,792 bytes, a size not verified to be unique
-   to the JKM-LX2); the vendor is VNDK 28 (or, without `ro.vndk.version`, says Android 9 / SDK 28); `system` exists
-   and is large enough; `system.img` in the zip has the expected size and, read in full out of the
-   zip, the expected SHA-256. Any failure stops here with **nothing written**. It also mounts the
+   partition must be exactly the repartitioned JKM-LX2's 22,573,744,128 bytes, a size not
+   verified to be unique to the JKM-LX2); the vendor is VNDK 28 (or, without `ro.vndk.version`, says Android 9 / SDK 28); `system` exists
+   and is at least 22,573,744,128 bytes (a stock JKM-LX2 stops here); the pieces of the image in
+   the zip have the expected sizes and the image, read in full out of the zip, the expected SHA-256. Any failure stops here with **nothing written**. It also mounts the
    current system read-only to say which Android version is being upgraded (information only);
-2. writes `system.img` to `system`;
+2. writes the image (its pieces, in order) to `system`;
 3. flushes the kernel's buffers (`blockdev --flushbufs`) and verifies the written partition
    against the image's SHA-256, read back from the device;
 4. stops (no reboot). It reports its progress to the recovery's progress bar as it goes.

@@ -28,6 +28,15 @@ the zip is exactly as before, and an installer that names @RECOVERY_ placeholder
 scripts/gsi/devices/jkm-lx2/update-binary-pixelos14) likewise stores IMG as kernel.img (before
 system.img) and fills @KERNEL_BYTES@ and @KERNEL_SHA256@; without it an installer that names
 @KERNEL_ placeholders is refused.
+
+--split-mib N (opt-in, used by the JKM-LX2 ext4 builds, whose image is the whole 22,573,744,128-byte
+repartitioned system partition) stores the system image as system.img.000, system.img.001, ...,
+each exactly N MiB except the last, instead of one system.img entry, and fills @IMAGE_PARTS@ (the
+number of pieces) and @IMAGE_PART_BYTES@ (N MiB in bytes) in the installer. The recovery's unzip
+(ziptool from TWRP's libziparchive) extracts an entry to a pipe by first allocating the whole
+uncompressed entry in memory, so a 22 GB entry could never be streamed; one piece at a time it
+needs at most N MiB, and no entry needs ZIP64. The installer must name @IMAGE_PARTS@ when
+--split-mib is given, and an installer that names it is refused without --split-mib.
 """
 import argparse
 import hashlib
@@ -36,6 +45,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 
 UPDATE_BINARY = r"""#!/sbin/sh
@@ -311,6 +321,9 @@ def main():
                     "@RECOVERY_BYTES@ / @RECOVERY_SHA256@ (opt-in; needs --update-binary)")
     ap.add_argument("--kernel-image", help="also package this kernel boot image as kernel.img and fill "
                     "@KERNEL_BYTES@ / @KERNEL_SHA256@ (opt-in; needs --update-binary)")
+    ap.add_argument("--split-mib", type=int, default=0,
+                    help="store the system image as system.img.NNN pieces of this many MiB and fill "
+                    "@IMAGE_PARTS@ / @IMAGE_PART_BYTES@ (opt-in; needs --update-binary)")
     ap.add_argument("--title", default="Experience UI 1.0.3 (Android 11 GSI)")
     ap.add_argument("--profile", choices=sorted(PROFILES), default="lineage18",
                     help="generic installer texts: lineage18 (1.0.3, Android 11, default) or pe12 (2.0, Android 12)")
@@ -322,6 +335,20 @@ def main():
     update_binary, readme = PROFILES[a.profile]
     if a.update_binary:
         update_binary = open(a.update_binary).read()
+    image_bytes = os.path.getsize(a.image)
+    parts = []   # (entry name, offset, length) of each piece with --split-mib
+    if a.split_mib:
+        if not a.update_binary or "@IMAGE_PARTS@" not in update_binary:
+            sys.exit("--split-mib needs an --update-binary that reads @IMAGE_PARTS@ pieces")
+        if not 1 <= a.split_mib <= 1024:
+            sys.exit("--split-mib must be 1..1024 (MiB)")
+        piece = a.split_mib << 20
+        count = -(-image_bytes // piece)
+        if not 1 <= count <= 999:
+            sys.exit(f"{image_bytes} bytes in {a.split_mib} MiB pieces is {count} pieces (1..999 allowed)")
+        parts = [(f"system.img.{i:03d}", i * piece, min(piece, image_bytes - i * piece)) for i in range(count)]
+        update_binary = (update_binary.replace("@IMAGE_PARTS@", str(count))
+                         .replace("@IMAGE_PART_BYTES@", str(piece)))
     # The device installers and the 2.0 generic installer carry the image size and SHA-256;
     # the 1.0.3 generic installer has no placeholders and is written unchanged.
     if a.update_binary or "@IMAGE_" in update_binary:
@@ -329,10 +356,8 @@ def main():
         with open(a.image, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 22), b""):
                 sha.update(chunk)
-        update_binary = (update_binary.replace("@IMAGE_BYTES@", str(os.path.getsize(a.image)))
+        update_binary = (update_binary.replace("@IMAGE_BYTES@", str(image_bytes))
                          .replace("@IMAGE_SHA256@", sha.hexdigest()).replace("@TITLE@", a.title))
-        if "@" + "IMAGE_" in update_binary or "@TITLE@" in update_binary:
-            sys.exit("unfilled placeholder in " + (a.update_binary or "the generic installer"))
     if a.recovery_image:
         if not a.update_binary or "@RECOVERY_SHA256@" not in update_binary:
             sys.exit("--recovery-image needs an --update-binary that checks @RECOVERY_SHA256@")
@@ -351,6 +376,10 @@ def main():
             sys.exit(f"{a.kernel_image} is not an Android boot image (no ANDROID! magic)")
         update_binary = (update_binary.replace("@KERNEL_BYTES@", str(len(kern)))
                          .replace("@KERNEL_SHA256@", hashlib.sha256(kern).hexdigest()))
+    # Checked after the option rules above, so a wrong --kernel-image/--recovery-image pairing is
+    # named as such; an @IMAGE_PARTS@ installer built without --split-mib stops here.
+    if "@" + "IMAGE_" in update_binary or "@TITLE@" in update_binary:
+        sys.exit("unfilled placeholder in " + (a.update_binary or "the generic installer"))
     if "@" + "KERNEL_" in update_binary:
         sys.exit("unfilled @KERNEL_ placeholder in " + (a.update_binary or "the generic installer")
                  + " (pass --kernel-image)")
@@ -361,7 +390,8 @@ def main():
         readme = open(a.readme).read()
     updater_script = f'ui_print("{a.title}");\nui_print("Installation is handled by update-binary.");\n'
 
-    print(f"[zip] packaging {a.image} ({os.path.getsize(a.image) / 2**20:.0f} MiB)")
+    print(f"[zip] packaging {a.image} ({image_bytes / 2**20:.0f} MiB"
+          + (f", as {len(parts)} pieces of at most {a.split_mib} MiB)" if parts else ")"))
     with zipfile.ZipFile(unsigned, "w", zipfile.ZIP_DEFLATED, allowZip64=True, compresslevel=6) as z:
         zi = zipfile.ZipInfo("META-INF/com/google/android/update-binary")
         zi.external_attr = 0o755 << 16
@@ -375,7 +405,25 @@ def main():
         if a.kernel_image:
             z.write(a.kernel_image, "kernel.img")
         # The payload last, stored at a predictable name for the installer and fastboot.
-        z.write(a.image, "system.img")
+        if not parts:
+            z.write(a.image, "system.img")
+        else:
+            # Read piece by piece (the image may be a 22 GB sparse file); never held in memory.
+            with open(a.image, "rb") as src:
+                for name, off, length in parts:
+                    zi = zipfile.ZipInfo(name, date_time=time.localtime(os.path.getmtime(a.image))[:6])
+                    zi.compress_type = zipfile.ZIP_DEFLATED
+                    zi.external_attr = 0o644 << 16
+                    zi.file_size = length
+                    src.seek(off)
+                    left = length
+                    with z.open(zi, "w") as dst:
+                        while left:
+                            buf = src.read(min(left, 1 << 22))
+                            if not buf:
+                                sys.exit(f"{a.image} ended early in {name}")
+                            dst.write(buf)
+                            left -= len(buf)
 
     print("[zip] signing with the AOSP test key (jarsigner, v1/JAR signature)")
     shutil.copyfile(unsigned, signed)
