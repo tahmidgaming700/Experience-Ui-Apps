@@ -9,9 +9,9 @@
 # "Download the browser first: not published yet".
 format=1
 status=published
-version=1
-name=recovery-apps-v1-4a021a983850.tar.xz
-url=https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/jkm-lx2-recovery-apps/recovery-apps-v1-4a021a983850.tar.xz
-bytes=3030544
-sha256=4a021a983850b19b2953cbe5dc0f0a1e94aa76d96e11b77e05438b0ab9f5c0a2
-unpacked_bytes=10498028
+version=2
+name=recovery-apps-v2-c047e08b9c05.tar.xz
+url=https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/jkm-lx2-recovery-apps/recovery-apps-v2-c047e08b9c05.tar.xz
+bytes=4043500
+sha256=c047e08b9c0585709e027e8794883ef8e02c6085c6c4e402782f72f1c31c00a2
+unpacked_bytes=14140382
