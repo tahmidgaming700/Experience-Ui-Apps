@@ -178,7 +178,8 @@ def bad_guides():
     out.append(dump(guide()) + b"\n" + dump(guide()))
     # unknown keys: nested too deep for the phone's jq, numbers jq and Python read differently
     out.append(dump(guide(extra=nested(64))))                                   # 65 levels
-    out.append(dump(guide(extra=nested(1500))))
+    # written as text: json.dumps recurses once per level and Python 3.12 stops near 1000
+    out.append(dump(guide(extra=0)).replace(b'"extra": 0', b'"extra": ' + nested_text(1500)))
     for num in (b"NaN", b"nan", b"-NaN", b"Infinity", b"-Infinity", b"1e1000", b"9" * 400):
         out.append(dump(guide(extra=0)).replace(b'"extra": 0', b'"extra": ' + num))
     return out
@@ -189,6 +190,10 @@ def nested(levels):
     for _ in range(levels):
         v = {"k": v}
     return v
+
+
+def nested_text(levels):
+    return b'{"k":' * levels + b"1" + b"}" * levels
 
 
 def good_guides():
