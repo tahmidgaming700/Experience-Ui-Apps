@@ -43,6 +43,10 @@
       "bytes": 4669,
       "sha256": "b0375cbd5cf941be21dcb7456ee31b7e9bb9ffa244878802fea705b03571eedc"
     },
+    "images/inetrec_ic_help.png": {
+      "bytes": 5673,
+      "sha256": "d14d57ad20f50b66f4594a9e777d681716e5c5bb7c62f93e2d1827069f72edd8"
+    },
     "images/inetrec_ic_info.png": {
       "bytes": 6901,
       "sha256": "7458e5a1e2420225cc76a606e9af72ed16a2571abbff846167bd446ef0916919"
@@ -136,7 +140,7 @@
       "Inter-SemiBold.otf": "bd68706b7bf8b3c580ae57685a2116bb1704b3a9998309ccfec7cd486f8a593e"
     }
   },
-  "total_bytes": 267991,
+  "total_bytes": 273664,
   "versions": {
     "fonttools": "4.55.3",
     "pillow": "13.0.0"

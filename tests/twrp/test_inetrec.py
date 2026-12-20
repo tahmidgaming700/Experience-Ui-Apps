@@ -814,6 +814,11 @@ class Engine(unittest.TestCase):
         with open(self.F + "/dmesg.txt", "w") as f:
             f.write("")
         os.remove(self.F + "/wpa.calls")
+        # the first run saved its own report; its name has the time in seconds, so remove it
+        # (otherwise the count below depends on whether both runs fall in the same second)
+        for x in os.listdir(self.SD + "/InternetRecovery"):
+            if x.endswith("-wpa.txt"):
+                os.remove(self.SD + "/InternetRecovery/" + x)
         r, ui = self.wifi_scan(FAKE_WPA="early")
         err = self.out("tw_inetrec_err")
         self.assertIn("Failed to open config file", err)
@@ -1087,6 +1092,9 @@ class Engine(unittest.TestCase):
         imported = set(re.findall(r'function="importvar">(tw_inetrec_[a-z0-9_]+)<', theme))
         exported = set(re.findall(r'function="exportvar">(tw_inetrec_[a-z0-9_]+)<', theme))
         written = set(re.findall(r"setout (tw_inetrec_[a-z0-9_]+)", engine))
+        # the Help topic's display lines tw_inetrec_hl01..hl60 are written in one loop (help_show)
+        self.assertIn('> "$VARS/tw_inetrec_hl$(printf \'%02d\' "$_hs_i").out"', engine)
+        written |= {f"tw_inetrec_hl{i:02d}" for i in range(1, 61)}
         read = set(re.findall(r"getvar (tw_inetrec_[a-z0-9_]+)", engine))
         self.assertEqual(imported - written, set())
         self.assertEqual(read - exported, set())
@@ -1298,13 +1306,16 @@ class Theme(unittest.TestCase):
         want = {"Reinstall system": "inetrec_step", "Restore from backup": "inetrec_backup_hub",
                 "Disk tools": "inetrec_disk", "Network": "inetrec_net", "Repair and diagnostics": "inetrec_repair",
                 "Terminal": "terminalcommand", "Classic TWRP": "twrp_main", "Web browser": "inetrec_web",
-                "Videos": "inetrec_videos"}
+                "Videos": "inetrec_videos", "Help and guide": "inetrec_step"}
         self.assertEqual(set(rows), set(want))
         for label, target in want.items():
             self.assertEqual(rows[label][-1], ("page", target), label)
         # Reinstall system is the same fetch step as before
         self.assertIn(("set", "tw_filename=/inetrec/engine/fetch.zip"), rows["Reinstall system"])
         self.assertIn(("set", "tw_inetrec_next=inetrec_builds"), rows["Reinstall system"])
+        # Help and guide is the help_get step, then the topic list
+        self.assertIn(("set", "tw_filename=/inetrec/engine/help_get.zip"), rows["Help and guide"])
+        self.assertIn(("set", "tw_inetrec_next=inetrec_help"), rows["Help and guide"])
         # the sub-pages keep every TWRP tool and every engine flow
         sub = {n: {a[-1] for _l, acts, _b in self.rows(self.page(n)) for a in acts[-1:]}
                for n in ("inetrec_backup_hub", "inetrec_disk", "inetrec_net", "inetrec_repair")}

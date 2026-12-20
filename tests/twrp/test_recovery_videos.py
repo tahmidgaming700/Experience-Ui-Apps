@@ -1329,7 +1329,7 @@ class ThemeVideos(unittest.TestCase):
         # no runapp of the engine-only launcher entries
         for bad in (b"runapp\">probe", b"runapp\">mixer"):
             self.assertNotIn(bad, self.xml)
-        self.assertEqual(tv.INETREC_APP_PAGES, {"inetrec_web", "inetrec_web_go", "inetrec_videos"})
+        self.assertEqual(tv.INETREC_APP_PAGES, {"inetrec_web", "inetrec_web_go", "inetrec_videos", "inetrec_help_topic"})
         self.assertIn("inetrec_videos", tv.INETREC_PROMISED)
 
     def test_page_states_and_steps(self):

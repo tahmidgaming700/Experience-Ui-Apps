@@ -101,6 +101,7 @@ TINTS = {
     "info": ("#DDB8FF", "#9468D2"),
     "web": ("#5A6178", "#3A4052"),
     "video": ("#5A6178", "#3A4052"),
+    "help": ("#7EE0A8", "#2C9A5E"),
 }
 DISABLED = {"web", "video"}
 
@@ -221,6 +222,11 @@ def glyph(d, name, s, W, lw):
             dot(x + .03, .33, .018)
             dot(x + .03, .67, .018)
         d.polygon([(s * .44, s * .41), (s * .44, s * .59), (s * .59, s * .5)], fill=W)
+    elif name == "help":                    # question mark: hook, stem and dot
+        hook = [(.5 + .15 * math.cos(math.radians(a)), .36 + .15 * math.sin(math.radians(a)))
+                for a in range(180, 406, 5)]
+        L(hook + [(.5, .56), (.5, .6)])
+        dot(.5, .75, .055)
     else:
         raise ValueError(name)
 

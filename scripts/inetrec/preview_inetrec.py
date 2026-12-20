@@ -83,18 +83,24 @@ class Renderer(sp.Renderer):
         x, y, w, h, _ = self.place(el)
         f = self.find(el, "font")
         font, base, lh = self.font(f.get("resource"))
-        col = self.val(f.get("color") or "%text_color%")
+        if not f.get("color"):
+            return              # TWRP's text box without a font colour draws transparent text
+        col = self.val(f.get("color"))
         yy = y
+
+        def put(text):          # TWRP clips the list to its box: whole lines only
+            if yy + lh <= y + h:
+                self.d.text((x, yy + base), text, font=font, fill=color(col), anchor="ls")
         for t in el.findall("text"):
             words, line = self.val(t.text or "").split(" "), ""
             for wd in words:
                 cand = (line + " " + wd).strip()
                 if self.d.textlength(cand, font=font) > w and line:
-                    self.d.text((x, yy + base), line, font=font, fill=color(col), anchor="ls")
+                    put(line)
                     yy, line = yy + lh, wd
                 else:
                     line = cand
-            self.d.text((x, yy + base), line, font=font, fill=color(col), anchor="ls")
+            put(line)
             yy += lh
             if yy > y + h:
                 break
@@ -140,6 +146,35 @@ INFO_LOG = ["Partitions and free space (read-only).", "== mounted file systems (
 BUILDS = ["01  Example OS 13 (keeps data)", "02  Example OS 14 (erases the phone)"]
 
 
+def guide_vars(path, topic_id):
+    """Variables of the Help pages for one topic of a guide file, laid out as the engine does
+    (twrp/inetrec/ramdisk/inetrec/lib/guide.jq: lines as written while they fit)."""
+    import json
+    with open(path) as f:
+        g = json.load(f)
+    t = next(t for t in g["topics"] if t["id"] == topic_id)
+    paras, cur = [], []
+    for line in t["text"].split("\n"):
+        if line.strip():
+            cur.append(line.rstrip())
+        elif cur:
+            paras.append(cur)
+            cur = []
+    if cur:
+        paras.append(cur)
+    lines = []
+    for p in paras:
+        lines += ([""] if lines else []) + p
+    lines = [x.replace("%", " percent") for x in lines[:60]]
+    v = {f"tw_inetrec_hl{i:02d}": (lines[i - 1] if i <= len(lines) else "") for i in range(1, 61)}
+    v.update(tw_inetrec_htitle=t["title"], tw_inetrec_hid=t["id"], tw_inetrec_hsize=str(max(1, -(-len(lines) // 12))),
+             tw_inetrec_hsrc=f"Built-in guide, saved {g['updated']}", tw_inetrec_apps="get")
+    topics = [f"{i:02d}  {x['title']}" for i, x in enumerate(g["topics"], 1)]
+    status = (f"Showing the built-in guide (saved {g['updated']}). The online guide could not be read: "
+              "not connected.")
+    return v, topics, status
+
+
 def shots(r):
     S = [
         ("01-home", "main2", BASE, {}),
@@ -157,6 +192,16 @@ def shots(r):
         ("11-confirm-erase", "inetrec_confirm_erase", dict(ONLINE, tw_inetrec_title="Example OS 14",
                                                           tw_inetrec_compat="ERASES THE PHONE: Format Data runs first",
                                                           tw_inetrec_tested="NOT BOOT-TESTED"), {}),
+    ]
+    guide = os.path.join(REPO, "twrp", "inetrec", "ramdisk", "inetrec", "etc", "guide.json")
+    hv, topics, status = guide_vars(guide, "wifi-problems")
+    S += [
+        ("12-help-list", "inetrec_help", dict(BASE, tw_inetrec_hstatus=status), dict(files_list=topics)),
+        ("13-help-topic", "inetrec_help_topic", dict(BASE, **hv), {}),
+        ("14-error-help-for-this", "inetrec_error",
+         dict(BASE, tw_inetrec_err="wpa_supplicant did not start: wlan0 could not be switched on. Try USB "
+                                   "tethering instead."),
+         dict(log=["Starting Wi-Fi and scanning...", "ERROR: wpa_supplicant did not start"])),
     ]
     for name, page, vars_, kw in S:
         yield name, r.render_with(page, vars_, **kw)

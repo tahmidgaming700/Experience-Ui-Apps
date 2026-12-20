@@ -888,11 +888,12 @@ class EngineApps(unittest.TestCase):
         r, ui = self.step(FAKE_HOST="evil.example.com")
         self.assert_refused(r, ui, "unexpected host")
 
-    def app(self, query=None):
-        if query is not None:
-            os.makedirs(self.T + "/vars", exist_ok=True)
-            with open(self.T + "/vars/tw_inetrec_query", "w") as f:
-                f.write(query)
+    def app(self, query=None, helpopen=None):
+        for name, value in (("tw_inetrec_query", query), ("tw_inetrec_helpopen", helpopen)):
+            if value is not None:
+                os.makedirs(self.T + "/vars", exist_ok=True)
+                with open(self.T + "/vars/" + name, "w") as f:
+                    f.write(value)
         r = self.run_engine("app", "browser")
         rep = slurp(self.tmp + "/report") if os.path.exists(self.tmp + "/report") else ""
         if os.path.exists(self.tmp + "/report"):
@@ -948,6 +949,47 @@ class EngineApps(unittest.TestCase):
         r, rep = self.app("")
         self.assertIn("dns_servers:\n", rep)
 
+    def test_app_help_link(self):
+        # Help, Open on the website: tw_inetrec_helpopen=<id> opens that topic's page, only on the guide's site
+        r, ui = self.step()
+        self.assertEqual(r.returncode, 0, ui)
+        rd = os.path.join(INETREC, "ramdisk", "inetrec")
+        os.makedirs(self.R + "/lib", exist_ok=True)
+        shutil.copy(os.path.join(rd, "lib", "guide.jq"), self.R + "/lib/guide.jq")
+        shutil.copy(os.path.join(rd, "etc", "help.conf"), self.R + "/etc/help.conf")
+        base = "https://tahmidgaming700.github.io/lineageos-web-hub/recovery/"
+        webs = {"wifi": base + "#wifi", "html": base + "html.html", "other": "https://evil.example/x",
+                "pct": base + "a%20b", "up": base + "../x", "quote": base + "a'b", "nl": base + "x\nhomepage_url:file:///"}
+        g = {"format": 1, "title": "t", "updated": "2026-12-31", "web": base,
+             "topics": [{"id": k, "title": k, "summary": "", "text": "x", "web": v} for k, v in webs.items()]}
+        os.makedirs(self.T + "/help", exist_ok=True)
+        with open(self.T + "/help/guide.json", "w") as f:
+            json.dump(g, f)
+        # tw_inetrec_helpopen=<id> (set only by Help's "Open on the website")
+        cases = {"wifi": base + "#wifi", "html": base + "html.html", "other": base, "pct": base,
+                 "up": base, "quote": base, "nl": base, "nope": base, "../x": base,
+                 "wifi\nhomepage_url:file:///": base + "#wifi"}
+        for hopen, want in cases.items():
+            r, rep = self.app("", helpopen=hopen)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            lines = rep.splitlines()
+            self.assertEqual([x for x in lines if x.startswith("homepage_url:")], ["homepage_url:" + want], hopen)
+            self.assertFalse(os.path.exists(self.T + "/vars/tw_inetrec_helpopen"))     # consumed
+        # an empty helpopen (every other browser start exports it empty): the typed text as before
+        r, rep = self.app("", helpopen="")
+        self.assertIn("homepage_url:resource:start.html\n", rep)
+        # typed text that starts with "help:" is an ordinary search, never a Help link
+        r, rep = self.app("help:wifi")
+        self.assertIn("homepage_url:https://html.duckduckgo.com/html/?q=help%3Awifi\n", rep)
+        # no guide loaded yet: the guide's base address
+        os.remove(self.T + "/help/guide.json")
+        r, rep = self.app("", helpopen="wifi")
+        self.assertIn("homepage_url:" + base + "\n", rep)
+        # without the guide address: the start page
+        os.remove(self.R + "/etc/help.conf")
+        r, rep = self.app("", helpopen="wifi")
+        self.assertIn("homepage_url:resource:start.html\n", rep)
+
     def test_steps_and_commands_registered(self):
         self.assertIn("apps_get", pack.STEPS)
         engine = slurp(ENGINE)
@@ -976,13 +1018,16 @@ class ThemeWeb(unittest.TestCase):
             for el in page.iter():
                 if el.tag in ("button", "input") and ("runapp", "browser") in self.acts(el):
                     users.setdefault(name, []).append(el.tag)
-        self.assertEqual(users, {"inetrec_web": ["button"], "inetrec_web_go": ["input"]})
+        # the Help topic's "Open on the website" opens the guide's page (tw_inetrec_helpopen, made by the engine)
+        self.assertEqual(users, {"inetrec_web": ["button"], "inetrec_web_go": ["input"], "inetrec_help_topic": ["button"]})
         for name in users:
             for el in self.pages[name].iter():
                 if el.tag in ("button", "input") and ("runapp", "browser") in self.acts(el):
                     a = self.acts(el)
                     i = a.index(("runapp", "browser"))
                     self.assertIn(("exportvar", "tw_inetrec_query"), a[:i])
+                    # every browser start sets tw_inetrec_helpopen (empty unless Help opens it)
+                    self.assertIn(("exportvar", "tw_inetrec_helpopen"), a[:i])
                     self.assertEqual(a[-1], ("page", "inetrec_app_done"))
                     self.assertTrue(all(f in pack.CALLER_THREAD for f, _ in a), a)
         # the rule catches a runapp in a threaded batch, in a page-load action or of an unknown app
@@ -1064,7 +1109,7 @@ class ThemeWeb(unittest.TestCase):
 
     def test_validator_rules(self):
         self.assertIn("inetrec_web", tv.INETREC_PROMISED)
-        self.assertEqual(tv.INETREC_APP_PAGES, {"inetrec_web", "inetrec_web_go", "inetrec_videos"})
+        self.assertEqual(tv.INETREC_APP_PAGES, {"inetrec_web", "inetrec_web_go", "inetrec_videos", "inetrec_help_topic"})
         theme = tv.Theme({"ui.xml": b'<recovery><include><xmlfile name="inetrec.xml"/></include></recovery>',
                           "splash.xml": b"<recovery/>", "inetrec.xml": self.xml})
         self.assertIn("runapp", tv.ACTIONS)

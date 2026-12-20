@@ -15,6 +15,8 @@ Unofficial, not tested on a phone.
 | `theme/images/`, `theme/fonts/`, `theme/assets.json` | Generated wallpaper, card, icons and the Inter subset (committed). `assets.json` lists every file with size and sha256 and the generator's Pillow/fontTools versions; `pack_inetrec.py` refuses files that do not match it, and the total is capped at 400 KiB |
 | `ramdisk/inetrec/bin/inetrec` | The engine (POSIX sh, run by busybox): Wi-Fi/USB, DHCP, clock, manifests, download + verify, kernel repair, diagnostics (network + hardware report), read-only partition info (`disk_info`), disconnect (`net_down`) |
 | `ramdisk/inetrec/lib/builds.jq` | Manifest (schema 1 and 2) to build-list TSV; refuses anything it cannot check |
+| `ramdisk/inetrec/lib/guide.jq` | The Help guide (format 1): check, topic list, one topic as display lines; the same rules as `scripts/inetrec/guide_contract.py` |
+| `ramdisk/inetrec/etc/guide.json`, `etc/help.conf` | The guide built into the image (a copy of the website's `public/recovery/guide.json`) and the address of the live one |
 | `ramdisk/inetrec/etc/udhcpc.script` | DHCP hook (address, route, DNS into `/tmp/inetrec`) |
 | `ramdisk/init.inetrec.rc` | Boot service: clears a `boot-erecovery` misc command only |
 | `ramdisk/inetrec/licenses/` | Licence texts not already in `/licenses` (including `Inter-OFL-1.1.txt`) |
@@ -206,6 +208,63 @@ the probe. Video-site pages are HTML,
 fail the probe and are deleted: no video-site extraction. `videos_remove` deletes the downloads
 in memory (the card's files stay). Nothing from the microSD card is executed.
 
+## Help and guide
+
+Not tested on a phone. **Help and guide** (the last home row) shows the recovery guide: the copy
+built into the image (`ramdisk/inetrec/etc/guide.json`, so Help works without a network) or, when
+connected, the live copy on the website, `https://tahmidgaming700.github.io/lineageos-web-hub/recovery/guide.json`
+(`etc/help.conf`; the website repository generates its human pages from the same file).
+
+**Keep the built-in copy in sync.** `ramdisk/inetrec/etc/guide.json` must be a byte-identical copy
+of the website's `public/recovery/guide.json` (repository `lineageos-web-hub`). Whenever the
+website guide changes, copy it here before the next image is built and check it:
+`cp ../lineageos-web-hub/public/recovery/guide.json twrp/inetrec/ramdisk/inetrec/etc/guide.json`,
+then `python3 scripts/inetrec/guide_contract.py twrp/inetrec/ramdisk/inetrec/etc/guide.json` and
+the tests. Keep the topic ids the error page opens (`wifi-problems`, `wifi`, `usb-network`,
+`reinstall`, `download-checks`, `repair`, `disk-tools`, `browser`, `videos`, `troubleshooting`).
+
+Format 1 (`scripts/inetrec/guide_contract.py`, used by `pack_inetrec.py` and the tests; the engine
+checks the same rules with `lib/guide.jq`, and a test runs both on the same set of good and bad
+files, so a file the Python check accepts is accepted on the phone): at most 96 KiB of ASCII JSON,
+exactly one JSON document (nothing after it), `format` 1, `title`, `updated` (YYYY-MM-DD), `web` (the base address), 1..24
+`topics` with a unique `id` (`[a-z0-9-]{1,32}`), `title` (at most 48), `summary` (at most 80),
+`text` (at most 6000, paragraphs separated by a blank line, list items as `- item`) and `web`;
+printable ASCII only (the font is a Latin subset); unknown keys are ignored, but nothing may be
+nested deeper than 64 levels (the phone's jq refuses very deep files) and every number must be
+finite and at most 1e300 in size (no NaN or Infinity). `format` other than 1 is refused.
+
+Engine: `help_get` (step zip) reads the live copy once per connection (`help_refresh`, the
+Refresh button, asks again): `https` only, also for redirects; the address goes to curl in a
+root-only config file (`-K`, `globoff`), never on a command line; redirects are followed by hand
+(`--max-redirs 0`, at most 3) and only to the same host and plain paths; 10 s to connect, 20 s in
+all; `--max-filesize` 96 KiB and the download is cut after 96 KiB + 1 bytes whatever the server
+sends. The file must be ASCII, hold one JSON document and pass `guide.jq`. On any failure the built-in copy is used and
+the list page says so: *Showing the built-in guide (saved <date>). The online guide could not be
+read: <reason>* (not connected, DNS, timeout, certificate or clock, HTTP code, another site,
+larger than 96 KiB, not valid JSON, another format, the first broken rule). A failure on a
+connection is not retried by Help until the connection changes or Refresh is tapped; a Refresh
+that fails (also when not connected) keeps a copy read earlier. If the topics of an accepted
+online copy cannot be listed, that copy is dropped and the built-in one is shown. Nothing from a guide is run, sourced or used as a path:
+the list is `/tmp/inetrec/ui/help/NN  <title reduced to plain characters>` for TWRP's file list,
+and a topic (`help-topic`, from the list; or the id the theme asks for) becomes `tw_inetrec_htitle`
+and up to 60 display lines `tw_inetrec_hl01..hl60` (lines as written; when there are more,
+sentences of a paragraph are joined, then blank lines dropped, then the rest joined into the last
+line; at most 3900 characters each; no `%`, which TWRP would read as a variable, no control
+characters). TWRP's text box keeps a line for every `<text>`, even an empty one, so the topic page
+has one text box per 12 lines and shows the smallest that fits (`tw_inetrec_hsize`).
+
+**Help for this** on the error page opens the topic the engine names for the failed step
+(`tw_inetrec_errtopic`: `wifi-problems` while Wi-Fi starts, in a scan and in Connect; `wifi` for
+the rest of Connect and Disconnect; `usb-network` after USB network; `reinstall` for the build list
+and the download; `download-checks` for the last check; `repair` for the stock kernel and
+diagnostics; `disk-tools` for partition info and a failed Format Data; `browser` and `videos` for
+their downloads; else `troubleshooting`); a topic the guide lacks falls back to the part of its id
+before `-`, then to `troubleshooting`. **Open on the website** starts the web browser (runapp, the
+Recovery Apps download) with the topic id in its own variable, `tw_inetrec_helpopen` (every other
+browser start sets it empty, so typed words such as `help:x` stay a search); the engine opens the
+topic's `web` only when it is the guide's base address followed by `[a-z0-9._#-]` (no `..`), else
+the base address.
+
 ## Wi-Fi start-up
 
 Read from the stock JKM 9.1.0.373 firmware (`scripts/twrp/jkm_stock.py fetch`/`erecovery`; files
@@ -259,6 +318,17 @@ process group), the NetSurf patches' content, the engine's `apps_get`/`app` agai
 and workflows. Optional: `TWRP_SRC=<android-11 tree>` applies 0003+0004,
 `NETSURF_SRC=<netsurf-all-3.11>` applies the NetSurf patches, `RECOVERY_APPS_BUNDLE=<.tar.xz
 from build-apps.sh>` runs the engine's checks on a real bundle.
+
+`python3 -m unittest discover -s tests/twrp -p 'test_recovery_help.py' -v`: the guide contract
+(the built-in copy, every rule, and that the Python validator and the engine accept the same files,
+including joined documents, deep nesting and NaN/Infinity),
+`help_get` against a fake curl (https-only flags, no address on the command line, same-host
+redirects only, the 96 KiB cut, refusals with their reasons, one document only, network errors,
+the built-in copy when offline, no retry on the same connection, Refresh, also offline, and an
+online copy whose topics cannot be listed), topic loading (sanitised text, layout of long
+topics, wanted and missing topics), the error page topic per step, the theme (entry points, the
+topic text boxes, every text box with a font colour) and packing. `test_recovery_apps.py` checks
+that `tw_inetrec_helpopen` opens only the guide's own website and that typed `help:` text is a search.
 
 `python3 -m unittest discover -s tests/twrp -p 'test_recovery_videos.py' -v`: the FFmpeg
 configuration (LGPL, offline, decoders, the recorded configure line, the relink steps), the v2

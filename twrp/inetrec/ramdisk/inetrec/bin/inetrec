@@ -22,6 +22,7 @@
 #   INETREC_SYSROOT ("": prefix for /sys, /proc/device-tree, /proc/connectivity and /vendor)
 #   INETREC_UP_TRIES (3) INETREC_UP_PAUSE (3) INETREC_WPA_WAIT (15) INETREC_RETRY_PAUSE (5): Wi-Fi start
 #   INETREC_RAPPS (/tmp/rapps)  INETREC_RAPPS_HOME (/tmp/rapps-home): Recovery Apps bundle and home
+#   (Help: the guide address is /inetrec/etc/help.conf, the built-in guide /inetrec/etc/guide.json)
 set -u
 umask 077
 
@@ -486,7 +487,12 @@ EOF
   chmod 600 "$T/wpa.conf"
 }
 
+# the error page's topic for the step after Wi-Fi has started (see main)
+wifi_topic() { case "${step:-}" in wifi_scan) ;; *) setout tw_inetrec_errtopic wifi ;; esac; }
+
 wifi_start() {
+  # a failure here (also from Connect) is the guide's "Wi-Fi problems" topic
+  setout tw_inetrec_errtopic wifi-problems
   wifi_prepare
   if ! wifi_power; then
     if diag_save "wifi"; then
@@ -494,7 +500,7 @@ wifi_start() {
     fi
     die "Wi-Fi did not start (no wlan0). Insert a microSD card and tap Diagnostics to save a report. Try USB tethering instead."
   fi
-  wpa_ok && return 0
+  wpa_ok && { wifi_topic; return 0; }
   UP=""; UPERR=""; WPA_RC=""; PINGERR=""; SE0=$(se_state)
   mkdir -p "$T/wpa"; chmod 700 "$T/wpa"
   [ -f "$T/wpa.conf" ] || wpa_base
@@ -506,6 +512,7 @@ wifi_start() {
     if wpa_launch; then
       wpacli log_level INFO >/dev/null 2>&1   # -d was for start-up problems only
       [ $try -gt 1 ] && ui "Wi-Fi started on the second try."
+      wifi_topic
       return 0
     fi
     [ $try -ge 2 ] && break
@@ -1584,7 +1591,13 @@ cmd_app() {
     echo "starting videos ($*)"
   else
     mkdir -p "$RHOME/.netsurf" || exit 66
-    url=$(start_url "$(getvar tw_inetrec_query)"); rm -f "$VARS/tw_inetrec_query"
+    # Help's "Open on the website" sets tw_inetrec_helpopen to a topic id (its own variable, so
+    # typed words such as "help:x" are still a search); the address is made by help_web_url
+    hopen=$(getvar tw_inetrec_helpopen | head -n 1 | cut -c1-40); rm -f "$VARS/tw_inetrec_helpopen"
+    url=""
+    [ -n "$hopen" ] && url=$(help_web_url "$hopen")
+    [ -n "$url" ] || url=$(start_url "$(getvar tw_inetrec_query)")
+    rm -f "$VARS/tw_inetrec_query"
     dns=$(app_dns)
     [ -n "$dns" ] || echo "no name servers known (not connected?)"
     browser_choices "$url" "$dns" > "$RHOME/.netsurf/Choices" || exit 66
@@ -1779,6 +1792,265 @@ cmd_videos_remove() {
   ui "Videos on the microSD card are kept."
 }
 
+# ------------------------------------------------------------------ Help: the recovery guide
+#
+# The Help pages show a small guide (format 1, scripts/inetrec/guide_contract.py): the copy
+# built into the image ($HELP_BUILTIN) and, when connected, the live copy whose address is the
+# url= of $HELP_CONF (the website). help_get (step zip) reads the live copy once per connection:
+# https only (also for redirects), the address in a root-only curl config file (never on a
+# command line), redirects followed by hand and only to the same host, short timeouts, at most
+# 96 KiB (curl's --max-filesize, and the download is cut there whatever the server says); the
+# file must be plain ASCII and pass guide.jq (format 1, types, lengths, ids, printable ASCII).
+# On any failure the built-in copy is shown and the page says why. help_refresh asks again.
+# Nothing from a guide is run, sourced or used as a path: list entries are "NN  title" with the
+# title reduced to plain characters, and a topic's text goes to the GUI variables
+# tw_inetrec_hl01..hl60 (one display line each, at most 3900 characters, no "%"). Links: the
+# browser started with tw_inetrec_helpopen=<id> opens the topic's web address only when that
+# address is the guide's base address followed by [a-z0-9._#-] (guide.jq), else the base address.
+
+HELP_CONF="$R/etc/help.conf"
+HELP_BUILTIN="$R/etc/guide.json"
+HELP_JQ="$R/lib/guide.jq"
+HELP_DIR="$T/help"
+HELP_MAX=98304                 # 96 KiB
+HELP_SLOTS=60                  # display lines of a topic (tw_inetrec_hl01..hl60 in the theme)
+HELP_BUCKET=12                 # the theme has one text box each for 12, 24, 36, 48 and 60 lines
+
+# The guide address from help.conf (https://host/path/guide.json, plain characters), or nothing.
+help_url() {
+  _hu=$(sed -n 's/^url=//p' "$HELP_CONF" 2>/dev/null | head -n 1 | tr -d '\r')
+  printf '%s\n' "$_hu" | grep -Eq '^https://[a-z0-9]([a-z0-9.-]{0,250}[a-z0-9])?/([A-Za-z0-9._~-]+/)*guide\.json$' \
+    && printf '%s\n' "$_hu"
+  return 0
+}
+help_base() { _hb=$(help_url); [ -n "$_hb" ] && printf '%s\n' "${_hb%guide.json}"; return 0; }
+help_idok() { case "$1" in ''|*[!a-z0-9-]*) return 1 ;; esac; [ ${#1} -le 32 ]; }
+help_jq() { # mode sel file
+  "$JQ" -r -f "$HELP_JQ" --arg base "$(help_base)" --arg mode "$1" --arg sel "$2" --argjson slots "$HELP_SLOTS" "$3" 2>/dev/null
+}
+help_net() { printf '%s %s\n' "$(cat "$T/iface" 2>/dev/null)" "$(cat "$T/lease" 2>/dev/null)"; }
+host_of() { printf '%s\n' "$1" | sed -n 's#^https://\([^/]*\)/.*#\1#p'; }
+
+# A guide file -> its "updated" date on stdout; or the reason it is refused (return 1).
+help_check() {
+  [ -s "$1" ] || { echo "the file is empty"; return 1; }
+  [ "$(filesize "$1")" -le $HELP_MAX ] || { echo "the file is larger than 96 KiB"; return 1; }
+  [ "$(tr -d '\t\r\n -~' < "$1" | wc -c)" -eq 0 ] || { echo "the file is not plain ASCII text"; return 1; }
+  # exactly one JSON document: jq reads every document of a file, guide.jq checks each on its own
+  [ "$("$JQ" -n '[inputs] | length' "$1" 2>/dev/null)" = 1 ] || { echo "it is not valid JSON"; return 1; }
+  _hr=$(help_jq check "" "$1" | head -n 1)
+  case "$_hr" in
+    "ok	"*) printf '%s\n' "$_hr" | cut -f2; return 0 ;;
+    "bad	format is not 1") echo "it is in another format (not 1); a newer recovery may read it"; return 1 ;;
+    "bad	"*) printf 'it is not a valid guide (%s)\n' "$(printf '%s\n' "$_hr" | cut -f2- | clean | cut -c1-100)"; return 1 ;;
+    *) echo "it is not valid JSON"; return 1 ;;
+  esac
+}
+
+# Download the live guide to $HELP_DIR/dl.json. Prints the reason and returns 1 on failure.
+help_fetch() {
+  _hf_url=$1; _hf_host=$(host_of "$1"); _hf_hop=0
+  while :; do
+    rm -f "$HELP_DIR/dl.json" "$HELP_DIR/w" "$HELP_DIR/curl.cfg"
+    # the address goes to curl in a root-only config file, never on a command line (globoff:
+    # "[]{}" are characters)
+    ( umask 077; printf 'globoff\nurl = "%s"\n' "$_hf_url" > "$HELP_DIR/curl.cfg" ) || { echo "cannot prepare the download"; return 1; }
+    # -w goes to stderr (a file), the body to stdout, cut after HELP_MAX + 1 bytes
+    limited $((HELP_MAX + 1)) https -s -K "$HELP_DIR/curl.cfg" --max-redirs 0 --connect-timeout 10 --max-time 20 \
+      --max-filesize "$HELP_MAX" -w '%{stderr}%{http_code} %{redirect_url}\n' -o - \
+      2> "$HELP_DIR/w" > "$HELP_DIR/dl.json"
+    _hf_rc=$?
+    rm -f "$HELP_DIR/curl.cfg"
+    _hf_w=$(head -n 1 "$HELP_DIR/w" 2>/dev/null | cut -c1-600); rm -f "$HELP_DIR/w"
+    _hf_code=${_hf_w%% *}; _hf_loc=${_hf_w#* }; [ "$_hf_loc" = "$_hf_w" ] && _hf_loc=""
+    log "help: curl exit $_hf_rc, HTTP ${_hf_code:-none}, $(filesize "$HELP_DIR/dl.json") bytes"
+    if [ "$(filesize "$HELP_DIR/dl.json")" -gt $HELP_MAX ] || [ "$_hf_rc" = 63 ]; then
+      rm -f "$HELP_DIR/dl.json"; echo "the file is larger than 96 KiB"; return 1
+    fi
+    case "$_hf_code" in
+      200) [ "$_hf_rc" = 0 ] && return 0
+           rm -f "$HELP_DIR/dl.json"; echo "the download broke off (curl $_hf_rc)"; return 1 ;;
+      301|302|303|307|308)
+        rm -f "$HELP_DIR/dl.json"
+        _hf_hop=$((_hf_hop + 1))
+        [ $_hf_hop -le 3 ] || { echo "too many redirects"; return 1; }
+        case "$_hf_loc" in
+          "https://$_hf_host/"*) ;;
+          https://*) echo "it redirected to another site"; return 1 ;;
+          *) echo "it redirected to an address that is not https"; return 1 ;;
+        esac
+        printf '%s\n' "$_hf_loc" | grep -Eq '^https://[a-z0-9.-]+/[A-Za-z0-9._~/-]*$' \
+          || { echo "it redirected to an address this recovery does not follow"; return 1; }
+        _hf_url=$_hf_loc; continue ;;
+    esac
+    rm -f "$HELP_DIR/dl.json"
+    case "$_hf_rc" in
+      0) echo "the website answered HTTP ${_hf_code:-?}" ;;
+      1) echo "refused: not https" ;;
+      6) echo "the website's name could not be found (DNS)" ;;
+      7) echo "the website could not be reached" ;;
+      28) echo "the website did not answer in time" ;;
+      35|60) echo "the secure connection failed (certificate, or the clock is wrong)" ;;
+      *) echo "the download failed (curl $_hf_rc)" ;;
+    esac
+    return 1
+  done
+}
+
+# Writes the topic list for the theme's file list: $T/ui/help/"NN  title".
+help_list() {
+  rm -rf "$T/ui/help"; mkdir -p "$T/ui/help" || return 1
+  help_jq list "" "$HELP_DIR/guide.json" > "$HELP_DIR/list.tsv" || return 1
+  _hl_n=0
+  while IFS="$(printf '\t')" read -r _hl_idx _hl_id _hl_title; do
+    case "$_hl_idx" in [0-9][0-9]) ;; *) continue ;; esac
+    _hl_t=$(printf '%s' "$_hl_title" | tr -c "A-Za-z0-9 ._()+,:;!?&'-" ' ' | cut -c1-60)
+    : > "$T/ui/help/$_hl_idx  $_hl_t" || return 1
+    _hl_n=$((_hl_n + 1))
+  done < "$HELP_DIR/list.tsv"
+  [ $_hl_n -gt 0 ]
+}
+
+# The GUI variables of the topic page from a file: id, title, -, number of lines, then lines.
+help_show() {
+  { IFS= read -r _hs_id; IFS= read -r _hs_title; IFS= read -r _hs_web; IFS= read -r _hs_used; } < "$1"
+  isnum "$_hs_used" || _hs_used=1
+  _hs_i=0
+  tail -n +5 "$1" | head -n "$HELP_SLOTS" > "$1.lines"
+  while IFS= read -r _hs_l; do
+    _hs_i=$((_hs_i + 1))
+    [ ${#_hs_l} -le 3900 ] || _hs_l=$(printf '%s' "$_hs_l" | cut -c1-3900)
+    printf '%s\n' "$_hs_l" > "$VARS/tw_inetrec_hl$(printf '%02d' "$_hs_i").out"
+  done < "$1.lines"
+  rm -f "$1.lines"
+  while [ $_hs_i -lt $HELP_SLOTS ]; do
+    _hs_i=$((_hs_i + 1)); printf '\n' > "$VARS/tw_inetrec_hl$(printf '%02d' "$_hs_i").out"
+  done
+  _hs_b=$(( (_hs_used + HELP_BUCKET - 1) / HELP_BUCKET ))
+  [ $_hs_b -lt 1 ] && _hs_b=1; [ $_hs_b -gt $((HELP_SLOTS / HELP_BUCKET)) ] && _hs_b=$((HELP_SLOTS / HELP_BUCKET))
+  setout tw_inetrec_hsize "$_hs_b"
+  setout tw_inetrec_htitle "$_hs_title"
+  setout tw_inetrec_hid "$_hs_id"
+}
+
+# Load one topic ("#NN" or its id) for the topic page; returns 1 when the guide has none.
+help_load() {
+  [ -s "$HELP_DIR/guide.json" ] || return 1
+  # printable ASCII and line breaks only, no "%" (guide.jq does this already; this is the engine's own guard)
+  help_jq topic "$1" "$HELP_DIR/guide.json" | tr -c ' -~\n' ' ' | tr '%' ' ' > "$HELP_DIR/topic.txt"
+  _hd_id=$(head -n 1 "$HELP_DIR/topic.txt")
+  help_idok "$_hd_id" || return 1
+  help_show "$HELP_DIR/topic.txt"
+}
+
+# The topic the theme asks for (an id; "Help for this" on the error page): that topic, else the
+# part of its id before "-" (wifi-problems -> wifi), else troubleshooting, else a short note.
+help_want() {
+  for _hw in "$1" "${1%%-*}" troubleshooting; do
+    help_idok "$_hw" && help_load "$_hw" && return 0
+  done
+  help_missing
+}
+
+# What the topic page shows when the wanted topic is not in the guide.
+help_missing() {
+  printf '%s\n' "" "Help" "-" "3" "This guide has no page about this." "" \
+    "Go back to Help and guide to see every topic." > "$HELP_DIR/topic.txt"
+  help_show "$HELP_DIR/topic.txt"
+}
+
+# help_get [refresh]: choose the guide (live copy or built-in), list its topics, and load the
+# topic the theme asks for (tw_inetrec_helpwant: an id, from "Help for this").
+cmd_help_get() {
+  printf 'progress 1.0 0\n' >&"${OUTFD:-1}"
+  want=$(getvar tw_inetrec_helpwant | head -n 1 | cut -c1-40); rm -f "$VARS/tw_inetrec_helpwant"
+  mkdir -p "$HELP_DIR" && chmod 700 "$HELP_DIR" || die "Cannot prepare $HELP_DIR."
+  url=$(help_url)
+  [ -n "$url" ] || die "The guide address of this recovery (help.conf) is damaged."
+  bupd=$(help_check "$HELP_BUILTIN") || die "The guide built into this recovery is damaged ($bupd)."
+  src=builtin; why=""; oupd=""
+  if [ "${1:-}" != refresh ] && [ -s "$HELP_DIR/online.json" ] && oupd=$(help_check "$HELP_DIR/online.json"); then
+    src=online
+  elif ! net_ready; then
+    why="not connected"
+    # a copy read earlier stays in use when Refresh cannot connect
+    if [ -s "$HELP_DIR/online.json" ] && oupd=$(help_check "$HELP_DIR/online.json"); then
+      src=online; why="it could not be read again: not connected"
+    fi
+  elif [ "${1:-}" != refresh ] && [ -s "$HELP_DIR/failed" ] && [ "$(head -n 1 "$HELP_DIR/failed")" = "$(help_net)" ]; then
+    why="$(sed -n 2p "$HELP_DIR/failed") (tap Refresh to try again)"
+  else
+    ui "Reading the online guide..."
+    if why=$(help_fetch "$url"); then
+      if oupd=$(help_check "$HELP_DIR/dl.json"); then
+        mv -f "$HELP_DIR/dl.json" "$HELP_DIR/online.json" && src=online && rm -f "$HELP_DIR/failed"
+      else
+        why=$oupd
+      fi
+    fi
+    rm -f "$HELP_DIR/dl.json"
+    if [ "$src" != online ]; then
+      log "help: online guide refused: $why"
+      printf '%s\n%s\n' "$(help_net)" "$why" > "$HELP_DIR/failed"
+      # a copy read earlier on this connection stays in use when Refresh fails
+      if [ -s "$HELP_DIR/online.json" ] && oupd=$(help_check "$HELP_DIR/online.json"); then
+        src=online; why="it could not be read again: $why"
+      fi
+    fi
+  fi
+  if [ "$src" = online ]; then
+    cp -f "$HELP_DIR/online.json" "$HELP_DIR/guide.json" || die "Cannot copy the guide."
+    if [ -n "$why" ]; then status="Online guide read earlier (updated $oupd); $why."
+    else status="Online guide, updated $oupd."; fi
+    setout tw_inetrec_hsrc "Online guide, updated $oupd"
+    if ! help_list; then
+      # never stop Help over the online copy: drop it and use the built-in one
+      log "help: the topics of the online guide could not be listed; using the built-in guide"
+      rm -f "$HELP_DIR/online.json"
+      why="its topics could not be listed"
+      printf '%s\n%s\n' "$(help_net)" "$why" > "$HELP_DIR/failed"
+      src=builtin
+    fi
+  fi
+  if [ "$src" != online ]; then
+    cp -f "$HELP_BUILTIN" "$HELP_DIR/guide.json" || die "Cannot copy the guide."
+    status="Showing the built-in guide (saved $bupd). The online guide could not be read: $why."
+    setout tw_inetrec_hsrc "Built-in guide, saved $bupd"
+    help_list || die "The guide has no topics."
+  fi
+  setout tw_inetrec_hstatus "$status"
+  ui "$status"
+  setp 0.8
+  if [ -n "$want" ]; then
+    if help_idok "$want"; then help_want "$want"; else help_missing; fi
+    ui "Topic: $(cat "$VARS/tw_inetrec_htitle.out")"
+  fi
+  setp 1
+  ui "$(wc -l < "$HELP_DIR/list.tsv" | tr -d ' ') topics."
+}
+
+# help-topic (cmd, from the topic list): the chosen entry "NN  title" of tw_inetrec_helpsel.
+cmd_help_topic() {
+  idx=$(list_idx "$(getvar tw_inetrec_helpsel)"); rm -f "$VARS/tw_inetrec_helpsel"
+  mkdir -p "$HELP_DIR" && chmod 700 "$HELP_DIR"
+  if isnum "$idx" && help_load "#$idx"; then return 0; fi
+  help_missing
+}
+
+# The address the browser opens for tw_inetrec_helpopen=<id>: the topic's web address when it is the guide's
+# base address followed by [a-z0-9._#-] (checked by guide.jq and again here), else the base.
+help_web_url() {
+  base=$(help_base); [ -n "$base" ] || return 1
+  w=""
+  if help_idok "$1" && [ -s "$HELP_DIR/guide.json" ]; then
+    w=$(help_jq topic "$1" "$HELP_DIR/guide.json" | sed -n 3p)
+  fi
+  case "$w" in "$base"*) ;; *) w=$base ;; esac
+  case "$w" in *..*) w=$base ;; esac
+  printf '%s\n' "$w" | grep -Eq '^https://[a-z0-9.-]+/[A-Za-z0-9._~/#-]*$' || w=$base
+  printf '%s\n' "$w"
+}
+
 # ------------------------------------------------------------------ dispatch
 
 run_step() {
@@ -1796,6 +2068,8 @@ run_step() {
     apps_get) cmd_apps_get ;;
     video_get) cmd_video_get ;;
     videos_remove) cmd_videos_remove ;;
+    help_get) cmd_help_get ;;
+    help_refresh) cmd_help_get refresh ;;
     *) die "unknown step $1" ;;
   esac
 }
@@ -1807,17 +2081,33 @@ main() {
       step=${2:-}; OUTFD=${3:-}
       isnum "$OUTFD" || OUTFD=""
       setout tw_inetrec_err ""
+      # the Help topic for "Help for this" on the error page (help_want falls back to the part
+      # before "-", then to troubleshooting, when the guide has no such topic)
+      # (wifi_start sets wifi-problems while it starts Wi-Fi, also for wifi_connect)
+      case "$step" in
+        wifi_scan) setout tw_inetrec_errtopic wifi-problems ;;
+        wifi_connect|net_down) setout tw_inetrec_errtopic wifi ;;
+        usb_connect) setout tw_inetrec_errtopic usb-network ;;
+        fetch|download) setout tw_inetrec_errtopic reinstall ;;
+        verify) setout tw_inetrec_errtopic download-checks ;;
+        kernel|diag) setout tw_inetrec_errtopic repair ;;
+        disk_info) setout tw_inetrec_errtopic disk-tools ;;
+        apps_get) setout tw_inetrec_errtopic browser ;;
+        video_get|videos_remove) setout tw_inetrec_errtopic videos ;;
+        *) setout tw_inetrec_errtopic troubleshooting ;;
+      esac
       log "step $step"
       run_step "$step"
       cmd_status
       ;;
     pick-build) cmd_pick_build ;;
+    help-topic) cmd_help_topic ;;
     status) cmd_status ;;
     boot) cmd_boot; apps_status ;;
     app) shift; cmd_app "${1:-}" ;;
     clearsecrets) rm -f "$VARS/tw_inetrec_psk" "$VARS/tw_inetrec_confirm" ;;
     run) shift; run_step "${1:-}"; cmd_status ;;  # from a terminal: inetrec run <step>
-    *) echo "usage: inetrec zip <step> <outfd> <zip> | pick-build | status | boot | app <id> | run <step>" >&2; exit 2 ;;
+    *) echo "usage: inetrec zip <step> <outfd> <zip> | pick-build | help-topic | status | boot | app <id> | run <step>" >&2; exit 2 ;;
   esac
 }
 

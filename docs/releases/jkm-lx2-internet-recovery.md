@@ -72,6 +72,8 @@ connected, the battery and the clock. The card lists:
 - **Videos**: plays video files from the microSD card and direct video links, without sound
   (see [Videos](#videos) below). The player comes with the same download as the browser, from
   its version 2 on; with an older download the page says to update the recovery.
+- **Help and guide**: the recovery guide, also without a network (see
+  [Help and guide](#help-and-guide) below).
 
 **Startup** (top bar) opens a small menu: **Restart**, **Restart to recovery**, **Restart to
 fastboot**, **Power off** and **More restart options**. Each one is handled by TWRP's own
@@ -145,6 +147,27 @@ with it is unknown.
 - DNS uses the servers that DHCP gave (the browser asks them directly through c-ares; the
   recovery has no `resolv.conf`). Connect first, then open the browser: it takes the servers
   of the network that is up when it opens.
+
+## Help and guide
+
+**Not tested on a phone either.** **Help and guide** lists the topics of the recovery guide; tap one
+to read it (drag the text to scroll). The same guide is on the website,
+<https://tahmidgaming700.github.io/lineageos-web-hub/recovery/>, as plain pages that also work in
+the recovery's web browser.
+
+- A copy of the guide is **built into the recovery**, so Help works without a network. When you
+  are connected, Help reads the newest copy from the website once (**Refresh** asks again). If that
+  does not work, the page says *Showing the built-in guide (saved <date>). The online guide could
+  not be read:* and why (for example *not connected*).
+- The online copy is read only over `https`, from that one address (redirects only to the same
+  site), at most 96 KB, and only when every rule of the guide format holds; otherwise the built-in
+  copy is shown. Nothing in the guide is run.
+- **Help for this** on an error page opens the topic for that kind of failure (for example *Wi-Fi
+  does not start* when Wi-Fi fails to start, *Reinstall system* after a download error, otherwise
+  *Troubleshooting and logs*).
+- **Open on the website** opens the topic's page in the web browser. That needs the browser
+  download first (Web browser on the home page); without it, the button leads there. Only pages of
+  the guide's own website are opened from here.
 
 ## You need
 
@@ -235,13 +258,14 @@ partitions:
 | Erase phone (Format Data) | `userdata` (everything on internal storage) |
 | Repair kernel | `kernel` (the stock kernel, only after typing `KERNEL`; read back and checked) |
 | Start of Internet Recovery | at most 32 bytes of `misc` (see section 3) |
-| Wi-Fi | nothing on disk: missing Wi-Fi firmware/board-config files are copied into the RAM-only `/vendor` (the vendor partition is mounted read-only, ext4 with `noload` so no journal is replayed; nothing is copied while Vendor is mounted in TWRP). If `wpa_supplicant` fails while SELinux is Enforcing, the engine tries to set SELinux to Permissive (Huawei's eRecovery does the same before Wi-Fi; the kernel may refuse it) and tries the start once more; if that also fails, SELinux is set back to Enforcing |
+| Wi-Fi | nothing on the phone's partitions: when Wi-Fi fails to start and a microSD card is mounted, a short report (password lines removed) is saved to `InternetRecovery/` on the card; missing Wi-Fi firmware/board-config files are copied into the RAM-only `/vendor` (the vendor partition is mounted read-only, ext4 with `noload` so no journal is replayed; nothing is copied while Vendor is mounted in TWRP). If `wpa_supplicant` fails while SELinux is Enforcing, the engine tries to set SELinux to Permissive (Huawei's eRecovery does the same before Wi-Fi; the kernel may refuse it) and tries the start once more; if that also fails, SELinux is set back to Enforcing |
 | Disk tools, Restore from backup, Terminal, Classic TWRP | anything TWRP can do (install, wipe, flash images, restore backups) |
 
 ## Risks and unknowns
 
 - **Untested on a phone** (see the top). It may not boot from `erecovery_ramdisk`; then the
-  phone still boots Android and ExperienceTWRP normally, and you restore the backup with fastboot.
+  phone should still boot Android and ExperienceTWRP normally, because only `erecovery_ramdisk`
+  is changed (not verified), and you restore the backup with fastboot.
 - **Wi-Fi bring-up is unverified on a phone**: the Hi110x driver is built into the stock kernel
   and loads the chip firmware from `/vendor/firmware` (the `erecovery_vendor` ramdisk) when
   `wlan0` is switched on. Internet Recovery does what the stock firmware shows Huawei's eRecovery

@@ -83,6 +83,7 @@ jobs:
             -r scripts/inetrec/ui-assets-requirements.txt
           "$RUNNER_TEMP/uiv/bin/python" scripts/inetrec/ui_assets.py check --strict \
             --inter /usr/share/fonts/opentype/inter
+          python3 -m unittest discover -s tests/twrp -p 'test_recovery_help.py' -v
 
       - name: Recovery Apps pin (scripts/inetrec/apps.lock; a published bundle must match it)
         # three tries for a passing GitHub error; a mismatch fails every time
