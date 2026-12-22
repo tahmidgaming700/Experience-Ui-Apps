@@ -77,16 +77,19 @@ jobs:
       - name: Static checks of the shell
         run: python3 -m unittest discover -s tests/desktopos -p 'test_shell_app.py' -v
 
-      - name: Robolectric runtime (Android 13, offline)
+      # Robolectric 4.14 also resolves its newest runtime (Android 15) while setting up the
+      # Android 13 sandbox, so both jars must be in the offline directory.
+      - name: Robolectric runtimes (Android 13 and 15, offline)
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/robolectric"
-          v=13-robolectric-9030017-i7
-          j=android-all-instrumented-$v.jar
-          p="org/robolectric/android-all-instrumented/$v/$j"
-          curl -fL --max-time 600 --retry 3 --retry-delay 10 -o "$RUNNER_TEMP/robolectric/$j" \
-            "https://maven-central.storage-download.googleapis.com/maven2/$p" \
-            || curl -fL --max-time 600 --retry 3 --retry-delay 30 -o "$RUNNER_TEMP/robolectric/$j" "https://repo1.maven.org/maven2/$p"
+          for v in 13-robolectric-9030017-i7 15-robolectric-12650502-i7; do
+            j=android-all-instrumented-$v.jar
+            p="org/robolectric/android-all-instrumented/$v/$j"
+            curl -fL --max-time 600 --retry 3 --retry-delay 10 -o "$RUNNER_TEMP/robolectric/$j" \
+              "https://maven-central.storage-download.googleapis.com/maven2/$p" \
+              || curl -fL --max-time 600 --retry 3 --retry-delay 30 -o "$RUNNER_TEMP/robolectric/$j" "https://repo1.maven.org/maven2/$p"
+          done
 
       - name: Unit tests and lint of the shell, release APKs
         working-directory: apps/experience-suite
