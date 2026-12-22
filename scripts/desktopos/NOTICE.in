@@ -1,0 +1,68 @@
+Experience Desktop OS 1.0 (x86_64) - notices and source code
+==============================================================
+
+Experience Desktop OS 1.0 is a remaster of BlissOS 16.9.7 FOSS (Android 13, x86_64), an Android-x86
+derivative made by BlissLabs and contributors. It is not made, endorsed or supported by BlissLabs or the
+Android-x86 project. The base ISO used, exactly:
+
+  @BASE_NAME@
+  @BASE_URL@
+  sha256 @BASE_SHA256@
+
+What Experience Desktop OS changes (everything else is the base, unmodified):
+  - system image: removes the base's updater, its About app, microG and the Aurora store client,
+    FFUpdater, the BlissOS wallpapers, the base's desktop shells (Taskbar, Smart Dock), fonts and theme
+    overlays named after other companies (and their families in fonts_customization.xml); adds
+    Experience Desktop (com.experience.desktopos) and Experience apps; replaces the boot animation;
+    sets ro.adb.secure=1 (adb asks the user to approve a computer's key; the base let any computer on
+    the network open a shell through adb on TCP port 5555); appends ro.experience.desktop.*
+    properties to /system/build.prop. No other property is changed;
+  - initrd.img: the console banner in /init and the OS name in /scripts/00-ver (text only);
+  - install.img: the installer's EFI/volume label, its GRUB menu template, and the rEFInd boot manager
+    option removed together with rEFInd's files (its icons are other vendors' logos);
+  - boot menus (GRUB, isolinux), their themes and backgrounds, /.disk/info.
+
+Security of the base (kept as it is; read before installing)
+  - SELinux runs in permissive mode (the base's setting): it logs but does not block.
+  - It is a userdebug build signed with test keys (ro.debuggable=1 in /system/build.prop).
+  - Root: KernelSU is built into the kernel, and the base installs the KernelSU manager app on the first
+    boot (persist.sys.root_access=3). KernelSU grants root per app from its manager; we did not test it.
+  - On the first boot the base also installs Termux, Amaze File Manager, Open Camera and XtMapper from
+    /system/etc/user_app.
+  - The framework keeps microG's signature-spoofing permission (see below).
+  - adb: adbd still starts at every boot and listens on TCP port 5555 (Android's init turns adb on for
+    debuggable builds); Experience Desktop OS makes it require the user's approval (see above).
+
+Licences
+  - The Linux kernel (/kernel and the modules inside the system image) is GPL-2.0. Experience Desktop OS
+    ships the base kernel unmodified: release @KERNEL_RELEASE@. Its corresponding source is the
+    android-generic/kernel_common repository at commit @KERNEL_REF@
+      @KERNEL_URL@/tree/@KERNEL_REF@
+    (the base's changelog names kernel/x86/common commit 874e123 of 2024-10-10; that commit's Makefile
+    is 6.1.112, its localversion file is -xanmod1 and the base config sets CONFIG_LOCALVERSION="-gloria"),
+    together with its git submodule KernelSU (built in, CONFIG_KSU=y) at commit @KERNELSU_REF@
+      @KERNELSU_URL@/tree/@KERNELSU_REF@
+    A tarball of both (git archive of each commit, KernelSU in KernelSU/) is attached to the release as
+    ExperienceDesktopOS-1.0-kernel-source-@KERNEL_RELEASE@.tar.xz, with the kernel's configuration.
+    Out-of-tree drivers and firmware inside the system image are the base's, unmodified; their sources
+    are published by the BlissOS and Android-generic projects at the revisions of the manifest named
+    below (https://github.com/BlissOS, https://github.com/android-generic).
+  - initrd.img /init and the installer scripts are GPL (Android-x86, modified by BlissLabs; banner,
+    labels and the rEFInd option changed by Experience). The exact scripts we ship, and the base versions
+    they were made from, are in initrd/ and install/ of this sources tarball. The base's versions, and
+    the prebuilt binaries of the initrd and installer, are in
+      @INSTALLER_URL@/tree/@INSTALLER_REF@
+    The list below names each GPL/LGPL binary with its version and where its source is.
+  - The Android Open Source Project parts are Apache-2.0 and others; the base's NOTICE file
+    (/system/etc/NOTICE.html.gz inside the system image) is kept unchanged.
+  - The remaster tooling (repo/scripts/desktopos), the build configuration (repo/desktop-os) and the
+    source code of the Experience apps (repo/apps/experience-suite: Experience Desktop and the apps
+    preinstalled from desktop-os/apps.txt) are in repo/ of this tarball (Apache-2.0).
+
+Signature spoofing: the base Android framework has microG's signature-spoofing permission
+(android.permission.FAKE_PACKAGE_SIGNATURE). Experience Desktop OS removes microG, ships no app that
+requests it and adds nothing that spoofs; removing the permission from the framework itself would need
+the framework rebuilt from source, which 1.0 does not do.
+
+Testing: nothing has been tested on a real PC. Only what the CI QEMU boot test (boot-test.json and its
+screenshots, attached to the release) shows has been checked.

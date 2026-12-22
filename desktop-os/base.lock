@@ -1,0 +1,29 @@
+# Experience Desktop OS 1.0 - the exact base it is remastered from (read by scripts/desktopos/remaster.sh).
+# The base is the official BlissOS 16.9.7 FOSS (no Google apps) x86_64 ISO, Android 13.
+format=1
+name=Bliss-v16.9.7-x86_64-OFFICIAL-foss-20241011.iso
+url=https://downloads.sourceforge.net/project/blissos-x86/Official/BlissOS16/FOSS/Generic/Bliss-v16.9.7-x86_64-OFFICIAL-foss-20241011.iso
+bytes=2342518784
+sha256=735cb962ec6bd92b62eb82a812831a38d79a0dfdf12b7973d2d0f7ab001ba68e
+version=16.9.7
+android=13
+base_label=BlissOS-16.9.7-foss-20241011
+kernel_release=6.1.112-gloria-xanmod1
+# GPL source of the base kernel (shipped unmodified): kernel/x86/common commit 874e123 of 2024-10-10 in the
+# base's changelog, branch hm/gloria of android-generic/kernel_common. Its Makefile is 6.1.112, its
+# localversion file is -xanmod1 and the base kernel config sets CONFIG_LOCALVERSION="-gloria".
+kernel_source_url=https://github.com/android-generic/kernel_common
+kernel_source_ref=874e123a2f570d0a99a976cfda74c25600fe2c14
+kernel_source_branch=hm/gloria
+# KernelSU is built into that kernel (CONFIG_KSU=y): the kernel tree has it as the git submodule KernelSU
+# (drivers/kernelsu links into it). kernel_source.sh archives this commit into the same tarball and
+# fails if the kernel tree's submodule points elsewhere.
+kernelsu_source_url=https://github.com/tiann/KernelSU
+kernelsu_source_ref=bd9fcc5417dc223150708a7bb102182598b800c4
+# The base's installer and initrd (scripts and prebuilt binaries): bootable/newinstaller at the last commit
+# before the base was built; its initrd/init and install/scripts/1-install equal the base's byte for byte.
+installer_source_url=https://github.com/BlissOS/bootable_newinstaller
+installer_source_ref=bec189cd65d7a789ee3f0242e9df7f4296368ee7
+# The BlissOS manifest commit named in the base's changelog (2024-10-11): the revisions of every project.
+manifest_url=https://github.com/BlissOS/platform_manifest
+manifest_ref=7fd95ad76acc69028a356377c43a15f87859776e

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Experience Desktop</string>
+    <string name="settings_title">Experience Desktop settings</string>
+    <string name="notification_count_service">Experience Desktop notification count</string>
+    <string name="lock_admin_label">Experience Desktop lock</string>
+    <string name="lock_admin_description">Lets Start > Lock and Start > Sleep turn the screen off and lock. Experience Desktop uses no other device-admin policy.</string>
+    <string name="lock_admin_explanation">Start > Lock and Sleep turn the screen off and lock this PC. Android lets an app do that only as a device admin, so allow it once. Experience Desktop asks for no other policy.</string>
+</resources>

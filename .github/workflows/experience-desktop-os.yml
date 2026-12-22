@@ -1,0 +1,384 @@
+name: Experience Desktop OS 1.0 (x86_64 ISO)
+
+# Builds Experience Desktop OS 1.0: the BlissOS 16.9.7 FOSS ISO (Android 13, x86_64), pinned by size and
+# SHA-256 in desktop-os/base.lock, remastered with Experience Desktop (com.experience.desktopos), the
+# Experience apps and Experience branding (scripts/desktopos/remaster.sh). The ISO is then booted in QEMU
+# with KVM (scripts/desktopos/boottest.sh: the ISO's kernel and initrd are booted directly with the ISO as
+# the CD-ROM, plus screenshots of the BIOS and UEFI boot menus); publishing happens only when the boot test
+# reached sys.boot_completed=1 with Experience Desktop as the resumed activity holding the input focus and
+# adb over the network asking for authorization, and the release says exactly what that test showed.
+# Nothing is tested on a real PC. Only the publish job has a write token.
+
+on:
+  # Push (workflow file only) registers the workflow so it can be dispatched; nothing is built then.
+  push:
+    paths:
+      - ".github/workflows/experience-desktop-os.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the GitHub pre-release (only after a passing boot test)"
+        type: boolean
+        default: false
+      tag:
+        description: "Release tag"
+        default: "experience-desktop-os-1.0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experience-desktop-os
+  cancel-in-progress: false
+
+env:
+  NAME: ExperienceDesktopOS-1.0-x86_64
+  WORK: /mnt/edos
+
+jobs:
+  registration:
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Registration only
+        run: |
+          {
+            echo "## Registration only: nothing was built, tested or published"
+            echo "This run exists because the workflow file was pushed. Dispatch the workflow to build the ISO."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build-apps:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
+
+      - name: Modules from desktop-os/apps.txt
+        id: mods
+        run: |
+          set -euo pipefail
+          mods=$(sed 's/#.*//' desktop-os/apps.txt | awk 'NF==3 {print $1}' | tr '\n' ' ')
+          echo "Modules: $mods"
+          echo "modules=$mods" >> "$GITHUB_OUTPUT"
+
+      - name: Static checks of the shell
+        run: python3 -m unittest discover -s tests/desktopos -p 'test_shell_app.py' -v
+
+      - name: Robolectric runtime (Android 13, offline)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/robolectric"
+          v=13-robolectric-9030017-i7
+          j=android-all-instrumented-$v.jar
+          p="org/robolectric/android-all-instrumented/$v/$j"
+          curl -fL --max-time 600 --retry 3 --retry-delay 10 -o "$RUNNER_TEMP/robolectric/$j" \
+            "https://maven-central.storage-download.googleapis.com/maven2/$p" \
+            || curl -fL --max-time 600 --retry 3 --retry-delay 30 -o "$RUNNER_TEMP/robolectric/$j" "https://repo1.maven.org/maven2/$p"
+
+      - name: Unit tests and lint of the shell, release APKs
+        working-directory: apps/experience-suite
+        env:
+          MODS: ${{ steps.mods.outputs.modules }}
+        run: |
+          set -euo pipefail
+          tasks=(:desktopos:testDebugUnitTest :desktopos:lintDebug)
+          for m in $MODS; do tasks+=(":$m:assembleRelease"); done
+          ./gradlew --no-daemon --console=plain "-Probolectric.dependency.dir=$RUNNER_TEMP/robolectric" "${tasks[@]}"
+
+      - name: Sign with a throwaway key generated for this build
+        run: |
+          set -euo pipefail
+          BT="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          pw=$(openssl rand -hex 16)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/edos.jks" -storepass "$pw" -keypass "$pw" \
+            -alias experience -keyalg RSA -keysize 3072 -validity 10000 \
+            -dname "CN=Experience Desktop OS 1.0, O=Experience" >/dev/null 2>&1
+          mkdir -p apks
+          sed 's/#.*//' desktop-os/apps.txt | awk 'NF==3 {print $1, $3}' | while read -r m name; do
+            in="apps/experience-suite/$m/build/outputs/apk/release/$m-release-unsigned.apk"
+            "$BT/zipalign" -p -f 4 "$in" "apks/$name.apk.t"
+            "$BT/apksigner" sign --ks "$RUNNER_TEMP/edos.jks" --ks-pass "pass:$pw" --ks-key-alias experience \
+              --out "apks/$name.apk" "apks/$name.apk.t"
+            rm -f "apks/$name.apk.t" "apks/$name.apk.idsig"
+            "$BT/apksigner" verify "apks/$name.apk"
+            echo "$name: $("$BT/aapt2" dump packagename "apks/$name.apk") $(stat -c %s "apks/$name.apk") bytes"
+          done
+          rm -f "$RUNNER_TEMP/edos.jks"
+          test "$("$BT/aapt2" dump packagename apks/ExperienceDesktop.apk)" = com.experience.desktopos
+          ( cd apks && sha256sum ./*.apk > SHA256SUMS )
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edos-apks
+          path: apks/
+          if-no-files-found: error
+          retention-days: 14
+
+  build-iso:
+    needs: build-apps
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Disk space (work on /mnt)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo mkdir -p "$WORK/base" && sudo chown -R "$(id -u):$(id -g)" "$WORK"
+          df -h / /mnt
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xorriso e2fsprogs erofs-utils squashfs-tools mtools isolinux \
+            syslinux-common xz-utils fonts-inter python3-venv shellcheck > /dev/null
+          python3 -m venv "$RUNNER_TEMP/pyv"
+          "$RUNNER_TEMP/pyv/bin/pip" install -q --require-hashes --only-binary=:all: \
+            -r scripts/inetrec/ui-assets-requirements.txt
+          xorriso -version | head -1; mksquashfs -version | head -1; debugfs -V 2>&1 | head -1
+
+      - name: Pipeline tests (mock base ISO, end to end)
+        run: |
+          python3 -m unittest discover -s tests/desktopos -p 'test_remaster.py' -v
+          python3 -m unittest discover -s tests/desktopos -p 'test_boottest.py' -v
+
+      - name: Base ISO from cache
+        id: base-cache
+        uses: actions/cache@v4
+        with:
+          path: /mnt/edos/base
+          key: edos-base-735cb962ec6bd92b62eb82a812831a38d79a0dfdf12b7973d2d0f7ab001ba68e
+
+      - name: Download and verify the base ISO
+        run: |
+          set -euo pipefail
+          get() { grep -E "^$1=" desktop-os/base.lock | cut -d= -f2-; }
+          f="$WORK/base/$(get name)"
+          if [[ ! -f "$f" ]] || [[ "$(stat -c %s "$f")" != "$(get bytes)" ]] || ! echo "$(get sha256)  $f" | sha256sum -c - >/dev/null 2>&1; then
+            rm -f "$f"
+            curl -fL --retry 8 --retry-delay 20 --retry-all-errors --connect-timeout 30 -o "$f" "$(get url)"
+          fi
+          ls -l "$f"
+          test "$(stat -c %s "$f")" = "$(get bytes)"
+          echo "$(get sha256)  $f" | sha256sum -c -
+          echo "BASE_ISO=$f" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: edos-apks
+          path: ${{ env.WORK }}/apks
+
+      - name: Branding
+        run: |
+          set -euo pipefail
+          DESKTOPOS_BRANDING_STRICT=1 "$RUNNER_TEMP/pyv/bin/python" -m unittest discover -s tests/desktopos -p 'test_branding.py' -v
+          "$RUNNER_TEMP/pyv/bin/python" scripts/desktopos/make_branding.py --out "$WORK/branding"
+          cat "$WORK/branding/banner.txt"
+
+      - name: Remaster
+        run: |
+          set -euo pipefail
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
+          bash scripts/desktopos/remaster.sh --base "$BASE_ISO" --apks "$WORK/apks" --branding "$WORK/branding" \
+            --out "$WORK/out" --work "$WORK/work"
+          rm -rf "$WORK/work"
+          df -h /mnt
+
+      - name: Kernel source (GPL)
+        run: |
+          set -euo pipefail
+          xorriso -osirrox on -indev "$BASE_ISO" -extract /kernel "$RUNNER_TEMP/base-kernel" >/dev/null 2>&1
+          bash scripts/desktopos/kernel_source.sh --lock desktop-os/base.lock --out "$WORK/kernel-source" \
+            --kernel "$RUNNER_TEMP/base-kernel"
+          # the ISO's kernel is the base's, so this source is its corresponding source
+          xorriso -osirrox on -indev "$WORK/out/$NAME.iso" -extract /kernel "$RUNNER_TEMP/iso-kernel" >/dev/null 2>&1
+          cmp "$RUNNER_TEMP/iso-kernel" "$RUNNER_TEMP/base-kernel"
+          rm -f "$RUNNER_TEMP/iso-kernel"
+          tar -tJf "$WORK"/kernel-source/*.tar.xz | grep -c '/KernelSU/kernel/' | xargs echo "KernelSU kernel files in the tarball:"
+          ls -l "$WORK/kernel-source"; cat "$WORK"/kernel-source/*.txt
+
+      - name: Summary
+        run: |
+          {
+            echo "## $NAME.iso"
+            echo '```'
+            ls -l "$WORK/out"
+            cat "$WORK/out/SHA256SUMS"
+            cat "$WORK/out/checks/el-torito.txt"
+            cat "$WORK/out/checks/system-image-free.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edos-iso
+          path: ${{ env.WORK }}/out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edos-kernel-source
+          path: ${{ env.WORK }}/kernel-source/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  boot-test:
+    needs: build-iso
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 ovmf xorriso > /dev/null
+          qemu-system-x86_64 -version | head -1
+          sudo mkdir -p "$WORK" && sudo chown -R "$(id -u):$(id -g)" "$WORK"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: edos-iso
+          path: ${{ env.WORK }}/iso
+
+      - name: Boot the ISO in QEMU (KVM)
+        id: boot
+        run: |
+          set -uo pipefail
+          ( cd "$WORK/iso" && sha256sum -c SHA256SUMS ) || { echo "::error::the ISO artifact does not match SHA256SUMS"; exit 1; }
+          bash scripts/desktopos/boottest.sh --iso "$WORK/iso/$NAME.iso" --out boot-test --accel kvm --menu-shots
+          echo "rc=$?" >> "$GITHUB_OUTPUT"
+          cat boot-test/boot-test.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: edos-boot-test
+          path: boot-test/
+          retention-days: 30
+
+      - name: Require a booted desktop
+        run: |
+          python3 - <<'EOF'
+          import json, sys
+          r = json.load(open("boot-test/boot-test.json"))
+          ms = r.get("milestones", {})
+          print(r.get("summary"))
+          ok = r.get("passed") and ms.get("boot_completed") and ms.get("shell_resumed") and ms.get("shell_focused")
+          ok = ok and r.get("checks", {}).get("adb_auth_required")
+          sys.exit(0 if ok else 1)
+          EOF
+
+  publish:
+    needs: [build-iso, boot-test]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Space on /mnt
+        run: sudo mkdir -p "$WORK" && sudo chown -R "$(id -u):$(id -g)" "$WORK"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: edos-iso
+          path: ${{ env.WORK }}/iso
+      - uses: actions/download-artifact@v4
+        with:
+          name: edos-kernel-source
+          path: ${{ env.WORK }}/kernel-source
+      - uses: actions/download-artifact@v4
+        with:
+          name: edos-boot-test
+          path: ${{ env.WORK }}/boot-test
+
+      - name: Assemble release assets and notes
+        run: |
+          set -euo pipefail
+          notes_src=docs/releases/experience-desktop-os-1.0.md
+          test -s "$notes_src" || { echo "::error::$notes_src is missing"; exit 1; }
+          R="$WORK/release"; mkdir -p "$R"
+          cp "$WORK/iso/$NAME.iso" "$WORK/iso/$NAME.manifest.json" "$WORK/iso/ExperienceDesktopOS-1.0-sources.tar.xz" "$R/"
+          cp "$WORK/iso/NOTICE.txt" "$R/ExperienceDesktopOS-1.0-NOTICE.txt"
+          cp "$WORK"/kernel-source/* "$R/"
+          cp "$WORK/boot-test/boot-test.json" "$WORK/boot-test/boot-test.md" "$R/"
+          logs=()
+          for f in serial.log qemu.log cmdline.txt qemu-version.txt logcat.txt dmesg.txt getprop.txt boot-errors.txt anr-and-crashes.txt menus.log; do
+            [[ -f "$WORK/boot-test/$f" ]] && logs+=("$f")
+          done
+          tar -C "$WORK/boot-test" -cJf "$R/boot-test-logs.tar.xz" "${logs[@]}"
+          # screenshots of each milestone and the final screen; the notes get the measured result
+          python3 - "$WORK/boot-test" "$R" "$notes_src" "$RUNNER_TEMP/notes.md" <<'EOF'
+          import json, os, shutil, sys
+          src, dst, notes_src, notes_out = sys.argv[1:5]
+          r = json.load(open(os.path.join(src, "boot-test.json")))
+          for s in r.get("screens", []):
+              if s["tag"] in ("initrd_found_system", "android_init", "boot_completed", "shell_resumed", "shell_focused",
+                              "final", "window_open"):
+                  shutil.copy(os.path.join(src, s["file"]), os.path.join(dst, f"boot-test-{s['tag']}.png"))
+          for k, m in (r.get("menus") or {}).items():
+              if m.get("file"):
+                  shutil.copy(os.path.join(src, m["file"]), os.path.join(dst, f"boot-test-menu-{k}.png"))
+          ms, at = r.get("milestones", {}), r.get("milestone_seconds", {})
+          labels = [("kernel_booted", "kernel booted"), ("initrd_found_system", "initrd found the system"),
+                    ("android_init", "Android init started"), ("boot_completed", "sys.boot_completed=1"),
+                    ("shell_resumed", "Experience Desktop is the resumed activity"),
+                    ("shell_focused", "Experience Desktop has the input focus")]
+          run = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+          adb = r.get("checks", {}).get("adb_auth_required")
+          line = (("**Passed**" if r.get("passed") else "**Failed**")
+                  + " in QEMU/KVM on a GitHub runner (not a real PC; the ISO's kernel and initrd were started directly, "
+                  + "not through the boot menus): "
+                  + "; ".join(f"{t} {'yes' if ms.get(k) else 'no'}" + (f" ({at[k]} s)" if k in at else "") for k, t in labels)
+                  + f"; adb over the network asks for authorization {'yes' if adb else 'no'}. Run: {run}")
+          text = open(notes_src).read()
+          if "BOOT_TEST_RESULT" not in text:
+              sys.exit("release notes lack the BOOT_TEST_RESULT placeholder")
+          text = text.replace("BOOT_TEST_RESULT", line)
+          text += "\n## CI boot test of this build\n\n" + open(os.path.join(src, "boot-test.md")).read()
+          open(notes_out, "w").write(text)
+          EOF
+          ( cd "$R" && sha256sum ./* | sed 's# \./# #' > SHA256SUMS )
+          ls -l "$R"
+          big=$(find "$R" -type f -size +2147483647c)
+          if [[ -n "$big" ]]; then echo "::error::2 GiB or larger: $big"; exit 1; fi
+
+      - name: Publish (pre-release, add-only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          # never mix builds: the add-only publisher keeps same-size assets, so a rebuild needs a new tag
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::release $TAG already exists; publish this build under a new tag"; exit 1
+          fi
+          bash scripts/ci/publish-assets-addonly.sh "$TAG" "Experience Desktop OS 1.0 (x86_64, Android 13) - pre-release" \
+            "$RUNNER_TEMP/notes.md" "$WORK/release"

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Experience Desktop (com.experience.desktopos, /system/priv-app/ExperienceDesktop): the privileged
+    permissions it requests, exactly. The base image sets ro.control_privapp_permissions=enforce, so
+    every signature|privileged permission in apps/experience-suite/desktopos/src/main/AndroidManifest.xml
+    must be listed here or Android stops at boot (PermissionManagerService). Checked against the
+    manifest by tests/desktopos/test_shell_app.py. Protection levels: AOSP android13-release
+    frameworks/base/core/res/AndroidManifest.xml.
+-->
+<permissions>
+    <privapp-permissions package="com.experience.desktopos">
+        <!-- signature|privileged|appop -->
+        <permission name="android.permission.ACCESS_NOTIFICATIONS" />
+        <!-- signature|privileged -->
+        <permission name="android.permission.FORCE_STOP_PACKAGES" />
+        <!-- signature|privileged -->
+        <permission name="android.permission.REAL_GET_TASKS" />
+        <!-- signature|privileged -->
+        <permission name="android.permission.REBOOT" />
+        <!-- signature|privileged|role -->
+        <permission name="android.permission.SHUTDOWN" />
+        <!-- signature|privileged|development|role|installer -->
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+    </privapp-permissions>
+</permissions>

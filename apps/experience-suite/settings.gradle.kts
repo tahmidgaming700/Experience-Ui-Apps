@@ -41,5 +41,8 @@ experienceTvApps.filter { file(it).isDirectory }.forEach { include(":$it") }
 // Experience UI Desktop Kit (desktopkit) is an ordinary user app for the user's OWN gbOS86 build
 // (x86_64, Android 17 desktop): wallpaper, Material You accent and device name only. It is copied
 // to the gbOS86 FAT volume by the user and is never part of an Experience ROM image.
-val experienceStandaloneApps = listOf("updater", "desktopkit")
+// Experience Desktop (desktopos, com.experience.desktopos) is the desktop shell of Experience Desktop
+// OS (a remaster of BlissOS 16.9.7 FOSS, Android 13, for x86_64 PCs): a privileged app of that image
+// only (desktop-os/apps.txt), never part of an Experience ROM, so it is not in experienceApps either.
+val experienceStandaloneApps = listOf("updater", "desktopkit", "desktopos")
 experienceStandaloneApps.filter { file(it).isDirectory }.forEach { include(":$it") }

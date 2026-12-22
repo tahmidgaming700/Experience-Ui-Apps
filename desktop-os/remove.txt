@@ -1,0 +1,126 @@
+# Paths removed from the base system image (BlissOS 16.9.7 FOSS) by scripts/desktopos/remaster.sh.
+# One absolute path inside system.img per line (system-as-root: the system partition is /system).
+# Every path must exist in the base: a missing one stops the build (the base changed).
+#
+# BlissOS OTA updater: its updates would overwrite Experience Desktop OS with BlissOS.
+/system/system_ext/priv-app/BlissUpdater
+/system/system_ext/etc/permissions/privapp_whitelist_org.lineageos.updater.xml
+# BlissOS "About" app (BlissOS branding).
+/system/app/AboutBliss
+# microG: re-implementations that use Google package names and the base's signature-spoofing
+# permission, plus the store client for Google's catalogue. Experience Desktop OS ships no Google
+# package names and nothing that spoofs signatures. F-Droid clients stay.
+/system/priv-app/com.google.android.gms
+/system/priv-app/com.android.vending
+/system/app/com.google.android.gsf
+/system/app/com.aurora.store
+# UnifiedNlp cell-location backend: only microG ever bound to it.
+/system/app/org.fitchfamily.android.gsmlocation
+# Desktop shells replaced by Experience Desktop (com.experience.desktopos), with their allow-lists.
+/system/system_ext/priv-app/smart-dock
+/system/system_ext/etc/permissions/cu.axel.smartdock-permissions.xml
+/system/system_ext/priv-app/com.farmerbb.taskbar
+/system/system_ext/etc/permissions/privapp-permissions-com.farmerbb.taskbar.xml
+/system/system_ext/priv-app/com.farmerbb.taskbar.support
+/system/system_ext/etc/permissions/privapp-permissions-com.farmerbb.taskbar.support.xml
+# BlissOS wallpaper collection (replaced by Experience wallpapers bundled with the shell).
+/system/product/app/BOSWallpapers
+# FFUpdater: its whole UI is a list of third-party browsers with their logos (rule: no other vendors'
+# logos). Browsers can still be installed from F-Droid (Droid-ify).
+/system/app/de.marmaro.krt.ffupdater
+# Fonts named after, or made by, other companies (Google, Apple, Samsung, OnePlus, OPPO, Huawei, Xiaomi,
+# Microsoft, Nokia, LG, Nothing, Sony, Canonical, FIFA, Devsisters, Lineto): proprietary fonts or other
+# vendors' trademarks, which Experience Desktop OS does not ship. remaster.sh also drops every family of
+# /system/product/etc/fonts_customization.xml that names a removed file (scripts/desktopos/fonts_prune.py).
+/system/product/fonts/Circular-Std-Bold.ttf
+/system/product/fonts/Circular-Std-BoldItalic.ttf
+/system/product/fonts/Circular-Std-Italic.ttf
+/system/product/fonts/Circular-Std-Medium.ttf
+/system/product/fonts/Circular-Std-MediumItalic.ttf
+/system/product/fonts/Circular-Std-Regular.ttf
+/system/product/fonts/Comic_Sans.ttf
+/system/product/fonts/CookieRun-Bold.ttf
+/system/product/fonts/CookieRun-Regular.ttf
+/system/product/fonts/Fifa_2018.ttf
+/system/product/fonts/GoogleSans-Italic.ttf
+/system/product/fonts/GoogleSans-Regular.ttf
+/system/product/fonts/GoogleSansClock-Regular.ttf
+/system/product/fonts/GoogleSansMedium.ttf
+/system/product/fonts/HarmonyOS-Sans-Italic.ttf
+/system/product/fonts/HarmonyOS-Sans.ttf
+/system/product/fonts/LGSmartGothic.ttf
+/system/product/fonts/MiLanProVF.ttf
+/system/product/fonts/NDot55Caps.otf
+/system/product/fonts/NDot57Caps.otf
+/system/product/fonts/Nokia_Pure.ttf
+/system/product/fonts/OnePlusSans-Bold.ttf
+/system/product/fonts/OnePlusSans-BoldItalic.ttf
+/system/product/fonts/OnePlusSans-Italic.ttf
+/system/product/fonts/OnePlusSans-Light.ttf
+/system/product/fonts/OnePlusSans-LightItalic.ttf
+/system/product/fonts/OnePlusSans-Medium.ttf
+/system/product/fonts/OnePlusSans-MediumItalic.ttf
+/system/product/fonts/OnePlusSans-Regular.ttf
+/system/product/fonts/OnePlusSlate-Book.ttf
+/system/product/fonts/OnePlusSlate-Medium.ttf
+/system/product/fonts/OnePlusSlate-Regular.ttf
+/system/product/fonts/OneUIItalic-VF.ttf
+/system/product/fonts/OneUIRoman-VF.ttf
+/system/product/fonts/OppoSans-En-Regular.ttf
+/system/product/fonts/ProductSansBold.otf
+/system/product/fonts/ProductSansBoldItalic.otf
+/system/product/fonts/ProductSansItalic.otf
+/system/product/fonts/ProductSansRegular.otf
+/system/product/fonts/SamsungOne-400.ttf
+/system/product/fonts/SamsungOne-700.ttf
+/system/product/fonts/SanFranciscoDisplayPro.ttf
+/system/product/fonts/SlateFromOP-Light.ttf
+/system/product/fonts/SlateFromOP-Regular.ttf
+/system/product/fonts/SonySketch.ttf
+/system/product/fonts/Ubuntu.ttf
+# ...and the theme overlays that offer those fonts in the theme picker under the vendors' names.
+/system/product/overlay/FontGoogleSans
+/system/product/overlay/FontGoogleSansMediumOverlay
+/system/product/overlay/FontProductSansVH
+/system/product/overlay/FontSanFranciscoDisplayProSource
+/system/product/overlay/FontSamsungOne
+/system/product/overlay/FontOneUISans
+/system/product/overlay/FontOnePlusSans
+/system/product/overlay/FontOnePlusSlate
+/system/product/overlay/FontOppoSans
+/system/product/overlay/FontHarmonySans
+/system/product/overlay/FontMiSans
+/system/product/overlay/FontComicSans
+/system/product/overlay/FontNokiaPure
+/system/product/overlay/FontLGSmartGothic
+/system/product/overlay/FontCircularStd
+/system/product/overlay/FontFifa2018
+/system/product/overlay/FontCookieRun
+/system/product/overlay/FontNothingDot
+/system/product/overlay/FontNothingDotHeadline
+/system/product/overlay/FontUbuntu
+/system/product/overlay/FontSonySketch
+# Theme overlays named after other vendors' products (signal/Wi-Fi icons, navigation bars, icon packs).
+/system/product/overlay/IosSignal
+/system/product/overlay/WindowsSignal
+/system/product/overlay/HuaweiSignal
+/system/product/overlay/XperiaSignal
+/system/product/overlay/XperiaWiFi
+/system/product/overlay/NavbarAsus
+/system/product/overlay/NavbarMoto
+/system/product/overlay/NavbarNexus
+/system/product/overlay/NavbarOnePlus
+/system/product/overlay/NavbarOneUi
+/system/product/overlay/NavbarSammy
+/system/product/overlay/NavbarTecnoCamon
+/system/product/overlay/IconPackOOSAndroid
+/system/product/overlay/IconPackOOSLauncher
+/system/product/overlay/IconPackOOSSettings
+/system/product/overlay/IconPackOOSSystemUI
+/system/product/overlay/IconPackOOSThemePicker
+/system/product/overlay/IconPackSamAndroid
+/system/product/overlay/IconPackSamLauncher
+/system/product/overlay/IconPackSamSettings
+/system/product/overlay/IconPackSamSystemUI
+/system/product/overlay/IconPackSamThemePicker
+# Launcher3QuickStep is kept on purpose: it provides Recents (config_recentsComponentName).

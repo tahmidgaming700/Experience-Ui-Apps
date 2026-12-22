@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The desktop: the system wallpaper shows through (windowShowWallpaper). -->
+    <style name="Theme.ExperienceDesktop.Home" parent="Theme.Experience.Wallpaper">
+        <item name="android:windowNoTitle">true</item>
+    </style>
+
+    <!-- Start menu and tray flyouts: a transparent full-screen window over the open windows. -->
+    <style name="Theme.ExperienceDesktop.Flyout" parent="Theme.Experience">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

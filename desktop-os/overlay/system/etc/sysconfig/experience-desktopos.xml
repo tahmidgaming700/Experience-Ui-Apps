@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Experience Desktop (com.experience.desktopos): allow-listed for hidden platform APIs. SystemConfig
+    reads <hidden-api-whitelisted-app> from /system/etc/sysconfig (ALLOW_ALL partition), and
+    ApplicationInfo.isAllowedToUseHiddenApis() then exempts this system app from the hidden-API
+    policy (AOSP android13-release). The shell's hidden-API calls, each guarded with a fallback
+    (apps/experience-suite/desktopos/.../system/Hidden.kt): ActivityOptions.setLaunchWindowingMode
+    (freeform launches on a display that is not in PC mode), StatusBarManager.expandNotificationsPanel /
+    expandSettingsPanel (tray), NotificationManager.getService().getActiveNotificationsWithAttribution
+    (tray count; ACCESS_NOTIFICATIONS), ActivityManager.forceStopPackage (Close app;
+    FORCE_STOP_PACKAGES) and SystemProperties.get (ro.experience.desktop.version).
+-->
+<config>
+    <hidden-api-whitelisted-app package="com.experience.desktopos" />
+</config>

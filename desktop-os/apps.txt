@@ -1,0 +1,21 @@
+# Experience apps preinstalled in Experience Desktop OS 1.0 (read by scripts/desktopos/remaster.sh and
+# .github/workflows/experience-desktop-os.yml).
+#
+#   <gradle module in apps/experience-suite> <partition dir in the system image> <Name>
+#
+# The APK is installed as /<partition dir>/<Name>/<Name>.apk. The shell is the only privileged app; its
+# privileged permissions are allow-listed in overlay/system/etc/permissions/ (the base enforces
+# ro.control_privapp_permissions). The suite apps are plain system apps: they use only public APIs
+# (hidden-API reads of ro.experience.* fall back to defaults), need no platform signature and have no
+# package-name clash with the base's own apps (Etar, DeskClock, Gallery2, yetCalc keep working).
+# Not included: launcher (the shell is the home), settings/setupwizard/dialer/messages/contacts/camera
+# (they replace Experience ROM system components and need its platform key), desktop/desktopkit
+# (Experience ROM / gbOS86 add-ons the shell supersedes), updater (it updates Experience ROM phones).
+desktopos system/priv-app ExperienceDesktop
+files system/app ExperienceFiles
+notes system/app ExperienceNotes
+calculator system/app ExperienceCalculator
+calendar system/app ExperienceCalendar
+clock system/app ExperienceClock
+gallery system/app ExperienceGallery
+converter system/app ExperienceConverter

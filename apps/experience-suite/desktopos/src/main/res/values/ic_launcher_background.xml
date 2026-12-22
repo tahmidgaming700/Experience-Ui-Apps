@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Experience night indigo (the wallpaper gradient's middle stop). -->
+    <color name="ic_launcher_background">#FF1A1C46</color>
+</resources>

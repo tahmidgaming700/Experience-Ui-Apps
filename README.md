@@ -304,6 +304,29 @@ fastboot reboot
   fingerprint spoofing is included.
 - Releases are draft pre-releases until a boot test on hardware is recorded.
 
+## Experience Desktop OS (x86_64 PCs)
+
+**Experience Desktop OS 1.0** is a desktop operating system for ordinary 64-bit PCs: Android 13
+with Experience's own desktop shell (Experience Desktop: Start menu, taskbar, tray, apps in
+windows), the Experience apps and Experience boot menus, boot animation and a wallpaper. It is a
+remaster of the open-source **BlissOS 16.9.7 FOSS** ISO (Android 13, no Google apps): the base's
+updater, microG, Aurora Store, FFUpdater, desktop add-ons and vendor-named fonts and theme overlays
+are removed, and adb over the network asks for approval (the base let anyone in); everything
+else is the base, unchanged (SELinux permissive, userdebug/test-keys, KernelSU root: see the release
+notes). It is not made or endorsed by BlissLabs or the Android-x86 project.
+
+- Release (pre-release): [`experience-desktop-os-1.0`](https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/tag/experience-desktop-os-1.0),
+  built and published only by GitHub Actions.
+- Release notes, requirements, how to try it live and how to install:
+  [docs/releases/experience-desktop-os-1.0.md](docs/releases/experience-desktop-os-1.0.md).
+- Source: `desktop-os/` (base pin, app list, removals, boot menus, system overlay),
+  `scripts/desktopos/` (remaster tooling and `make_branding.py`, which draws all the artwork),
+  `apps/experience-suite/desktopos/` (the shell), `tests/desktopos/`.
+
+**Not tested on any real PC.** The only test is the CI boot test in a QEMU/KVM virtual machine
+(the ISO's kernel and initrd are started directly; the boot menus are only screenshotted); the
+release notes give its result. Hardware support is the base's.
+
 ## Other projects in this repository
 
 - **Experience Virtual OS** (`apps/experience-virtual-os/`, workflow

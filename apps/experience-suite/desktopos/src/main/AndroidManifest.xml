@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+        Experience Desktop: the desktop shell of Experience Desktop OS (Android 13 / SDK 33).
+        Installed at /system/priv-app/ExperienceDesktop. No INTERNET permission.
+
+        PRIVILEGED permissions (protectionLevel includes "privileged" in AOSP android13-release
+        frameworks/base/core/res/AndroidManifest.xml). Every one of them, and nothing else, is listed in
+        desktop-os/overlay/system/etc/permissions/privapp-permissions-com.experience.desktopos.xml:
+        the base image sets ro.control_privapp_permissions=enforce, and a privileged permission
+        requested here but missing from that file stops Android from booting. When sideloaded as a
+        normal app none of them is granted and the shell degrades (each use is checked first).
+    -->
+    <!-- signature|privileged: list the running apps' windows for the taskbar (getRunningTasks). -->
+    <uses-permission android:name="android.permission.REAL_GET_TASKS" tools:ignore="ProtectedPermissions" />
+    <!-- signature|privileged|development|role|installer: first-run setup (freeform windows,
+         Settings.Global; the Meta key; the suite accent) -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <!-- signature|privileged: Start > Power > Restart (PowerManager.reboot). -->
+    <uses-permission android:name="android.permission.REBOOT" tools:ignore="ProtectedPermissions" />
+    <!-- signature|privileged|role: Start > Power > Shut down (the framework's ShutdownActivity). -->
+    <uses-permission android:name="android.permission.SHUTDOWN" tools:ignore="ProtectedPermissions" />
+    <!-- signature|privileged|appop: the tray's notification count without a listener grant
+         (INotificationManager.getActiveNotificationsWithAttribution). -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATIONS" tools:ignore="ProtectedPermissions" />
+    <!-- signature|privileged: taskbar > right-click > Force stop (ActivityManager.forceStopPackage), after a confirmation. -->
+    <uses-permission android:name="android.permission.FORCE_STOP_PACKAGES" tools:ignore="ProtectedPermissions" />
+
+    <!-- Normal permissions (granted at install to any app). -->
+    <!-- Click a taskbar button to bring that window to the front (ActivityManager.moveTaskToFront). -->
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
+    <!-- Tray: notifications and quick settings open the system panel. -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- The Experience wallpaper on first run and "Restore Experience wallpaper". -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- The Start menu lists every launchable app. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Tray: network and Wi-Fi signal (no SSID, so no location permission). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Start menu > right-click > Uninstall (the system's uninstall confirmation). -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
+    <application
+        android:name=".DesktopApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Experience"
+        tools:ignore="DataExtractionRules">
+
+        <!--
+            The HOME activity (the desktop). Default-home mechanism (details and AOSP references in
+            desktopos/README.md): on Android 13 the HOME role's holder is picked by PermissionController's
+            HomeRoleBehavior.getFallbackHolder(), which takes the HOME activity with the unique highest
+            intent-filter priority; PackageManager keeps a priority > 0 only for privileged apps on the
+            system image. In the base: TSCalibration2 100 (disables itself at first start),
+            Provision 1 (the shell runs it explicitly, see FirstRun), Launcher3QuickStep 0,
+            Settings FallbackHome -1000. Priority 2 makes this the unique winner, with no chooser.
+        -->
+        <activity
+            android:name=".ui.DesktopActivity"
+            android:clearTaskOnLaunch="true"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:resumeWhilePausing="true"
+            android:stateNotNeeded="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.ExperienceDesktop.Home"
+            android:windowSoftInputMode="adjustNothing|stateAlwaysHidden">
+            <intent-filter android:priority="2">
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.LAUNCHER_APP" />
+            </intent-filter>
+        </activity>
+
+        <!--
+            Start menu and tray flyouts, in their own translucent task above every window so they get
+            keyboard focus (a tap on the home window does not focus it while a freeform window has
+            focus). Started only by the shell itself.
+        -->
+        <activity
+            android:name=".ui.FlyoutActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity="com.experience.desktopos.flyout"
+            android:theme="@style/Theme.ExperienceDesktop.Flyout"
+            android:windowSoftInputMode="adjustNothing|stateUnspecified" />
+
+        <!--
+            The Meta (logo) key and the All apps key. A lone Meta key press runs the assist action
+            (PhoneWindowManager.launchAssistAction -> SearchManager.launchAssist -> SystemUI), which
+            starts the component in Settings.Secure.ASSISTANT with ACTION_ASSIST; the shell sets that
+            to this activity on first run only when no assistant is configured. KEYCODE_ALL_APPS starts
+            ACTION_ALL_APPS. Either one toggles Start; this activity shows nothing and finishes at once.
+        -->
+        <activity
+            android:name=".ui.StartKeyActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity="com.experience.desktopos.key"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.ALL_APPS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Experience Desktop settings and About Experience Desktop OS (also in the Start menu). -->
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density"
+            android:exported="true"
+            android:label="@string/settings_title"
+            android:launchMode="singleTop"
+            android:resizeableActivity="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Tray notification count. Bound only after the user (or the image) grants notification
+             access; the privileged ACCESS_NOTIFICATIONS path works without it. -->
+        <service
+            android:name=".system.NotificationCountService"
+            android:exported="true"
+            android:label="@string/notification_count_service"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Start > Lock / Sleep: DevicePolicyManager.lockNow() with the force-lock policy only. The
+             user activates it once in the system's device-admin screen (Android 13 has no
+             privileged way for an app to lock or sleep the device: DEVICE_POWER and
+             MANAGE_DEVICE_ADMINS are signature|role). -->
+        <receiver
+            android:name=".system.LockAdminReceiver"
+            android:description="@string/lock_admin_description"
+            android:exported="true"
+            android:label="@string/lock_admin_label"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

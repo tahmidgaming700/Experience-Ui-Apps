@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Experience Desktop asks for one device-admin policy only: turning the screen off and locking
+     (Start > Lock and Start > Sleep). -->
+<device-admin>
+    <uses-policies>
+        <force-lock />
+    </uses-policies>
+</device-admin>
