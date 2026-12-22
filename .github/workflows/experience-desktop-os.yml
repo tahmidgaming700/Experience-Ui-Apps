@@ -66,6 +66,22 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
           echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
 
+      # Maven Central answers runners with 429 at times; Google's mirror of it goes first so
+      # a rate limit there does not fail the build (Gradle does not fall through on a 429).
+      - name: Maven Central mirror first
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/central-mirror.gradle <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          settingsEvaluated { s ->
+              [s.pluginManagement.repositories, s.dependencyResolutionManagement.repositories].each { repos ->
+                  def m = repos.maven { url mirror; name 'CentralMirror' }
+                  repos.remove(m)
+                  repos.addFirst(m)
+              }
+          }
+          GRADLE
+
       - name: Modules from desktop-os/apps.txt
         id: mods
         run: |
