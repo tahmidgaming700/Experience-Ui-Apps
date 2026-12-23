@@ -1,0 +1,19 @@
+[Unit]
+Description=Altura OS boot splash pictures (firmware logo and PC maker name)
+Documentation=file:///usr/share/doc/altura-brandboot/README.md
+# The initramfs normally did this already; /run survives switch_root. This covers systems whose
+# initramfs did not (another initramfs generator, altura.brandglass=0, or a failure there).
+DefaultDependencies=no
+ConditionPathExists=!/run/altura/brand.json
+After=local-fs-pre.target
+Before=plymouth-start.service sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/altura/altura-brandglass --quiet --out-dir /run/altura
+TimeoutStartSec=30
+
+[Install]
+WantedBy=sysinit.target

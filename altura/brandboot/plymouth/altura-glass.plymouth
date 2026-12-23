@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Altura OS Glass
+Description=Altura OS boot splash: the PC maker's own firmware boot logo (or the Altura OS mark) on an animated frosted glass card.
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/altura-glass
+ScriptFile=/usr/share/plymouth/themes/altura-glass/altura-glass.script

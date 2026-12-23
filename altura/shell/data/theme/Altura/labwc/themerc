@@ -1,0 +1,67 @@
+# Altura OS window theme for labwc: rounded, glass-tinted title bars, dark by default.
+border.width: 1
+window.titlebar.padding.width: 8
+window.titlebar.padding.height: 4
+
+window.active.border.color: #2E3566
+window.inactive.border.color: #1E2448
+window.active.title.bg.color: #1A2148
+window.inactive.title.bg.color: #141B3D
+window.active.label.text.color: #F4F6FF
+window.inactive.label.text.color: #8C96BE
+window.label.text.justify: center
+window.active.indicator.toggled-keybind.color: #F472B6
+
+window.button.width: 30
+window.button.height: 24
+window.button.spacing: 2
+window.button.hover.bg.corner-radius: 8
+window.active.button.unpressed.image.color: #F4F6FF
+window.inactive.button.unpressed.image.color: #8C96BE
+
+window.active.shadow.size: 40
+window.inactive.shadow.size: 22
+window.active.shadow.color: #00000066
+window.inactive.shadow.color: #00000044
+
+menu.overlap.x: 0
+menu.overlap.y: 0
+menu.width.min: 200
+menu.width.max: 360
+menu.border.width: 1
+menu.border.color: #2E3566
+menu.items.padding.x: 12
+menu.items.padding.y: 7
+menu.items.bg.color: #141B3D
+menu.items.text.color: #F4F6FF
+menu.items.active.bg.color: #3D8BFF
+menu.items.active.text.color: #FFFFFF
+menu.separator.width: 1
+menu.separator.padding.width: 10
+menu.separator.padding.height: 4
+menu.separator.color: #2E3566
+menu.title.bg.color: #141B3D
+menu.title.text.color: #B8C2E6
+
+osd.bg.color: #141B3DEE
+osd.border.color: #2E3566
+osd.border.width: 1
+osd.label.text.color: #F4F6FF
+osd.window-switcher.width: 560
+osd.window-switcher.padding: 8
+osd.window-switcher.item.padding.x: 12
+osd.window-switcher.item.padding.y: 8
+osd.window-switcher.item.active.border.width: 2
+osd.window-switcher.preview.border.width: 2
+osd.window-switcher.preview.border.color: #3D8BFF
+
+snapping.overlay.region.bg.enabled: yes
+snapping.overlay.edge.bg.enabled: yes
+snapping.overlay.region.bg.color: #3D8BFF33
+snapping.overlay.edge.bg.color: #3D8BFF33
+snapping.overlay.region.border.enabled: yes
+snapping.overlay.edge.border.enabled: yes
+snapping.overlay.region.border.width: 2
+snapping.overlay.edge.border.width: 2
+snapping.overlay.region.border.color: #3D8BFF
+snapping.overlay.edge.border.color: #3D8BFF

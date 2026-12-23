@@ -1,0 +1,4 @@
+/* Altura OS installer: rounded controls in the Altura OS palette. */
+QPushButton { border-radius: 12px; padding: 6px 18px; }
+QPushButton:default { background-color: #3D8BFF; color: #ffffff; }
+QLineEdit, QComboBox { border-radius: 10px; padding: 4px 8px; }

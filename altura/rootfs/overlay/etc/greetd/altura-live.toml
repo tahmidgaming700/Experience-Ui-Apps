@@ -1,0 +1,12 @@
+# Altura OS live session: log in the live user "altura" automatically (once per boot) and start
+# the desktop. If that session ends, the normal login screen is shown.
+[terminal]
+vt = 7
+
+[default_session]
+command = "cage -s -d -- gtkgreet -c altura-session -s /etc/greetd/altura-gtkgreet.css"
+user = "_greetd"
+
+[initial_session]
+command = "systemd-cat --identifier=altura-session altura-session"
+user = "altura"

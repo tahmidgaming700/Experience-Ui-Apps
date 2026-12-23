@@ -1,0 +1,12 @@
+[Unit]
+Description=Start the Altura OS installer in the live session (only with the kernel argument altura.install=1)
+ConditionKernelCommandLine=altura.install=1
+ConditionPathExists=/usr/bin/calamares
+After=greetd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/altura/altura-live-installer
+
+[Install]
+WantedBy=graphical.target

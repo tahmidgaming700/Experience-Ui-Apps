@@ -1,0 +1,9 @@
+#!/bin/sh
+# Start greetd with the live configuration (automatic login of the live user) when the system
+# runs from the live medium (kernel argument boot=live) and the live user still exists;
+# otherwise with the normal login screen.
+set -eu
+if grep -qw 'boot=live' /proc/cmdline && [ -f /etc/greetd/altura-live.toml ] && id altura >/dev/null 2>&1; then
+	exec greetd --config /etc/greetd/altura-live.toml
+fi
+exec greetd --config /etc/greetd/config.toml

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Windows Program (Wine)
+Comment=Run a Windows program with Wine
+Icon=application-x-executable
+Exec=altura-run-windows-app %f
+Terminal=false
+NoDisplay=true
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/x-msdos-program;application/vnd.microsoft.portable-executable;application/x-msi;application/x-ms-installer;application/x-bat;
+Categories=System;Emulator;

@@ -1,0 +1,51 @@
+# Altura OS kernel: options that are enabled (=y/=m) in the Debian base config
+# (see ../kernel.lock) but are allowed to end up disabled in our final .config.
+#
+# scripts/altura/kernel/build.sh runs check-config.py --base-coverage after
+# "make olddefconfig" and FAILS if any other enabled base option is lost, so a
+# lost driver or feature can never go unnoticed. Options that a fragment sets
+# explicitly are checked against the fragment instead and need no line here.
+#
+# Format: one symbol per line, then " # " and the reason. Reviewed 2026-12-23
+# against Debian 6.18.15-1~bpo13+1's config and kernel.org 6.18.70.
+
+# --- Debian-only patches: the symbols do not exist in the kernel.org source ---
+CONFIG_LOCK_DOWN_IN_EFI_SECURE_BOOT # Debian patch; our kernel is not signed for Secure Boot anyway
+CONFIG_SECURITY_PERF_EVENTS_RESTRICT # Debian patch (perf_event_paranoid=3 default); upstream default 2 applies unless a sysctl sets 3
+CONFIG_X86_X32_DISABLED # Debian patch (x32 built but off by default); altura.fragment turns X86_X32_ABI off instead
+CONFIG_INTEL_IOMMU_DEFAULT_ON_INTGPU_OFF # Debian patch; upstream default (Intel IOMMU off unless intel_iommu=on) applies
+
+# --- Renamed in later 6.18.y stable releases (the driver is still built) ---
+CONFIG_LENOVO_WMI_DATA01 # renamed to CONFIG_LENOVO_WMI_CAPDATA (=m in our config)
+
+# --- Depend on Rust, which build.fragment turns off (CONFIG_RUST is checked there) ---
+CONFIG_RUST_IS_AVAILABLE # detected from the build host's toolchain
+CONFIG_RUST_OVERFLOW_CHECKS # needs RUST
+CONFIG_RUST_FW_LOADER_ABSTRACTIONS # needs RUST
+CONFIG_RUST_PHYLIB_ABSTRACTIONS # needs RUST
+CONFIG_AX88796B_RUST_PHY # Rust copy of a PHY driver; the C driver AX88796B_PHY stays =m
+CONFIG_AMCC_QT2025_PHY # Rust-only driver for one 10G PHY (some Tehuti NICs)
+CONFIG_DRM_PANIC_SCREEN_QR_CODE # needs RUST; the panic screen still works without the QR code
+
+# --- Depend on debug info / BTF, which build.fragment turns off (checked there) ---
+CONFIG_DEBUG_INFO_BTF_MODULES # needs DEBUG_INFO_BTF
+CONFIG_DEBUG_INFO_COMPRESSED_NONE # debug info choice, irrelevant without debug info
+CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT # debug info choice, irrelevant without debug info
+CONFIG_PROBE_EVENTS_BTF_ARGS # needs DEBUG_INFO_BTF (tracing convenience)
+CONFIG_FUNCTION_TRACE_ARGS # needs PROBE_EVENTS_BTF_ARGS (tracing convenience)
+CONFIG_SCHED_CLASS_EXT # sched_ext needs DEBUG_INFO_BTF; the normal scheduler is unaffected
+CONFIG_EXT_GROUP_SCHED # needs SCHED_CLASS_EXT
+CONFIG_NET_SCH_BPF # BPF qdiscs need DEBUG_INFO_BTF
+
+# --- Detected from the build host's toolchain (compiler, assembler, linker,
+# pahole, rustc), not choices. A trailing * matches every symbol with that prefix.
+CONFIG_CC_HAS_* # compiler capability probe
+CONFIG_CC_CAN_* # compiler capability probe
+CONFIG_AS_* # assembler capability probe
+CONFIG_LD_CAN_* # linker capability probe
+CONFIG_TOOLCHAIN_HAS_* # toolchain capability probe
+CONFIG_PAHOLE_HAS_* # pahole capability probe
+CONFIG_RUSTC_* # rustc capability probe
+
+# --- Replaced by what altura.fragment enables ---
+CONFIG_FB_SIMPLE # cannot coexist with DRM_SIMPLEDRM, which replaces it (altura.fragment)

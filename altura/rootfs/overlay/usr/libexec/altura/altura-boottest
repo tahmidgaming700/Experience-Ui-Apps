@@ -1,0 +1,134 @@
+#!/bin/sh
+# Altura OS boot test reporter. Started by altura-boottest.service only when the kernel command
+# line contains altura.boottest=1 (the boot test's hidden GRUB entry). Writes one line per check
+# to the first serial port, read by scripts/altura/boottest.py on the host:
+#
+#   ALTURA-BT <key> <value>
+#
+# keys: plymouth_running plymouth_unit (with --early) start kernel cmdline os_release
+#       brand_vendor brand_product brand_logo brand_frames plymouth_theme binderfs flatpak
+#       waydroid_installed systemd_ready failed_units shell_ready shell_alive wine wine32
+#       shell_alive_end done
+# "altura-boottest --early" runs as the unit's ExecStartPre, which the unit orders before
+# plymouth-quit.service: it shows whether the boot splash daemon is really running at that point.
+# Nothing here changes the system except a temporary Wine prefix in /tmp.
+set -u
+TTY=${ALTURA_BT_TTY:-/dev/ttyS0}
+SHELL_TIMEOUT=${ALTURA_BT_SHELL_TIMEOUT:-1800}
+WINE_TIMEOUT=${ALTURA_BT_WINE_TIMEOUT:-1800}
+LIVE_USER=altura
+
+bt() { # bt <key> <value...>: one line, printable characters only
+	k=$1; shift
+	v=$(printf '%s' "$*" | tr -c '[:print:]' ' ' | cut -c1-200)
+	[ -n "$v" ] || v="-"
+	printf '\nALTURA-BT %s %s\n' "$k" "$v" > "$TTY" 2>/dev/null || true
+	echo "ALTURA-BT $k $v"
+}
+json_get() { # json_get <file> <key>
+	python3 -I -c 'import json,sys
+try:
+    v = json.load(open(sys.argv[1])).get(sys.argv[2], "")
+except Exception as e:
+    v = "error:" + type(e).__name__
+print(v if v is not None else "")' "$1" "$2"
+}
+
+if [ "${1:-}" = --early ]; then
+	if plymouth --ping 2>/dev/null; then bt plymouth_running yes; else bt plymouth_running no; fi
+	bt plymouth_unit "$(systemctl show -p ActiveState --value plymouth-start.service 2>/dev/null)/$(systemctl show -p Result --value plymouth-start.service 2>/dev/null)"
+	exit 0
+fi
+
+shell_alive() { # the desktop shell process of the live user is running
+	if pgrep -u "$LIVE_USER" -f 'altura_shell' >/dev/null 2>&1; then echo yes; else echo no; fi
+}
+
+bt start "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+bt kernel "$(uname -r)"
+bt cmdline "$(cat /proc/cmdline)"
+# shellcheck disable=SC1091
+. /etc/os-release 2>/dev/null && bt os_release "${PRETTY_NAME:-?} (ID=${ID:-?})"
+
+# brand boot splash result (written in the initramfs by altura-brandglass)
+i=0
+while [ ! -s /run/altura/brand.json ] && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
+if [ -s /run/altura/brand.json ]; then
+	bt brand_vendor "$(json_get /run/altura/brand.json vendor)"
+	bt brand_product "$(json_get /run/altura/brand.json product)"
+	bt brand_logo "$(json_get /run/altura/brand.json logo_source)"
+	bt brand_frames "$(json_get /run/altura/brand.json frames)"
+else
+	bt brand_vendor missing
+	bt brand_product missing
+	bt brand_logo missing
+fi
+bt plymouth_theme "$(plymouth-set-default-theme 2>/dev/null || echo none)"
+
+# binderfs (needed by Waydroid): mount a private instance and look for binder-control
+d=$(mktemp -d /run/altura-bt-binder.XXXXXX)
+if mount -t binder binder "$d" 2>/dev/null; then
+	if [ -e "$d/binder-control" ]; then bt binderfs ok; else bt binderfs no-binder-control; fi
+	umount "$d"
+else
+	bt binderfs mount-failed
+fi
+rmdir "$d" 2>/dev/null || true
+
+if flatpak remotes --system --columns=name 2>/dev/null | grep -qx flathub; then bt flatpak flathub; else bt flatpak no-flathub; fi
+bt waydroid_installed "$(dpkg-query -W -f '${Version}' waydroid 2>/dev/null || echo no)"
+
+state=$(timeout 1800 systemctl is-system-running --wait 2>/dev/null)
+bt systemd_ready "${state:-timeout}"
+failed=$(systemctl list-units --state=failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd, -)
+bt failed_units "${failed:-none}"
+
+uid=$(id -u "$LIVE_USER" 2>/dev/null || echo 1000)
+ready=/run/user/$uid/altura-shell.ready
+diag() { # diag <reason>: session state to the serial port (ALTURA-LOG lines), for CI logs
+	{
+		echo "== $1"
+		echo "failed units: $(systemctl list-units --state=failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd, -)"
+		loginctl list-sessions --no-legend 2>&1
+		pgrep -a -f 'greetd|labwc|altura|cage|gtkgreet|swaybg|Xwayland' 2>&1
+		ls -la /dev/dri "/run/user/$uid" 2>&1
+		journalctl -b --no-pager -o short-monotonic -u greetd.service -n 40 2>&1
+		journalctl -b --no-pager -o short-monotonic "_UID=$uid" -n 80 2>&1
+	} | tr -c '[:print:]\n' ' ' | cut -c1-300 | sed 's/^/ALTURA-LOG /' > "$TTY" 2>/dev/null || true
+}
+i=0
+next_diag=240
+while [ ! -s "$ready" ] && [ $i -lt "$SHELL_TIMEOUT" ]; do
+	sleep 2
+	i=$((i + 2))
+	if [ $i -ge $next_diag ]; then diag "shell not ready after ${i}s"; next_diag=$((next_diag + 600)); fi
+done
+if [ -s "$ready" ]; then bt shell_ready "$(head -n1 "$ready")"; else bt shell_ready timeout; diag "shell timeout"; fi
+# the ready file stays when the shell crashes later: check the process itself
+sleep 5
+bt shell_alive "$(shell_alive)"
+
+# Windows programs: Wine runs cmd.exe in a throw-away prefix (64-bit, then 32-bit via WoW64).
+# No XDG_RUNTIME_DIR/DISPLAY: Wine runs without a display, so it does not put its "updating the
+# configuration" window on the desktop the boot test is taking screenshots of.
+wp=/tmp/altura-bt-wine
+rm -rf "$wp"
+# Wine refuses a prefix whose directory is not owned by the user
+install -d -o "$LIVE_USER" -g "$LIVE_USER" -m 0700 "$wp"
+wine_run() { # wine_run <program> -> prints output
+	timeout "$WINE_TIMEOUT" runuser -u "$LIVE_USER" -- env HOME="/home/$LIVE_USER" WINEPREFIX="$wp" \
+		WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" \
+		wine "$1" /c echo ALTURA-WINE-OK 2>&1
+}
+if command -v wine >/dev/null 2>&1; then
+	out=$(wine_run cmd)
+	case "$out" in *ALTURA-WINE-OK*) bt wine ok ;; *) bt wine "fail $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')" ;; esac
+	out=$(wine_run 'C:\windows\syswow64\cmd.exe')
+	case "$out" in *ALTURA-WINE-OK*) bt wine32 ok ;; *) bt wine32 "fail $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')" ;; esac
+	timeout 60 runuser -u "$LIVE_USER" -- env WINEPREFIX="$wp" wineserver -k >/dev/null 2>&1 || true
+else
+	bt wine not-installed
+fi
+rm -rf "$wp"
+bt shell_alive_end "$(shell_alive)"
+bt "done" 1

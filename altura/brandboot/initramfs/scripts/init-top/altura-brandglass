@@ -1,0 +1,36 @@
+#!/bin/sh
+# Altura OS: render the brand-aware glass splash pictures into /run/altura before plymouthd starts.
+#
+# init-top runs before init-premount, where Debian's plymouth script starts plymouthd, so the
+# pictures are ready when the theme loads them. /run is the tmpfs that /init moves to the real
+# root, so /run/altura/brand.json is still there after switch_root.
+# Mounts nothing, changes nothing outside /run/altura, never fails the boot.
+
+PREREQ=""
+
+prereqs()
+{
+	echo "${PREREQ}"
+}
+
+case "${1}" in
+	prereqs)
+		prereqs
+		exit 0
+		;;
+esac
+
+# shellcheck disable=SC2013 # the kernel command line is split into words on purpose
+for ARGUMENT in $(cat /proc/cmdline); do
+	case "${ARGUMENT}" in
+		altura.brandglass=0)
+			exit 0
+			;;
+	esac
+done
+
+if [ -x /usr/libexec/altura/altura-brandglass ]; then
+	/usr/libexec/altura/altura-brandglass --quiet --out-dir /run/altura >/dev/null 2>&1 || true
+fi
+
+exit 0

@@ -1,0 +1,341 @@
+name: Altura OS (kernel, image, boot test, release)
+
+# Altura OS 1.0 desktop for x86_64 PCs: Linux kernel built from kernel.org source, Debian 13
+# userland (mmdebstrap), our desktop shell and brand boot splash, live ISO (BIOS + UEFI).
+#
+#   checks    -> unit tests of all components, shellcheck (runs on every trigger)
+#   kernel    -> scripts/altura/kernel/build.sh (+ QEMU smoke test)        [dispatch only]
+#   image     -> build_rootfs.sh + build_iso.sh -> AlturaOS-<v>-x86_64.iso  [dispatch only]
+#   boot-test -> boottest.py: the real ISO in QEMU/KVM, UEFI and BIOS       [dispatch only]
+#   publish   -> GitHub pre-release, only if the boot test passed and the tag is new
+#
+# Nothing here has been run on a real PC; the boot test uses QEMU virtual machines.
+
+on:
+  # A push of this file registers the workflow (so it can be dispatched); it then runs only
+  # the quick checks job.
+  push:
+    paths:
+      - ".github/workflows/altura-os.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish a GitHub pre-release (only if the boot test passes)"
+        type: boolean
+        default: false
+      tag:
+        description: "Release tag (must not exist yet)"
+        type: string
+        default: altura-os-1.0
+
+permissions:
+  contents: read
+
+concurrency:
+  group: altura-os-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  WORK: /mnt/altura
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck gcc make python3-pil python3-yaml \
+            desktop-file-utils libxml2-utils > /dev/null
+          shellcheck --version | head -2
+
+      - name: Component checks (make check)
+        run: |
+          set -euo pipefail
+          make -C altura/shell check
+          make -C altura/brandboot check
+
+      - name: All Altura OS tests
+        env:
+          ALTURA_STRICT: "1"
+        run: python3 -m unittest discover -s tests/altura -v
+
+      - name: shellcheck
+        run: |
+          set -euo pipefail
+          shellcheck scripts/altura/*.sh scripts/altura/kernel/*.sh altura/rootfs/hooks/*.sh
+          shellcheck -s sh altura/rootfs/overlay/usr/libexec/altura/* altura/rootfs/overlay/usr/bin/altura-installer \
+            altura/installer/root/usr/libexec/altura/*
+
+      - name: Publish inputs (tag, notes, no existing tag or release)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          v=$(tr -d ' \n' < altura/VERSION)
+          [[ "$TAG" == "altura-os-$v" ]] || { echo "::error::tag '$TAG' is not altura-os-$v (altura/VERSION)"; exit 1; }
+          grep -qx '> BOOT_TEST_RESULT' "docs/releases/altura-os-$v.md" ||
+            { echo "::error::docs/releases/altura-os-$v.md is missing or lacks the '> BOOT_TEST_RESULT' line"; exit 1; }
+          # an existing git tag (even without a release) would be reused by "gh release create",
+          # which then ignores --target: the release would point at another commit
+          n=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq "map(select(.ref == \"refs/tags/$TAG\")) | length")
+          if [[ "$n" != 0 ]]; then
+            echo "::error::git tag $TAG already exists; publish under a new tag"; exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::release $TAG already exists; publish under a new tag"; exit 1
+          fi
+
+  kernel:
+    needs: checks
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      ALTURA_KERNEL_CACHE: ${{ github.workspace }}/.kernel-dl
+      ALTURA_KERNEL_PGP: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build packages
+        run: |
+          sudo apt-get update -qq
+          mapfile -t deps < <(grep -v -e '^#' -e '^$' scripts/altura/kernel/build-deps.txt)
+          sudo apt-get install -y -qq "${deps[@]}" > /dev/null
+          echo "GCC_VERSION=$(gcc -dumpfullversion)" >> "$GITHUB_ENV"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: altura-kernel-ccache-${{ runner.os }}-gcc${{ env.GCC_VERSION }}-${{ hashFiles('altura/kernel/**') }}
+          restore-keys: |
+            altura-kernel-ccache-${{ runner.os }}-gcc${{ env.GCC_VERSION }}-
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.ALTURA_KERNEL_CACHE }}
+          key: altura-kernel-tarball-${{ hashFiles('altura/kernel/kernel.lock') }}
+
+      - name: Disk space for the kernel build tree (/mnt)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo mkdir -p /mnt/altura-kernel && sudo chown -R "$(id -u):$(id -g)" /mnt/altura-kernel
+          echo "ALTURA_KERNEL_WORKDIR=/mnt/altura-kernel" >> "$GITHUB_ENV"
+          df -h / /mnt
+          free=$(df --output=avail -B1G /mnt/altura-kernel | tail -1 | tr -d ' ')
+          [[ "$free" -ge 12 ]] || { echo "::error::only ${free} GB free on /mnt (the kernel build needs about 6 GB)"; exit 1; }
+
+      - name: Build the kernel (kernel.org source, bindeb-pkg)
+        run: |
+          set -euo pipefail
+          df -h . "$RUNNER_TEMP" "$ALTURA_KERNEL_WORKDIR"
+          ccache -M 2G >/dev/null
+          scripts/altura/kernel/build.sh "$RUNNER_TEMP/kernel-out"
+          ccache -s | head -20 || true
+          ls -l "$RUNNER_TEMP/kernel-out"
+
+      - name: Kernel smoke test (QEMU, UEFI + BIOS)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          scripts/altura/kernel/smoke-test.sh "$(ls "$RUNNER_TEMP"/kernel-out/linux-image-*-altura_*_amd64.deb)" both
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: altura-kernel
+          path: ${{ runner.temp }}/kernel-out/
+          retention-days: 14
+          if-no-files-found: error
+
+  image:
+    needs: kernel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo mkdir -p "$WORK" && sudo chown -R "$(id -u):$(id -g)" "$WORK"
+          df -h / /mnt
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mmdebstrap squashfs-tools xorriso dosfstools mtools gcc make \
+            libc6-dev python3-pil gpg curl > /dev/null
+          mmdebstrap --version; mksquashfs -version | head -1; xorriso -version 2>&1 | head -1
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: altura-kernel
+          path: ${{ env.WORK }}/kernel
+
+      - name: Root file system (mmdebstrap, Debian 13 snapshot)
+        env:
+          ALTURA_KERNEL_DEBS: ${{ env.WORK }}/kernel
+        run: sudo --preserve-env=ALTURA_KERNEL_DEBS scripts/altura/build_rootfs.sh "$WORK/rootfs" "$WORK/iso"
+
+      - name: ISO (squashfs zstd, GRUB BIOS + UEFI, hybrid)
+        run: |
+          sudo TMPDIR="$WORK" scripts/altura/build_iso.sh "$WORK/rootfs" "$WORK/iso"
+          sudo rm -rf "$WORK/rootfs"
+          sudo chown -R "$(id -u):$(id -g)" "$WORK/iso"
+          ls -l "$WORK/iso"; cat "$WORK"/iso/*.iso.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: altura-iso
+          path: ${{ env.WORK }}/iso/
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+
+  boot-test:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 ovmf python3-pil > /dev/null
+          sudo mkdir -p "$WORK" && sudo chown -R "$(id -u):$(id -g)" "$WORK"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: altura-iso
+          path: ${{ env.WORK }}/iso
+
+      - name: Boot the ISO (UEFI with BGRT + fake maker, then BIOS)
+        run: |
+          set -euo pipefail
+          v=$(tr -d ' \n' < altura/VERSION)
+          python3 scripts/altura/boottest.py --iso "$WORK/iso/AlturaOS-$v-x86_64.iso" \
+            --out "$WORK/boot-test" --runs uefi,bios
+          cat "$WORK/boot-test/boot-test.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: altura-boot-test
+          path: ${{ env.WORK }}/boot-test/
+          retention-days: 14
+          if-no-files-found: warn
+
+  publish:
+    needs: [kernel, image, boot-test]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && needs.boot-test.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Tag and release checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          v=$(tr -d ' \n' < altura/VERSION)
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          [[ "$TAG" == "altura-os-$v" ]] || { echo "::error::tag '$TAG' is not altura-os-$v"; exit 1; }
+          n=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq "map(select(.ref == \"refs/tags/$TAG\")) | length")
+          if [[ "$n" != 0 ]]; then
+            echo "::error::git tag $TAG already exists; refusing to reuse it"; exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::release $TAG already exists; refusing to change it"; exit 1
+          fi
+          # room for the ISO, the Debian source packages (several GB) and the release copies
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo mkdir -p "$WORK" && sudo chown -R "$(id -u):$(id -g)" "$WORK"
+          df -h / /mnt
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: altura-kernel
+          path: ${{ env.WORK }}/kernel
+      - uses: actions/download-artifact@v4
+        with:
+          name: altura-iso
+          path: ${{ env.WORK }}/iso
+      - uses: actions/download-artifact@v4
+        with:
+          name: altura-boot-test
+          path: ${{ env.WORK }}/boot-test
+
+      - name: Pristine kernel source (GPL corresponding source)
+        run: |
+          set -euo pipefail
+          url=$(sed -n 's/^url=//p' altura/kernel/kernel.lock)
+          sum=$(sed -n 's/^sha256=//p' altura/kernel/kernel.lock)
+          curl -fsSL --retry 5 -o "$WORK/$(basename "$url")" "$url"
+          echo "$sum  $WORK/$(basename "$url")" | sha256sum -c -
+          echo "KERNEL_TARBALL=$WORK/$(basename "$url")" >> "$GITHUB_ENV"
+
+      - name: Waydroid upstream source (GPL-3.0; the tags of the installed versions)
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK/waydroid-src"
+          read -r -a pins <<< "$(sed -n 's/^waydroid_packages=//p' altura/rootfs/snapshot.txt)"
+          for pin in "${pins[@]}"; do
+            pkg=${pin%%=*} ver=${pin#*=}
+            url=$(sed -n "s/^waydroid_source_${pkg}=//p" altura/rootfs/snapshot.txt)
+            [[ -n "$url" ]] || { echo "::error::no waydroid_source_${pkg} in snapshot.txt"; exit 1; }
+            curl -fsSL --retry 5 -o "$WORK/waydroid-src/${pkg}-${ver}-source.tar.gz" "$url"
+          done
+          ls -l "$WORK/waydroid-src"
+
+      - name: Debian source packages (GPL corresponding source, from the build snapshot)
+        run: |
+          set -euo pipefail
+          sudo TMPDIR="$WORK" scripts/altura/debian_sources.sh \
+            "$WORK/iso/AlturaOS-$VERSION-x86_64.packages.txt" "$WORK/debian-src"
+          sudo chown -R "$(id -u):$(id -g)" "$WORK/debian-src"
+          df -h /mnt
+
+      - name: Assemble release assets and notes
+        run: |
+          set -euo pipefail
+          # the kernel image is inside the ISO; the headers package is published (DKMS modules)
+          rm -f "$WORK"/kernel/linux-image-*.deb
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 scripts/altura/release_assets.py \
+            --repo . --iso-dir "$WORK/iso" --kernel-dir "$WORK/kernel" --boot-test-dir "$WORK/boot-test" \
+            --kernel-tarball "$KERNEL_TARBALL" --waydroid-src-dir "$WORK/waydroid-src" \
+            --debian-src-dir "$WORK/debian-src" --out "$WORK/release" --notes-out "$RUNNER_TEMP/notes.md" \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Publish (pre-release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          n=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq "map(select(.ref == \"refs/tags/$TAG\")) | length")
+          if [[ "$n" != 0 ]]; then
+            echo "::error::git tag $TAG already exists; refusing to reuse it"; exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::release $TAG already exists; refusing to change it"; exit 1
+          fi
+          bash scripts/ci/publish-assets-addonly.sh "$TAG" "Altura OS $VERSION (x86_64 desktop) - pre-release" \
+            "$RUNNER_TEMP/notes.md" "$WORK/release"

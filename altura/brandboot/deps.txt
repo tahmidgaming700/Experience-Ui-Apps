@@ -1,0 +1,7 @@
+# Runtime packages (Debian 13 "trixie") for altura/brandboot in the Altura OS image.
+plymouth
+# Image.Text in the theme (maker name, "Altura OS", password prompt) needs the label plugin
+plymouth-label
+# default font that the plymouth initramfs hook copies for the label plugin
+fonts-dejavu-core
+initramfs-tools

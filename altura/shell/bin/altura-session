@@ -1,0 +1,26 @@
+#!/bin/sh
+# Altura OS desktop session: labwc with the Altura OS configuration in /etc/xdg/labwc.
+# Used by /usr/share/wayland-sessions/altura.desktop (and by autologin setups).
+export XDG_CURRENT_DESKTOP=Altura:labwc:wlroots
+export XDG_SESSION_DESKTOP=altura
+export XDG_SESSION_TYPE=wayland
+# Keyboard layout: the system setting in /etc/default/keyboard (written by the installer and by
+# keyboard-configuration), unless the caller already chose one. labwc passes XKB_DEFAULT_* to xkbcommon.
+kbd_file="${ALTURA_KEYBOARD_FILE:-/etc/default/keyboard}"
+kbd_get() {
+  # value of KEY="value" (or KEY=value) in $kbd_file, quotes removed; last assignment wins
+  sed -n "s/^[[:space:]]*$1=[\"']\{0,1\}\([^\"']*\)[\"']\{0,1\}[[:space:]]*\$/\1/p" "$kbd_file" | tail -n 1
+}
+if [ -r "$kbd_file" ]; then
+  for pair in XKBLAYOUT:XKB_DEFAULT_LAYOUT XKBVARIANT:XKB_DEFAULT_VARIANT \
+              XKBOPTIONS:XKB_DEFAULT_OPTIONS XKBMODEL:XKB_DEFAULT_MODEL; do
+    key=${pair%%:*}; var=${pair#*:}
+    eval "cur=\${$var:-}"
+    if [ -z "$cur" ]; then
+      val=$(kbd_get "$key")
+      if [ -n "$val" ]; then export "$var=$val"; fi
+    fi
+  done
+fi
+if [ -n "${ALTURA_SESSION_PRINT_ENV:-}" ]; then env | grep '^XKB_DEFAULT_' | sort; exit 0; fi
+exec labwc "$@"

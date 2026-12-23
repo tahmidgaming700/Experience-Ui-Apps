@@ -1,0 +1,6 @@
+#!/bin/sh
+# Open the file manager (Super+E). Uses the first one installed.
+for fm in nautilus thunar pcmanfm-qt; do
+  if command -v "$fm" >/dev/null 2>&1; then exec "$fm" "${@:-$HOME}"; fi
+done
+exec xdg-open "${1:-$HOME}"

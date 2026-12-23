@@ -1,0 +1,2 @@
+# Altura OS session startup (labwc runs this with sh). See /usr/bin/altura-session-start.
+altura-session-start >/dev/null 2>&1 &

@@ -1,0 +1,64 @@
+# Runtime packages (Debian 13 "trixie", main) needed by altura-shell, Altura OS Settings and the
+# session it configures. Every name was checked against the trixie amd64 Packages index (13.8).
+# Not listed because it is not in Debian: waydroid (Android app container) - the image pipeline
+# has to add it from the Waydroid repository; altura-install-android-app explains when it is missing.
+
+# compositor and Wayland helpers
+labwc
+xwayland
+swaybg
+swaylock
+swayidle
+wlr-randr
+wlrctl
+grim
+slurp
+wvkbd
+
+# shell runtime (Python 3 + GTK 4 + libadwaita + gtk4-layer-shell + pywayland)
+python3
+python3-gi
+python3-cffi-backend
+python3-pywayland
+gir1.2-glib-2.0
+gir1.2-gtk-4.0
+gir1.2-adw-1
+gir1.2-gdkpixbuf-2.0
+gir1.2-gtk4layershell-1.0
+libgtk4-layer-shell0
+librsvg2-common
+
+# session services the tray and quick settings talk to
+dbus-user-session
+network-manager
+pipewire
+pipewire-pulse
+wireplumber
+brightnessctl
+pkexec
+polkitd
+lxpolkit
+xdg-desktop-portal
+xdg-desktop-portal-wlr
+xdg-desktop-portal-gtk
+libglib2.0-bin
+dconf-gsettings-backend
+gsettings-desktop-schemas
+shared-mime-info
+desktop-file-utils
+xdg-user-dirs
+xdg-utils
+
+# look and feel
+fonts-inter
+papirus-icon-theme
+adwaita-icon-theme
+
+# default apps the keybindings and pins use
+foot
+nautilus
+
+# app support shown in Settings > Apps
+wine
+wine64
+flatpak

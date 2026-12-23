@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Altura OS labwc configuration (installed as /etc/xdg/labwc/rc.xml).
+     Users can override it with ~/.config/labwc/rc.xml. -->
+<labwc_config>
+  <core>
+    <decoration>server</decoration>
+    <gap>0</gap>
+    <adaptiveSync>no</adaptiveSync>
+    <reuseOutputMode>no</reuseOutputMode>
+  </core>
+
+  <placement>
+    <policy>center</policy>
+  </placement>
+
+  <theme>
+    <name>Altura</name>
+    <icon>Papirus-Dark</icon>
+    <fallbackAppIcon>application-x-executable</fallbackAppIcon>
+    <titlebar>
+      <layout>icon:iconify,max,close</layout>
+      <showTitle>yes</showTitle>
+    </titlebar>
+    <cornerRadius>12</cornerRadius>
+    <keepBorder>yes</keepBorder>
+    <dropShadows>yes</dropShadows>
+    <font place="ActiveWindow"><name>Inter</name><size>11</size><weight>bold</weight></font>
+    <font place="InactiveWindow"><name>Inter</name><size>11</size></font>
+    <font place="MenuItem"><name>Inter</name><size>11</size></font>
+    <font place="OnScreenDisplay"><name>Inter</name><size>11</size></font>
+  </theme>
+
+  <windowSwitcher show="yes" preview="yes" outlines="yes" allWorkspaces="no">
+    <fields>
+      <field content="desktop_entry_name" width="30%" />
+      <field content="title" width="70%" />
+    </fields>
+  </windowSwitcher>
+
+  <snapping>
+    <range>10</range>
+    <overlay enabled="yes">
+      <delay inner="300" outer="300" />
+    </overlay>
+    <topMaximize>yes</topMaximize>
+  </snapping>
+
+  <desktops number="1" />
+
+  <focus>
+    <followMouse>no</followMouse>
+    <raiseOnFocus>no</raiseOnFocus>
+  </focus>
+
+  <keyboard>
+    <repeatRate>30</repeatRate>
+    <repeatDelay>400</repeatDelay>
+    <!-- Super alone (on release) opens and closes Start. -->
+    <keybind key="Super_L" onRelease="yes">
+      <action name="Execute" command="altura-shellctl toggle-start" />
+    </keybind>
+    <keybind key="Super_R" onRelease="yes">
+      <action name="Execute" command="altura-shellctl toggle-start" />
+    </keybind>
+    <keybind key="W-s"><action name="Execute" command="altura-shellctl show-start" /></keybind>
+    <keybind key="W-e"><action name="Execute" command="altura-open-files" /></keybind>
+    <keybind key="W-d"><action name="Execute" command="altura-shellctl show-desktop" /></keybind>
+    <keybind key="W-a"><action name="Execute" command="altura-shellctl toggle-quick-settings" /></keybind>
+    <keybind key="W-n"><action name="Execute" command="altura-shellctl toggle-notifications" /></keybind>
+    <keybind key="W-i"><action name="Execute" command="altura-settings" /></keybind>
+    <keybind key="W-l"><action name="Execute" command="altura-shellctl power lock" /></keybind>
+    <keybind key="W-Return"><action name="Execute" command="foot" /></keybind>
+    <keybind key="C-A-t"><action name="Execute" command="foot" /></keybind>
+    <keybind key="C-A-Delete"><action name="Execute" command="altura-shellctl show-start" /></keybind>
+    <!-- Window switching -->
+    <keybind key="A-Tab"><action name="NextWindow" /></keybind>
+    <keybind key="A-S-Tab"><action name="PreviousWindow" /></keybind>
+    <keybind key="A-F4"><action name="Close" /></keybind>
+    <!-- Snapping -->
+    <keybind key="W-Left"><action name="SnapToEdge" direction="left" /></keybind>
+    <keybind key="W-Right"><action name="SnapToEdge" direction="right" /></keybind>
+    <keybind key="W-Up"><action name="Maximize" /></keybind>
+    <keybind key="W-Down">
+      <action name="If">
+        <query maximized="both" />
+        <then><action name="UnMaximize" /></then>
+        <else><action name="Iconify" /></else>
+      </action>
+    </keybind>
+    <keybind key="W-S-Left"><action name="MoveToOutput" direction="left" /></keybind>
+    <keybind key="W-S-Right"><action name="MoveToOutput" direction="right" /></keybind>
+    <keybind key="F11"><action name="ToggleFullscreen" /></keybind>
+    <keybind key="A-space"><action name="ShowMenu" menu="client-menu" /></keybind>
+    <!-- Screenshots (saved to ~/Pictures) -->
+    <keybind key="Print">
+      <action name="Execute" command="sh -c 'mkdir -p ~/Pictures &amp;&amp; grim ~/Pictures/Screenshot-$(date +%Y%m%d-%H%M%S).png'" />
+    </keybind>
+    <keybind key="S-Print">
+      <action name="Execute" command="sh -c 'mkdir -p ~/Pictures &amp;&amp; grim -g &quot;$(slurp)&quot; ~/Pictures/Screenshot-$(date +%Y%m%d-%H%M%S).png'" />
+    </keybind>
+    <!-- Media keys -->
+    <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+" /></keybind>
+    <keybind key="XF86AudioLowerVolume"><action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-" /></keybind>
+    <keybind key="XF86AudioMute"><action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" /></keybind>
+    <keybind key="XF86MonBrightnessUp"><action name="Execute" command="brightnessctl -c backlight set 5%+" /></keybind>
+    <keybind key="XF86MonBrightnessDown"><action name="Execute" command="brightnessctl -c backlight set 5%-" /></keybind>
+  </keyboard>
+
+  <mouse>
+    <default />
+    <doubleClickTime>400</doubleClickTime>
+  </mouse>
+
+  <touch mapToOutput="" mouseEmulation="no" />
+
+  <libinput>
+    <device category="touchpad">
+      <naturalScroll>yes</naturalScroll>
+      <tap>yes</tap>
+      <tapButtonMap>lrm</tapButtonMap>
+      <disableWhileTyping>yes</disableWhileTyping>
+      <scrollMethod>twofinger</scrollMethod>
+    </device>
+    <device category="default">
+      <naturalScroll>no</naturalScroll>
+    </device>
+  </libinput>
+
+</labwc_config>

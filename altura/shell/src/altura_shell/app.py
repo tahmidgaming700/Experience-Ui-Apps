@@ -1,0 +1,400 @@
+"""altura-shell main program."""
+import os
+import signal
+import sys
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gtk4LayerShell as LayerShell  # noqa: E402
+
+from . import APP_ID, VERSION, config, controls, desktopentries, devices, ipc, notifications, power, session, theme  # noqa: E402
+from .toplevels import ToplevelManager  # noqa: E402
+from .ui.base import launch_entry, spawn  # noqa: E402
+from .ui.desktop import Desktop  # noqa: E402
+from .ui.flyouts import CalendarFlyout, NotificationCenter, QuickSettings, Toasts  # noqa: E402
+from .ui.panel import Panel  # noqa: E402
+from .ui.startmenu import StartMenu  # noqa: E402
+
+
+def run_async(argv, callback=None):
+    """Run argv without blocking the UI; callback(returncode, stdout) on completion."""
+    try:
+        proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+    except GLib.Error:
+        if callback:
+            callback(127, "")
+        return
+
+    def done(p, res):
+        try:
+            _ok, out, _err = p.communicate_utf8_finish(res)
+        except GLib.Error:
+            out = ""
+        if callback:
+            callback(p.get_exit_status() if p.get_if_exited() else 1, out or "")
+    proc.communicate_utf8_async(None, None, done)
+
+
+class Shell:
+    def __init__(self, app):
+        self.app = app
+        self.cfg = config.load()
+        self.apps = []
+        self.status = {}
+        self.tablet = False
+        self.osk_proc = None
+        self.css = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self.css,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self._monitors = []
+        self.reload_apps()
+        self.notif_store = notifications.Store()
+        self.notif_server = notifications.Server(self.notif_store, self._notif_added, self._notif_removed)
+        self.desktop = Desktop(self)
+        self.panel = Panel(self)
+        self.start = StartMenu(self)
+        self.quick = QuickSettings(self)
+        self.calendar = CalendarFlyout(self)
+        self.notif_center = NotificationCenter(self)
+        self.toasts = Toasts(self)
+        self.flyouts = [self.start, self.quick, self.calendar, self.notif_center]
+        self.toplevels = ToplevelManager(self._toplevels_changed)
+        self.ipc = ipc.Server(self.handle_command)
+        self.apply_tablet()
+        self.apply_css()
+
+    # ---- startup -------------------------------------------------------------------------------
+    def start_up(self):
+        self.desktop.rebuild()
+        self.desktop.present()
+        self.panel.present()
+        self.start.rebuild()
+        self.toplevels.start()
+        try:
+            self.ipc.start()
+        except OSError as exc:
+            print(f"altura-shell: control socket unavailable: {exc}", file=sys.stderr)
+        self.notif_server.start()
+        self._watch_app_dirs()
+        self._watch_config()
+        self.poll_status()
+        GLib.timeout_add_seconds(5, self._poll_tick)
+        self._schedule_clock()
+        GLib.timeout_add_seconds(10, self._tablet_tick)
+
+    def on_panel_mapped(self):
+        path = session.write_ready()
+        print(f"altura-shell {VERSION}: panel mapped, wrote {path}", file=sys.stderr)
+
+    def monitor_size(self):
+        display = Gdk.Display.get_default()
+        mons = display.get_monitors()
+        if mons.get_n_items() == 0:
+            return None
+        geo = mons.get_item(0).get_geometry()
+        return geo.width, geo.height
+
+    # ---- config / theme ------------------------------------------------------------------------
+    def apply_css(self):
+        css = theme.shell_css(self.cfg["accent"], self.cfg["color_scheme"], self.tablet)
+        try:
+            self.css.load_from_string(css)
+        except AttributeError:
+            self.css.load_from_data(css.encode())
+        settings = Gtk.Settings.get_default()
+        settings.set_property("gtk-application-prefer-dark-theme", self.cfg["color_scheme"] == "dark")
+
+    def update_cfg(self, **changes):
+        config.save_user(changes)
+        self.reload_cfg()
+
+    def reload_cfg(self):
+        old = self.cfg
+        self.cfg = config.load()
+        if old["wallpaper"] != self.cfg["wallpaper"]:
+            self.panel.update_glass()
+        if (old["color_scheme"], old["accent"]) != (self.cfg["color_scheme"], self.cfg["accent"]):
+            session.apply_appearance(self.cfg)
+        self.apply_tablet()
+        self.apply_css()
+        self.panel.rebuild_apps()
+        self.panel.update_clock()
+        self.start.rebuild()
+        self.panel.set_notification_count(len(self.notif_store), self.cfg["do_not_disturb"])
+        if self.quick.visible:
+            self.quick.refresh()
+
+    def _watch_config(self):
+        path = config.user_config_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self._cfg_mon = Gio.File.new_for_path(os.path.dirname(path)).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+        self._cfg_pending = None
+
+        def changed(_m, f, _o, _e):
+            if f.get_basename() != os.path.basename(path):
+                return
+            if self._cfg_pending:
+                GLib.source_remove(self._cfg_pending)
+            self._cfg_pending = GLib.timeout_add(300, self._cfg_fire)
+        self._cfg_mon.connect("changed", changed)
+
+    def _cfg_fire(self):
+        self._cfg_pending = None
+        if config.load() != self.cfg:
+            self.reload_cfg()
+        return False
+
+    # ---- apps ----------------------------------------------------------------------------------
+    def reload_apps(self):
+        self.apps = desktopentries.load_applications()
+
+    def _watch_app_dirs(self):
+        self._app_mons = []
+        self._apps_pending = None
+        for d in desktopentries.xdg_application_dirs():
+            try:
+                os.makedirs(d, exist_ok=True) if d.startswith(os.path.expanduser("~")) else None
+                mon = Gio.File.new_for_path(d).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+            except (GLib.Error, OSError):
+                continue
+            mon.connect("changed", self._apps_changed)
+            self._app_mons.append(mon)
+
+    def _apps_changed(self, *_a):
+        if self._apps_pending:
+            GLib.source_remove(self._apps_pending)
+        self._apps_pending = GLib.timeout_add(1000, self._apps_fire)
+
+    def _apps_fire(self):
+        self._apps_pending = None
+        self.reload_apps()
+        self.start.rebuild()
+        self.panel.rebuild_apps()
+        return False
+
+    def launch(self, entry):
+        if entry is None:
+            return
+        launch_entry(entry)
+        try:
+            self.cfg = dict(self.cfg, usage=config.record_launch(self.cfg.get("usage", {}), entry.id))
+            config.save_user({"usage": self.cfg["usage"]})
+        except OSError:
+            pass
+
+    def open_settings(self, page=None):
+        spawn(["altura-settings"] + ([f"--page={page}"] if page else []))
+
+    def power(self, action):
+        spawn(power.command_for(action))
+
+    def _toplevels_changed(self):
+        self.panel.rebuild_apps()
+
+    # ---- flyouts / ipc -------------------------------------------------------------------------
+    def close_flyouts(self, except_=None):
+        for f in self.flyouts:
+            if f is not except_:
+                f.hide()
+
+    def handle_command(self, cmd):
+        if cmd == "ping":
+            return "pong"
+        if cmd == "version":
+            return VERSION
+        if cmd == "toggle-start":
+            self.start.toggle()
+        elif cmd == "show-start":
+            self.start.show()
+        elif cmd == "hide-start":
+            self.start.hide()
+        elif cmd == "toggle-quick-settings":
+            self.quick.toggle()
+        elif cmd == "toggle-calendar":
+            self.calendar.toggle()
+        elif cmd == "toggle-notifications":
+            self.notif_center.toggle()
+        elif cmd == "show-desktop":
+            self.close_flyouts()
+            self.toplevels.show_desktop()
+        elif cmd == "reload":
+            self.reload_apps()
+            self.reload_cfg()
+            self.desktop.rebuild()
+        elif cmd == "quit":
+            GLib.idle_add(self.app.quit)
+        return "ok"
+
+    # ---- notifications -------------------------------------------------------------------------
+    def _notif_added(self, n):
+        self.panel.set_notification_count(len(self.notif_store), self.cfg["do_not_disturb"])
+        self.toasts.show(n)
+        if self.notif_center.visible:
+            self.notif_center.rebuild()
+
+    def _notif_removed(self, nid):
+        self.panel.set_notification_count(len(self.notif_store), self.cfg["do_not_disturb"])
+        self.toasts.hide(nid)
+        if self.notif_center.visible:
+            self.notif_center.rebuild()
+
+    # ---- status polling ------------------------------------------------------------------------
+    def _poll_tick(self):
+        self.poll_status()
+        return True
+
+    def poll_status(self):
+        def net(rc, out):
+            info = controls.parse_nmcli_devices(out) if rc == 0 else {"kind": "none", "connection": ""}
+            self.status["network_name"] = info["connection"]
+            self.status["network_kind"] = info["kind"]
+            if info["kind"] == "wifi":
+                run_async(controls.nmcli_wifi_signal(), lambda rc2, out2: self._set_net(
+                    info, controls.parse_wifi_signal(out2) if rc2 == 0 else None))
+            else:
+                self._set_net(info, None)
+        run_async(controls.nmcli_status(), net)
+
+        def radio(rc, out):
+            self.status["wifi_available"] = rc == 0
+            self.status["wifi_on"] = rc == 0 and out.strip() == "enabled"
+        run_async(controls.nmcli_wifi_radio(), radio)
+
+        def vol(rc, out):
+            v = controls.parse_wpctl_volume(out) if rc == 0 else None
+            self.status["volume"] = v
+            icon = controls.volume_icon(v[0], v[1]) if v else "audio-volume-muted-symbolic"
+            self.status["volume_icon"] = icon
+            self.panel.set_volume(icon, f"Volume {round(v[0] * 100)}%{' (muted)' if v[1] else ''}" if v
+                                  else "No sound output")
+        run_async(controls.wpctl_get_volume(), vol)
+
+        if devices.backlights():
+            run_async(controls.brightness_get(), lambda rc, out: self.status.__setitem__(
+                "brightness", controls.parse_brightness(out) if rc == 0 else None))
+        else:
+            self.status["brightness"] = None
+        bats = devices.batteries()
+        if bats:
+            b = bats[0]
+            info = dict(b, icon=devices.battery_icon(b["capacity"], b["status"]))
+            self.status["battery"] = info
+            self.panel.set_battery(info)
+        else:
+            self.status["battery"] = None
+            self.panel.set_battery(None)
+
+    def _set_net(self, info, signal_strength):
+        icon = controls.network_icon(info["kind"], signal_strength)
+        tip = {"ethernet": "Wired: ", "wifi": "Wi-Fi: "}.get(info["kind"], "Not connected")
+        self.panel.set_network(icon, tip + (info["connection"] if info["kind"] != "none" else ""))
+
+    def set_wifi(self, on):
+        run_async(controls.nmcli_set_wifi(on), lambda *_a: self.poll_status())
+
+    def set_volume(self, fraction):
+        run_async(controls.wpctl_set_volume(fraction), lambda *_a: self.poll_status())
+
+    def toggle_mute(self):
+        run_async(controls.wpctl_toggle_mute(), lambda *_a: (self.poll_status(), self.quick.refresh()))
+
+    def set_brightness(self, percent):
+        run_async(controls.brightness_set(percent))
+
+    def _schedule_clock(self):
+        self.panel.update_clock()
+        now = GLib.DateTime.new_now_local()
+        GLib.timeout_add(max(200, (60 - now.get_second()) * 1000), self._clock_tick)
+
+    def _clock_tick(self):
+        self._schedule_clock()
+        return False
+
+    # ---- tablet / on-screen keyboard -----------------------------------------------------------
+    def _tablet_tick(self):
+        if self.cfg["tablet_mode"] == "auto":
+            before = self.tablet
+            self.apply_tablet()
+            if before != self.tablet:
+                self.apply_css()
+        return True
+
+    def apply_tablet(self):
+        tablet = devices.tablet_active(self.cfg["tablet_mode"])
+        changed = tablet != self.tablet or not hasattr(self, "_tablet_applied")
+        self._tablet_applied = True
+        self.tablet = tablet
+        if changed:
+            self.panel.set_tablet(tablet)
+            self.start.set_tablet(tablet)
+            self.start.rebuild()
+            self.panel.rebuild_apps()
+            if tablet:
+                self._start_osk()
+            else:
+                self._stop_osk()
+
+    def _start_osk(self):
+        if self.osk_proc is not None and self.osk_proc.poll() is None:
+            return
+        import shutil
+        import subprocess
+        if shutil.which("wvkbd-mobintl") is None:
+            return
+        self.osk_proc = subprocess.Popen(
+            ["wvkbd-mobintl", "--hidden", "-L", "260", "-H", "300", "--bg", "141B3D", "--fg", "2B2F7A",
+             "--fg-sp", "1C2150", "--press", "3D8BFF", "--press-sp", "3D8BFF", "--text", "F4F6FF",
+             "--text-sp", "B8C2E6", "--fn", "Inter 18"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def _stop_osk(self):
+        if self.osk_proc is not None and self.osk_proc.poll() is None:
+            self.osk_proc.terminate()
+        self.osk_proc = None
+
+    def toggle_osk(self):
+        self._start_osk()
+        if self.osk_proc is not None:
+            os.kill(self.osk_proc.pid, signal.SIGRTMIN)
+
+    def shutdown(self):
+        self._stop_osk()
+        self.ipc.stop()
+        session.clear_ready()
+
+
+def main(argv=None):
+    argv = sys.argv if argv is None else argv
+    if "--version" in argv:
+        print(VERSION)
+        return 0
+    # The layer-shell preload is for this process only; nothing the shell launches may inherit it.
+    session.strip_layer_shell_preload()
+    Gtk.init()
+    if not LayerShell.is_supported():
+        print("altura-shell: the compositor does not support wlr-layer-shell (or gtk4-layer-shell was "
+              "not preloaded); run it inside labwc via /usr/bin/altura-shell", file=sys.stderr)
+        return 1
+    app = Gtk.Application(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+    holder = {}
+
+    def activate(a):
+        if "shell" in holder:
+            return
+        a.hold()
+        shell = Shell(a)
+        holder["shell"] = shell
+        shell.start_up()
+
+    def shutdown(_a):
+        if "shell" in holder:
+            holder["shell"].shutdown()
+    app.connect("activate", activate)
+    app.connect("shutdown", shutdown)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
+    return app.run([argv[0]])

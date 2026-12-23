@@ -1,0 +1,21 @@
+/* Altura OS login screen: dark glass card on the Altura OS wallpaper. */
+window {
+    background-image: url("file:///usr/share/altura/wallpapers/altura-glass-dark.jpg");
+    background-size: cover;
+    background-position: center;
+}
+box#body {
+    background-color: rgba(18, 20, 40, 0.62);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 28px;
+    padding: 40px 48px;
+    color: #f2f3ff;
+}
+entry {
+    border-radius: 14px;
+    padding: 8px 12px;
+}
+button {
+    border-radius: 18px;
+    padding: 6px 18px;
+}

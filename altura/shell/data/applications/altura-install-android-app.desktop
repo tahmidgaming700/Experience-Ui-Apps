@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Install Android App
+Comment=Install an Android package (.apk) into Waydroid
+Icon=package-x-generic
+Exec=altura-install-android-app %f
+Terminal=false
+NoDisplay=true
+MimeType=application/vnd.android.package-archive;
+Categories=System;

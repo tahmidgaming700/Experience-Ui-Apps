@@ -1,0 +1,18 @@
+#!/bin/sh
+# Altura OS desktop shell (taskbar, Start menu, tray, notifications, desktop icons).
+# gtk4-layer-shell has to be loaded before libwayland-client, so it is preloaded here, for the shell
+# process only: ALTURA_LAYER_SHELL_PRELOADED tells the shell which entry to remove from LD_PRELOAD
+# before it starts any program (GTK3 apps hang when libgtk-4 is preloaded into them).
+set -e
+if [ -z "${ALTURA_NO_PRELOAD:-}" ]; then
+  for lib in "${ALTURA_LAYER_SHELL_LIB:-}" /usr/lib/x86_64-linux-gnu/libgtk4-layer-shell.so.0 \
+             /usr/lib/aarch64-linux-gnu/libgtk4-layer-shell.so.0 /usr/lib/libgtk4-layer-shell.so.0; do
+    if [ -n "$lib" ] && [ -e "$lib" ]; then
+      LD_PRELOAD="$lib${LD_PRELOAD:+:$LD_PRELOAD}"; export LD_PRELOAD
+      ALTURA_LAYER_SHELL_PRELOADED="$lib"; export ALTURA_LAYER_SHELL_PRELOADED; break
+    fi
+  done
+fi
+PYTHONPATH="${ALTURA_SHELL_LIB:-/usr/lib/altura-shell}${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec "${ALTURA_PYTHON:-python3}" -m altura_shell "$@"

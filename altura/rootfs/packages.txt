@@ -1,0 +1,184 @@
+# Altura OS 1.0 image packages (Debian 13 "trixie"). One package per line, '#' starts a comment.
+# Read by scripts/altura/build_rootfs.sh together with altura/shell/deps.txt and
+# altura/brandboot/deps.txt. Recommends are NOT installed automatically: what the image needs is
+# listed here on purpose. Debian's own kernel (linux-image-*) must never appear here: the image
+# uses the Altura OS kernel built from kernel.org source (altura/kernel).
+
+# --- base system ----------------------------------------------------------------------------
+# (mmdebstrap's "apt" variant installs only Essential packages; the required/important ones a
+# desktop needs are listed here: without "login" there is no /etc/pam.d/login and greetd fails)
+login
+init
+apt-utils
+debconf-i18n
+sensible-utils
+whiptail
+cron
+logrotate
+linux-sysctl-defaults
+netbase
+systemd
+systemd-sysv
+systemd-timesyncd
+libpam-systemd
+libnss-systemd
+dbus
+dbus-user-session
+udev
+kmod
+initramfs-tools
+zstd
+xz-utils
+sudo
+locales
+tzdata
+console-setup
+keyboard-configuration
+ca-certificates
+curl
+wget
+less
+nano
+bash-completion
+procps
+psmisc
+file
+iproute2
+iputils-ping
+usbutils
+pciutils
+dmidecode
+lsb-release
+unzip
+zip
+7zip
+openssh-client
+apt-transport-https
+gnupg
+
+# --- live system (live-boot only; the live user is configured by our own hook) ----------------
+live-boot
+live-boot-initramfs-tools
+live-tools
+uuid-runtime
+rsync
+
+# --- hardware: firmware and CPU microcode (non-free-firmware) --------------------------------
+firmware-linux-free
+firmware-misc-nonfree
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+firmware-brcm80211
+firmware-mediatek
+firmware-libertas
+firmware-amd-graphics
+firmware-intel-graphics
+firmware-nvidia-graphics
+firmware-intel-sound
+firmware-sof-signed
+intel-microcode
+amd64-microcode
+
+# --- graphics -------------------------------------------------------------------------------
+libgl1-mesa-dri
+libglx-mesa0
+libegl-mesa0
+libgles2
+libgl1
+libegl1
+libvulkan1
+mesa-vulkan-drivers
+mesa-va-drivers
+
+# --- networking, bluetooth, sound, power, printing ---------------------------------------------
+network-manager
+wpasupplicant
+iw
+wireless-regdb
+rfkill
+avahi-daemon
+libnss-mdns
+bluez
+blueman
+pipewire-alsa
+libspa-0.2-bluetooth
+alsa-ucm-conf
+alsa-utils
+pavucontrol
+upower
+# Printing: CUPS with cups-browsed, so driverless (IPP Everywhere / AirPrint-style) network
+# printers show up in print dialogs automatically. There is no printer page in Settings yet;
+# the CUPS web interface is at http://localhost:631.
+cups
+cups-browsed
+
+# --- disks and file systems --------------------------------------------------------------------
+udisks2
+gvfs
+gvfs-backends
+ntfs-3g
+exfatprogs
+dosfstools
+mtools
+e2fsprogs
+btrfs-progs
+parted
+cryptsetup
+squashfs-tools
+
+# --- fonts ----------------------------------------------------------------------------------------
+fonts-noto-color-emoji
+fonts-liberation
+
+# --- applications -------------------------------------------------------------------------------
+# Web browser: Firefox ESR (Debian's build, Debian branding), Wayland-native.
+firefox-esr
+gnome-text-editor
+gnome-calculator
+loupe
+celluloid
+papers
+file-roller
+gnome-disk-utility
+wl-clipboard
+at-spi2-core
+xdg-user-dirs-gtk
+# App store for Flatpak apps (Flathub remote is configured system-wide by a hook)
+gnome-software
+gnome-software-plugin-flatpak
+
+# --- Windows programs (Wine 10.0) -----------------------------------------------------------
+# wine32 (i386 multiarch) is included because many Windows installers and programs are 32-bit.
+# 32-bit OpenGL (libgl1-mesa-dri:i386) is not included to keep the image size down.
+wine
+wine64
+wine32:i386
+fonts-wine
+
+# --- login screen for installed systems (greetd + gtkgreet inside cage) --------------------
+greetd
+gtkgreet
+cage
+
+# --- installer (Calamares) ---------------------------------------------------------------------
+calamares
+qt6-wayland
+qt6-svg-plugins
+os-prober
+grub-efi-amd64-bin
+grub-pc-bin
+grub2-common
+efibootmgr
+# grub-pc and grub-efi-amd64 (installed by the installer from /usr/share/altura/installer/debs)
+# depend on ucf; without it dpkg stops and the installation fails (customize_rootfs.sh checks
+# those dependencies at build time).
+ucf
+
+# --- Android apps (Waydroid container) -------------------------------------------------------------
+# From the Waydroid project's apt repository (see snapshot.txt), not from Debian. The Android
+# (LineageOS-based) container images are NOT in the image: Waydroid downloads them on first use,
+# after the user agrees (altura-install-android-app / Settings > Apps).
+# The exact versions of waydroid and its helper libraries are pinned in snapshot.txt
+# (waydroid_packages); build_rootfs.sh installs those versions.
+waydroid

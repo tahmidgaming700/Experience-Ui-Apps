@@ -1,0 +1,14 @@
+# Altura OS defaults for GTK/libadwaita apps. Takes effect after
+#   glib-compile-schemas /usr/share/glib-2.0/schemas
+[org.gnome.desktop.interface]
+color-scheme='prefer-dark'
+gtk-theme='Adwaita-dark'
+icon-theme='Papirus-Dark'
+accent-color='blue'
+font-name='Inter 10'
+document-font-name='Inter 10'
+cursor-theme='Adwaita'
+cursor-size=24
+
+[org.gnome.desktop.wm.preferences]
+button-layout=':minimize,maximize,close'

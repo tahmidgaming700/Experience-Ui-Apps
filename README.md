@@ -327,6 +327,34 @@ notes). It is not made or endorsed by BlissLabs or the Android-x86 project.
 (the ISO's kernel and initrd are started directly; the boot menus are only screenshotted); the
 release notes give its result. Hardware support is the base's.
 
+## Altura OS (x86_64 PCs)
+
+**Altura OS 1.0 Desktop** is a separate, new desktop operating system for 64-bit PCs in the
+Experience UI design language. Unlike Experience Desktop OS it is **not based on Android**: it is a
+Linux system with
+
+- a Linux 6.18.70 longterm kernel that our CI compiles from the unmodified kernel.org source (checked
+  against kernel.org's SHA-256 and signatures, starting from Debian 13's kernel configuration);
+- Debian 13 "trixie" packages for the system and apps, unchanged;
+- our own desktop, `altura-shell` on labwc (taskbar, Start menu, quick settings, notifications,
+  Altura OS Settings, tablet layout);
+- a glass boot animation that shows **the PC maker's own logo**, read at boot from the PC's firmware
+  (ACPI BGRT), with the Altura OS mark when the firmware gives none. No company's logo is in this
+  repository or the ISO;
+- Windows programs through Wine (many work, not all; no anti-cheat games), Android apps through the
+  Waydroid container (it downloads about 1 GB of Android images on first use), Linux apps natively and
+  from Flathub. Apple Mac apps are not supported.
+
+- Release (pre-release, once published): [`altura-os-1.0`](https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/tag/altura-os-1.0),
+  built and published only by GitHub Actions (`.github/workflows/altura-os.yml`).
+- Docs: [release notes](docs/releases/altura-os-1.0.md), [overview](docs/altura/README.md),
+  [install](docs/altura/install.md), [apps](docs/altura/apps.md),
+  [boot splash](docs/altura/boot-splash.md), [phones: research and plan](docs/altura/mobile-plan.md).
+- Source: `altura/` (branding, shell, brandboot, kernel), `scripts/altura/`, `tests/altura/`.
+
+**Not tested on any real PC; only in QEMU virtual machines.** Secure Boot must be off (the kernel is
+self-built and not signed for it). Phones are not part of 1.0.
+
 ## Other projects in this repository
 
 - **Experience Virtual OS** (`apps/experience-virtual-os/`, workflow

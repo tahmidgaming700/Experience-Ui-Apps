@@ -1,0 +1,11 @@
+# Altura OS default applications (XDG_CURRENT_DESKTOP=Altura -> $XDG_CONFIG_DIRS/altura-mimeapps.list)
+[Default Applications]
+application/x-ms-dos-executable=altura-run-windows-app.desktop
+application/x-msdownload=altura-run-windows-app.desktop
+application/x-msdos-program=altura-run-windows-app.desktop
+application/vnd.microsoft.portable-executable=altura-run-windows-app.desktop
+application/x-msi=altura-run-windows-app.desktop
+application/x-ms-installer=altura-run-windows-app.desktop
+application/x-bat=altura-run-windows-app.desktop
+application/vnd.android.package-archive=altura-install-android-app.desktop
+inode/directory=org.gnome.Nautilus.desktop

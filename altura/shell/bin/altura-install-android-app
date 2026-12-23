@@ -1,0 +1,5 @@
+#!/bin/sh
+# Altura OS: altura-install-android-app (see /usr/share/doc/altura-shell/README.md)
+PYTHONPATH="${ALTURA_SHELL_LIB:-/usr/lib/altura-shell}${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec "${ALTURA_PYTHON:-python3}" -c 'import sys; from altura_shell.handlers.android_app import main; sys.exit(main())' "$@"

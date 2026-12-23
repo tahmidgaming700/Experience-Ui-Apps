@@ -1,0 +1,3 @@
+# Altura OS live session only: the live user "altura" may use sudo without a password.
+# The installer deletes this file from installed systems.
+altura ALL=(ALL:ALL) NOPASSWD: ALL

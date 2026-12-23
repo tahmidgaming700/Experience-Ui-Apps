@@ -1,0 +1,11 @@
+# Altura OS session environment (read by labwc at startup).
+XDG_CURRENT_DESKTOP=Altura:labwc:wlroots
+XDG_SESSION_DESKTOP=altura
+XDG_SESSION_TYPE=wayland
+XCURSOR_THEME=Adwaita
+XCURSOR_SIZE=24
+MOZ_ENABLE_WAYLAND=1
+QT_QPA_PLATFORM=wayland;xcb
+ELECTRON_OZONE_PLATFORM_HINT=auto
+SDL_VIDEODRIVER=wayland,x11
+_JAVA_AWT_WM_NONREPARENTING=1

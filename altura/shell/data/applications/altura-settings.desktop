@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Altura OS Settings
+GenericName=Settings
+Comment=Personalise, display, tablet mode, app support and information about this PC
+Icon=preferences-system
+Exec=altura-settings
+Terminal=false
+Categories=Settings;System;GTK;
+Keywords=settings;preferences;wallpaper;display;tablet;about;wine;waydroid;flathub;
+StartupWMClass=os.altura.Settings

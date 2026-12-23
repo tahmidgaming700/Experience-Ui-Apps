@@ -1,0 +1,49 @@
+# Altura OS kernel lock. key=value, one per line, '#' comments.
+# Read by scripts/altura/kernel/build.sh and tests/altura/test_kernel_lock.py.
+#
+# Kernel: newest 6.18.y longterm on https://www.kernel.org/releases.json
+# (checked 2026-12-23: longterm 6.18.70, released 2026-12-20).
+# sha256 copied from kernel.org's sha256sums.asc. Checked on 2026-12-23:
+#  - sha256sums.asc has a good signature by the "Kernel.org checksum autosigner"
+#    key B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1 and lists this sha256;
+#  - linux-6.18.70.tar.sign has a good signature over the uncompressed tarball
+#    by Greg Kroah-Hartman's stable release key
+#    647F28654894E3BD457199BE38DBBDC86092693E;
+#  - the downloaded tarball matches the sha256.
+# Keys were fetched from git.kernel.org pgpkeys.git; their fingerprints were not
+# cross-checked through the web of trust (gpg reports them as "unknown" trust).
+version=6.18.70
+series=6.18
+moniker=longterm
+released=2026-12-20
+url=https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.70.tar.xz
+sha256=92226180b2aebb92a50e71842f84d94d032ac5bbca38adbb9fd975ddeba4c31c
+sha256sums_url=https://cdn.kernel.org/pub/linux/kernel/v6.x/sha256sums.asc
+sha256sums_signer=B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1
+tar_sign_url=https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.70.tar.sign
+tar_signer=647F28654894E3BD457199BE38DBBDC86092693E
+localversion=-altura
+pkgversion=6.18.70-altura1
+#
+# Starting config: /boot/config of Debian's own 6.18 kernel for Debian 13
+# "trixie" (trixie-backports, newest 6.18 there on 2026-12-23: 6.18.15-1~bpo13+1,
+# source package "linux-signed-amd64"; the config is the one Debian built its
+# 6.18 kernel with). A 6.18 base keeps Debian's choices for options that are
+# new or changed since 6.12 (Hyper-V, legacy iptables, new laptop drivers).
+# Checked on 2026-12-23: trixie-backports' InRelease has a good signature by the
+# Debian archive signing keys (debian-archive-keyring 2025.1 from deb.debian.org),
+# it lists the sha256 of main/binary-amd64/Packages.xz, and that index lists
+# the sha256 below for the deb. The snapshot URL is the permanent copy.
+# A verbatim copy of the config is kept in the repo (debian_config_file) so a
+# build does not need to fetch the 167 MB deb; build.sh falls back to the URL
+# when the copy is missing or its sha256 differs.
+debian_config_source=linux-image-6.18.15+deb13-amd64=6.18.15-1~bpo13+1
+debian_config_url=https://snapshot.debian.org/archive/debian/20260315T022902Z/pool/main/l/linux-signed-amd64/linux-image-6.18.15%2Bdeb13-amd64_6.18.15-1~bpo13%2B1_amd64.deb
+debian_config_deb_sha256=d38a7af6260782a47cd615ad717347a528b45f076245b4deabb3f1ecf8459186
+debian_config_member=./boot/config-6.18.15+deb13-amd64
+debian_config_file=altura/kernel/base/config-6.18.15+deb13-amd64
+debian_config_sha256=d12e1597611b889d505e8736def0de45c7d47303d1710fb8ee41b97873c7db96
+#
+# Options of the base config that are enabled there but may end up disabled
+# (each with the reason); build.sh fails on any other one.
+base_dropped_allowlist=altura/kernel/config/base-dropped.allow

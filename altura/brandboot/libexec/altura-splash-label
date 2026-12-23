@@ -1,0 +1,19 @@
+#!/bin/sh
+# Send the maker/model line written by altura-brandglass (/run/altura/plymouth/label.txt) to the
+# running Plymouth splash. The altura-glass theme shows strings that start with "altura-vendor:".
+# Does nothing when Plymouth is not running or there is no label.
+
+LABEL_FILE="${ALTURA_LABEL_FILE:-/run/altura/plymouth/label.txt}"
+
+[ -r "${LABEL_FILE}" ] || exit 0
+command -v plymouth >/dev/null 2>&1 || exit 0
+plymouth --ping >/dev/null 2>&1 || exit 0
+
+# plain shell only: the initramfs may not have head/tr/cut. altura-brandglass writes printable
+# ASCII of at most 64 characters.
+LABEL=""
+IFS= read -r LABEL < "${LABEL_FILE}" || true
+[ -n "${LABEL}" ] || exit 0
+
+plymouth update --status="altura-vendor:${LABEL}" >/dev/null 2>&1 || true
+exit 0

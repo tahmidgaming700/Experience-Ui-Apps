@@ -1,0 +1,10 @@
+# Altura OS login screen (installed systems): greetd runs gtkgreet inside the cage kiosk
+# compositor; after login it starts the Altura OS desktop session (altura-session).
+# The live system uses /etc/greetd/altura-live.toml instead (automatic login), selected by
+# /usr/libexec/altura/greetd-launch.
+[terminal]
+vt = 7
+
+[default_session]
+command = "cage -s -d -- gtkgreet -c altura-session -s /etc/greetd/altura-gtkgreet.css"
+user = "_greetd"

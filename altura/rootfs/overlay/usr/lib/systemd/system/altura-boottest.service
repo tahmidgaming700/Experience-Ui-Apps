@@ -1,0 +1,17 @@
+[Unit]
+Description=Altura OS boot test reporter (runs only with the kernel argument altura.boottest=1)
+ConditionKernelCommandLine=altura.boottest=1
+After=basic.target
+# the --early check must see the boot splash before it is told to quit
+Before=plymouth-quit.service plymouth-quit-wait.service
+
+[Service]
+# simple, not oneshot: the script waits for the end of the boot itself
+Type=simple
+ExecStartPre=-/usr/libexec/altura/altura-boottest --early
+ExecStart=/usr/libexec/altura/altura-boottest
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

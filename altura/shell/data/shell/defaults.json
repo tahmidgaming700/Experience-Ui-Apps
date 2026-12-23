@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "taskbar_pinned": [
+    "org.gnome.Nautilus.desktop",
+    "firefox-esr.desktop",
+    "chromium.desktop",
+    "foot.desktop",
+    "org.codeberg.dnkl.foot.desktop",
+    "altura-settings.desktop"
+  ],
+  "start_pinned": [
+    "org.gnome.Nautilus.desktop",
+    "firefox-esr.desktop",
+    "chromium.desktop",
+    "org.gnome.TextEditor.desktop",
+    "foot.desktop",
+    "org.codeberg.dnkl.foot.desktop",
+    "altura-settings.desktop",
+    "org.gnome.Software.desktop",
+    "org.gnome.Calculator.desktop",
+    "org.gnome.Loupe.desktop",
+    "org.gnome.Papers.desktop",
+    "org.gnome.Evince.desktop",
+    "vlc.desktop",
+    "org.gnome.Totem.desktop",
+    "libreoffice-startcenter.desktop",
+    "gimp.desktop",
+    "org.gnome.Characters.desktop",
+    "org.gnome.SystemMonitor.desktop",
+    "org.gnome.DiskUtility.desktop"
+  ],
+  "accent": "sky",
+  "color_scheme": "dark",
+  "tablet_mode": "auto",
+  "wallpaper": "/usr/share/altura/wallpapers/altura-glass-dark.jpg",
+  "clock_24h": true,
+  "do_not_disturb": false
+}

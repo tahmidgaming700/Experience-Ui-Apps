@@ -1,0 +1,23 @@
+#!/bin/sh
+# Started from /etc/xdg/labwc/autostart. Brings up the session helpers, then keeps the shell
+# running (restarts it if it crashes, at most 5 times a minute).
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE \
+  XDG_SESSION_DESKTOP LABWC_PID >/dev/null 2>&1 || true
+altura-shellctl apply-appearance >/dev/null 2>&1 &
+altura-shellctl wallpaper >/dev/null 2>&1
+altura-shellctl apply-display >/dev/null 2>&1 &
+if command -v lxpolkit >/dev/null 2>&1; then lxpolkit >/dev/null 2>&1 & fi
+if command -v swayidle >/dev/null 2>&1; then
+  swayidle -w timeout 600 'altura-shellctl power lock' before-sleep 'altura-shellctl power lock' \
+    >/dev/null 2>&1 &
+fi
+crashes=0
+window_start=$(date +%s)
+while :; do
+  altura-shell && break
+  now=$(date +%s)
+  if [ $((now - window_start)) -gt 60 ]; then crashes=0; window_start=$now; fi
+  crashes=$((crashes + 1))
+  [ "$crashes" -ge 5 ] && { echo "altura-session-start: shell keeps crashing, giving up" >&2; break; }
+  sleep 1
+done

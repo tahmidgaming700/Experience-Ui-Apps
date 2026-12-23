@@ -1,0 +1,113 @@
+# Altura OS kernel: feature fragment.
+#
+# Merged on top of Debian's 6.18 amd64 config for Debian 13 "trixie" (see
+# ../kernel.lock) with
+# scripts/kconfig/merge_config.sh, then "make olddefconfig". Every line below is
+# REQUIRED: scripts/altura/kernel/build.sh fails if any of them is not in the
+# final .config exactly as written ("is not set" lines: the symbol must not be
+# enabled). Everything not listed keeps Debian's broad hardware coverage.
+
+# --- Name -------------------------------------------------------------------
+CONFIG_LOCALVERSION="-altura"
+# CONFIG_LOCALVERSION_AUTO is not set
+
+# --- Android app container (Waydroid) ----------------------------------------
+# Built in, so Waydroid works without loading anything. No static /dev/binder*
+# devices: Waydroid mounts binderfs and creates its own.
+CONFIG_ANDROID_BINDER_IPC=y
+CONFIG_ANDROID_BINDERFS=y
+CONFIG_ANDROID_BINDER_DEVICES=""
+
+# --- Brand boot splash (altura-brandglass) -----------------------------------
+# ACPI BGRT exposes the PC firmware's own boot logo in /sys/firmware/acpi/bgrt;
+# DMI gives the maker/product names in /sys/class/dmi/id.
+CONFIG_ACPI=y
+CONFIG_ACPI_BGRT=y
+CONFIG_DMI=y
+CONFIG_DMIID=y
+CONFIG_DMI_SYSFS=y
+
+# --- Early graphics for Plymouth ---------------------------------------------
+# The EFI/VESA framebuffer is handed to simpledrm (a DRM device from the first
+# second of boot), efifb stays as a fallback for framebuffer formats simpledrm
+# cannot use. Needs DRM built in.
+CONFIG_EFI=y
+CONFIG_EFI_STUB=y
+CONFIG_SYSFB=y
+CONFIG_SYSFB_SIMPLEFB=y
+CONFIG_DRM=y
+CONFIG_DRM_SIMPLEDRM=y
+CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_FB=y
+CONFIG_FB_EFI=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+
+# --- GPU drivers (modules, loaded by udev) -----------------------------------
+CONFIG_DRM_I915=m
+CONFIG_DRM_XE=m
+CONFIG_DRM_AMDGPU=m
+CONFIG_DRM_NOUVEAU=m
+CONFIG_DRM_VIRTIO_GPU=m
+CONFIG_DRM_BOCHS=m
+CONFIG_DRM_QXL=m
+CONFIG_DRM_VMWGFX=m
+
+# --- Live boot from the ISO --------------------------------------------------
+CONFIG_SQUASHFS=y
+CONFIG_SQUASHFS_XZ=y
+CONFIG_SQUASHFS_ZSTD=y
+CONFIG_OVERLAY_FS=y
+CONFIG_BLK_DEV_LOOP=y
+CONFIG_ISO9660_FS=y
+CONFIG_JOLIET=y
+CONFIG_ZISOFS=y
+
+# --- Common PC hardware (kept as Debian ships it: modules) -------------------
+CONFIG_IWLWIFI=m
+CONFIG_IWLMVM=m
+CONFIG_E1000E=m
+CONFIG_BLK_DEV_NVME=m
+CONFIG_SATA_AHCI=m
+CONFIG_USB_XHCI_HCD=m
+CONFIG_USB_STORAGE=m
+CONFIG_SND_HDA_INTEL=m
+CONFIG_HID_MULTITOUCH=m
+CONFIG_I2C_HID_ACPI=m
+CONFIG_VIRTIO_BLK=m
+CONFIG_VIRTIO_NET=m
+
+# --- Pinned from Debian's 6.18 config ------------------------------------------
+# Debian's choices, repeated here so that a later base config can never drop
+# them silently (all were lost once with a 6.12 base: HYPERV became a bool in
+# 6.18, legacy iptables moved behind NETFILTER_XTABLES_LEGACY in 6.17, the
+# drivers below are new since 6.13). build.sh also fails on any other enabled
+# base option that gets lost (see base-dropped.allow).
+# Hyper-V guests (Windows' built-in VMs): bus, disk, network, input, display.
+CONFIG_HYPERV=y
+CONFIG_HYPERV_VMBUS=y
+CONFIG_HYPERV_STORAGE=m
+CONFIG_HYPERV_NET=m
+CONFIG_HYPERV_KEYBOARD=m
+CONFIG_HID_HYPERV_MOUSE=m
+CONFIG_DRM_HYPERV=m
+CONFIG_HYPERV_UTILS=m
+CONFIG_HYPERV_BALLOON=m
+CONFIG_PCI_HYPERV=y
+# iptables-legacy / ip6tables-legacy keep working next to the nftables backend.
+CONFIG_NETFILTER_XTABLES_LEGACY=y
+CONFIG_IP_NF_IPTABLES_LEGACY=m
+CONFIG_IP6_NF_IPTABLES_LEGACY=m
+# Intel Wi-Fi 7 cards (MLD op-mode), Intel Touch Host Controller touchpads and
+# touchscreens, Realtek USB Wi-Fi, NT synchronisation primitives (Wine).
+CONFIG_IWLMLD=m
+CONFIG_INTEL_THC_HID=m
+CONFIG_RTW88_8821AU=m
+CONFIG_RTW89_8852BU=m
+CONFIG_NTSYNC=m
+
+# --- x32 ABI off ----------------------------------------------------------------
+# Debian builds x32 support but disables it at run time with a Debian-only patch
+# (X86_X32_DISABLED, not in the kernel.org source). Without that patch the only
+# way to keep it off by default is not to build it. Normal 64-bit and 32-bit
+# (i386, used by 32-bit Windows programs in Wine) programs are not affected.
+# CONFIG_X86_X32_ABI is not set

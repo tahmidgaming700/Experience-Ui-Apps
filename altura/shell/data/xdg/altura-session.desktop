@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Altura OS
+Comment=The Altura OS desktop (labwc + altura-shell)
+Exec=altura-session
+Type=Application
+DesktopNames=Altura;labwc;wlroots

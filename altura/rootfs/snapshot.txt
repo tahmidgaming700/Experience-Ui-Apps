@@ -1,0 +1,43 @@
+# Altura OS 1.0 package sources (read by scripts/altura/build_rootfs.sh).
+# Every Debian package in the image comes from this snapshot.debian.org timestamp, so a rebuild
+# installs the same versions, and the matching source packages stay downloadable from the same
+# snapshot (GPL source availability). Set ALTURA_MIRROR=deb.debian.org to build from the live
+# Debian mirrors instead (faster when snapshot.debian.org is slow; versions may then be newer).
+timestamp=20261222T000000Z
+suite=trixie
+components=main contrib non-free-firmware
+architectures=amd64 i386
+snapshot_debian=https://snapshot.debian.org/archive/debian/20261222T000000Z
+snapshot_security=https://snapshot.debian.org/archive/debian-security/20261222T000000Z
+mirror_debian=https://deb.debian.org/debian
+mirror_security=https://security.debian.org/debian-security
+# The archive keyring used to verify the downloads: debian-archive-keyring 2025.1 (trixie),
+# the same bytes on snapshot.debian.org and deb.debian.org (checked 2026-12-23).
+keyring_deb=pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb
+keyring_sha256=9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac
+# Waydroid is not in Debian; it comes from the Waydroid project's apt repository (suite
+# "trixie" exists there). Only the waydroid package and its helpers are installed; the Android
+# (LineageOS-based) container images are NOT included and are downloaded on first use.
+waydroid_repo=https://repo.waydro.id/
+waydroid_suite=trixie
+waydroid_key=keys/waydroid.gpg
+waydroid_key_sha256=71fe05d735c812e15fe229bf10106b02b62561be8aa5280d63a58e25a5c0c5e2
+waydroid_key_fingerprint=7CE0331F71E0A238BB1002D70E406D181DCEE19C
+# Exact versions installed from that repository (it keeps older versions), and the SHA-256 of
+# each .deb as listed in its signed index on 2026-12-23. build_rootfs.sh installs these versions
+# and stops if the repository lists other bytes for them. To update: change the version and the
+# sha256 together (from https://repo.waydro.id/dists/trixie/main/binary-all/Packages).
+waydroid_packages=waydroid=1.6.3 libgbinder=1.1.45 libglibutil=1.0.80 python3-gbinder=1.3.1
+waydroid_sha256_waydroid=4e21e4d39ee2eadde4a4a18b00e1d602ac4fa211de542d411a350467263bf93e
+waydroid_sha256_libgbinder=0cf804b2074389e0d0ef4b99e22dd1e6e366a29fbfe67abad7e62de4b99b6ec4
+waydroid_sha256_libglibutil=b2cc1466cf836bec1c542602d6fe4778c7aee9f4ef014699cdd7145d321f869f
+waydroid_sha256_python3-gbinder=fdc51bad01c9e41b939e5968b2f44130360c500c9abe03cb7ba0079fa0d1f816
+# Upstream source of those packages (GPL-3.0 waydroid, BSD-3-Clause helpers): the git tags that
+# match the package versions. The publish job attaches these tarballs to the release.
+waydroid_source_waydroid=https://github.com/waydroid/waydroid/archive/refs/tags/1.6.3.tar.gz
+waydroid_source_libgbinder=https://github.com/mer-hybris/libgbinder/archive/refs/tags/1.1.45.tar.gz
+waydroid_source_libglibutil=https://github.com/sailfishos/libglibutil/archive/refs/tags/1.0.80.tar.gz
+waydroid_source_python3-gbinder=https://github.com/waydroid/gbinder-python/archive/refs/tags/1.3.1.tar.gz
+# Flathub remote, configured system-wide (no apps preinstalled).
+flathub_repo_file=flatpak/flathub.flatpakrepo
+flathub_key_fingerprint=6E5C05D979C76DAF93C081354184DD4D907A7CAE

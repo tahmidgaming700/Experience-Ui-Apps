@@ -1,0 +1,10 @@
+#!/bin/sh
+# "Install Altura OS" boot entry (altura.install=1): wait until the live desktop is up, then
+# open the installer on it.
+set -eu
+uid=$(id -u altura 2>/dev/null || echo 1000)
+i=0
+while [ ! -s "/run/user/$uid/altura-shell.ready" ] && [ $i -lt 900 ]; do sleep 2; i=$((i + 2)); done
+sock=$(find "/run/user/$uid" -maxdepth 1 -name 'wayland-[0-9]' -type s 2>/dev/null | sort | head -n1)
+[ -n "$sock" ] || { echo "altura-live-installer: no Wayland session found" >&2; exit 1; }
+exec /usr/bin/altura-installer --as-root --wayland-socket "$sock"

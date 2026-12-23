@@ -1,0 +1,51 @@
+#!/bin/sh
+# initramfs-tools hook: Altura OS brand-aware glass boot splash.
+# Copies altura-brandglass, the label helper, the Altura OS mark (fallback logo) and, when
+# altura-glass is the active Plymouth theme, the theme itself into the initramfs.
+set -e
+
+PREREQ=""
+
+prereqs()
+{
+	echo "${PREREQ}"
+}
+
+case "${1}" in
+	prereqs)
+		prereqs
+		exit 0
+		;;
+esac
+
+# shellcheck source=/dev/null
+. /usr/share/initramfs-tools/hook-functions
+
+BIN=/usr/libexec/altura/altura-brandglass
+LABEL=/usr/libexec/altura/altura-splash-label
+MARK=/usr/share/altura/brandboot/altura-mark.png
+THEMES=/usr/share/plymouth/themes
+
+if [ ! -x "${BIN}" ]; then
+	echo "W: altura-brandglass: ${BIN} missing, the boot splash will use its static pictures."
+	exit 0
+fi
+
+copy_exec "${BIN}"
+[ -x "${LABEL}" ] && copy_exec "${LABEL}"
+if [ -f "${MARK}" ]; then
+	copy_file image "${MARK}" || true
+fi
+
+# The plymouth hook copies the active theme directory; do the same here so the order of the
+# two hooks does not matter. Nothing is copied when another theme is active.
+THEME=""
+if [ -x /usr/sbin/plymouth-set-default-theme ]; then
+	THEME="$(/usr/sbin/plymouth-set-default-theme 2>/dev/null || true)"
+fi
+if [ "${THEME}" = "altura-glass" ] && [ -d "${THEMES}/altura-glass" ]; then
+	mkdir -p "${DESTDIR}${THEMES}"
+	cp -R "${THEMES}/altura-glass" "${DESTDIR}${THEMES}"
+fi
+
+exit 0

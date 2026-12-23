@@ -1,0 +1,562 @@
+# Altura OS "altura-glass" boot splash (Plymouth script plugin).
+#
+# The pictures are rendered at boot by altura-brandglass into /run/altura/plymouth: the PC maker's own
+# firmware boot logo (ACPI BGRT) on a frosted glass card, or the Altura OS mark when the firmware has no
+# logo. When those files are missing the theme uses its own copies in static/ (rendered with the Altura OS
+# mark when the theme was installed), and keeps looking for the generated files for a few seconds in case
+# they appear after plymouthd started.
+#
+# Image paths are relative to ImageDir (this theme's directory), so the generated files are reached with
+# a path that climbs back to the root directory.
+
+global.dyn_dir = "../../../../../run/altura/plymouth/";
+global.static_dir = "static/";
+
+global.tick = 0;            # refresh counter (50 per second)
+global.using_dyn = 0;       # 1 when the generated pictures are in use
+global.mode = Plymouth.GetMode();
+global.state = "normal";    # normal | password | question
+global.progress_target = 0;
+global.progress_shown = 0;
+global.progress_drawn_w = -1;
+global.sheen_count = 0;
+global.status_text = "";
+global.message_text = "";
+global.intro_start = 0;
+global.logo_is_firmware = 0;
+global.bullets = [];
+global.sheen_img = [];
+
+Window.SetBackgroundTopColor(0.067, 0.090, 0.208);
+Window.SetBackgroundBottomColor(0.020, 0.027, 0.059);
+
+# ---------------------------------------------------------------------------------------------------------
+# loading
+
+fun load_from(dir, name)
+{
+  return Image(dir + name);
+}
+
+fun load_set(dir)
+{
+  local.set = [];
+  local.set.sheen = [];
+  local.set.background = load_from(dir, "background.png");
+  local.set.card = load_from(dir, "card.png");
+  local.set.logo = load_from(dir, "logo.png");
+  local.set.mark = load_from(dir, "mark.png");
+  local.set.entry = load_from(dir, "entry.png");
+  local.set.bullet = load_from(dir, "bullet.png");
+  local.set.track = load_from(dir, "progress-track.png");
+  local.set.fill = load_from(dir, "progress-fill.png");
+  local.set.firmware = load_from(dir, "source-bgrt.png");
+  local.set.layout = load_from(dir, "layout.png");
+  local.set.sheen_count = 0;
+  for (local.i = 0; local.i < 60; local.i++)
+    {
+      if (local.i < 10)
+        local.name = "sheen-0" + local.i + ".png";
+      else
+        local.name = "sheen-" + local.i + ".png";
+      local.img = load_from(dir, local.name);
+      if (!local.img)
+        break;
+      local.set.sheen[local.i] = local.img;
+      local.set.sheen_count = local.i + 1;
+    }
+  return local.set;
+}
+
+fun try_dynamic()
+{
+  local.set = load_set(global.dyn_dir);
+  if (local.set.background && local.set.card)
+    {
+      global.pics = local.set;
+      global.using_dyn = 1;
+      return 1;
+    }
+  return 0;
+}
+
+if (!try_dynamic())
+  {
+    global.pics = load_set(global.static_dir);
+    global.using_dyn = 0;
+  }
+
+# ---------------------------------------------------------------------------------------------------------
+# sprites
+
+global.bg_sprite = Sprite();
+global.bg_sprite.SetZ(-100);
+global.card_sprite = Sprite();
+global.card_sprite.SetZ(10);
+global.logo_sprite = Sprite();
+global.logo_sprite.SetZ(20);
+global.sheen_sprite = Sprite();
+global.sheen_sprite.SetZ(30);
+global.vendor_sprite = Sprite();
+global.vendor_sprite.SetZ(20);
+global.track_sprite = Sprite();
+global.track_sprite.SetZ(20);
+global.fill_sprite = Sprite();
+global.fill_sprite.SetZ(21);
+global.mark_sprite = Sprite();
+global.mark_sprite.SetZ(20);
+global.word_sprite = Sprite();
+global.word_sprite.SetZ(20);
+global.status_sprite = Sprite();
+global.status_sprite.SetZ(20);
+global.message_sprite = Sprite();
+global.message_sprite.SetZ(20);
+global.entry_sprite = Sprite();
+global.entry_sprite.SetZ(40);
+global.prompt_sprite = Sprite();
+global.prompt_sprite.SetZ(40);
+global.answer_sprite = Sprite();
+global.answer_sprite.SetZ(41);
+global.caps_sprite = Sprite();
+global.caps_sprite.SetZ(40);
+global.bullet_count = 0;
+
+fun scale_img(img, k)
+{
+  if (!img)
+    return img;
+  if (k > 0.98 && k < 1.02)
+    return img;
+  local.w = Math.Int(img.GetWidth() * k + 0.5);
+  local.h = Math.Int(img.GetHeight() * k + 0.5);
+  if (local.w < 1)
+    local.w = 1;
+  if (local.h < 1)
+    local.h = 1;
+  return img.Scale(local.w, local.h);
+}
+
+fun font(size, bold)
+{
+  local.pt = Math.Int(size * global.u + 0.5);
+  if (local.pt < 8)
+    local.pt = 8;
+  if (bold)
+    return "Sans Bold " + local.pt;
+  return "Sans " + local.pt;
+}
+
+fun text_img(str, alpha, size, bold)
+{
+  if (!str || str == "")
+    return NULL;
+  return Image.Text(str, 0.957, 0.965, 1.0, alpha, font(size, bold));
+}
+
+fun center_x(sprite, img, cx)
+{
+  if (img)
+    sprite.SetX(cx - img.GetWidth() / 2);
+}
+
+fun layout()
+{
+  global.W = Window.GetWidth();
+  global.H = Window.GetHeight();
+  global.X0 = Window.GetX();
+  global.Y0 = Window.GetY();
+  if (!global.W || global.W < 1)
+    global.W = 1024;
+  if (!global.H || global.H < 1)
+    global.H = 768;
+
+  local.bgw = 1920;
+  local.bgh = 1080;
+  if (global.pics.background)
+    {
+      local.bgw = global.pics.background.GetWidth();
+      local.bgh = global.pics.background.GetHeight();
+    }
+  # k: how much the pictures must grow or shrink to fit this window
+  global.k = Math.Min(global.W / local.bgw, global.H / local.bgh);
+  # u: 1.0 on a 1920x1080 window
+  global.u = Math.Min(global.W / 1920, global.H / 1080);
+
+  if (global.pics.background)
+    {
+      if (global.pics.background.GetWidth() == global.W && global.pics.background.GetHeight() == global.H)
+        global.bg_img = global.pics.background;
+      else
+        global.bg_img = global.pics.background.Scale(global.W, global.H);
+    }
+  global.bg_sprite.SetImage(global.bg_img);
+  global.bg_sprite.SetPosition(global.X0, global.Y0, -100);
+
+  global.card_img = scale_img(global.pics.card, global.k);
+  global.logo_img = scale_img(global.pics.logo, global.k);
+  global.mark_img = scale_img(global.pics.mark, global.k);
+  global.entry_img = scale_img(global.pics.entry, global.k);
+  global.bullet_img = scale_img(global.pics.bullet, global.k);
+  global.track_img = scale_img(global.pics.track, global.k);
+  global.fill_img = scale_img(global.pics.fill, global.k);
+  global.sheen_count = global.pics.sheen_count;
+  for (local.i = 0; local.i < global.sheen_count; local.i++)
+    global.sheen_img[local.i] = scale_img(global.pics.sheen[local.i], global.k);
+  global.logo_is_firmware = 0;
+  if (global.pics.firmware)
+    global.logo_is_firmware = 1;
+
+  # The card's centre sits where the firmware drew its logo (altura-brandglass says where, as the width
+  # of layout.png in 1/1000 of the height), else at 38.2 %, where firmware usually centres it.
+  global.center_y = 0.382;
+  if (global.pics.layout)
+    {
+      local.r = global.pics.layout.GetWidth() / 1000;
+      if (local.r >= 0.3 && local.r <= 0.6)
+        global.center_y = local.r;
+    }
+  global.cx = global.X0 + global.W / 2;
+  global.cy = global.Y0 + global.H * global.center_y;
+  global.card_body_h = 372 * global.u;
+  if (global.card_img)
+    {
+      global.card_body_h = global.card_img.GetHeight() * 372 / 492;
+      global.card_sprite.SetImage(global.card_img);
+      global.card_sprite.SetX(global.cx - global.card_img.GetWidth() / 2);
+      global.card_sprite.SetY(global.cy - global.card_img.GetHeight() / 2);
+      global.sheen_sprite.SetX(global.cx - global.card_img.GetWidth() / 2);
+      global.sheen_sprite.SetY(global.cy - global.card_img.GetHeight() / 2);
+    }
+  if (global.logo_img)
+    {
+      global.logo_sprite.SetImage(global.logo_img);
+      global.logo_sprite.SetX(Math.Int(global.cx - global.logo_img.GetWidth() / 2));
+      global.logo_sprite.SetY(Math.Int(global.cy - global.logo_img.GetHeight() / 2));
+    }
+  global.card_bottom = global.cy + global.card_body_h / 2;
+
+  # progress bar below the card
+  global.bar_y = global.card_bottom + 92 * global.u;
+  if (global.track_img)
+    {
+      global.track_sprite.SetImage(global.track_img);
+      global.track_sprite.SetX(Math.Int(global.cx - global.track_img.GetWidth() / 2));
+      global.track_sprite.SetY(Math.Int(global.bar_y));
+      global.fill_sprite.SetX(Math.Int(global.cx - global.track_img.GetWidth() / 2));
+      global.fill_sprite.SetY(Math.Int(global.bar_y));
+    }
+  global.progress_drawn_w = -1;
+
+  # "Altura OS" with the mark, at the bottom
+  global.word_img = text_img("Altura OS", 0.92, 15, 1);
+  global.word_sprite.SetImage(global.word_img);
+  local.word_w = 0;
+  local.mark_w = 0;
+  local.gap = 12 * global.u;
+  if (global.word_img)
+    local.word_w = global.word_img.GetWidth();
+  if (global.mark_img)
+    local.mark_w = global.mark_img.GetWidth();
+  local.total = local.word_w + local.mark_w + local.gap;
+  local.base_y = global.Y0 + global.H - 74 * global.u;
+  if (global.mark_img)
+    {
+      global.mark_sprite.SetImage(global.mark_img);
+      global.mark_sprite.SetX(Math.Int(global.cx - local.total / 2));
+      global.mark_sprite.SetY(Math.Int(local.base_y - global.mark_img.GetHeight() / 2));
+    }
+  if (global.word_img)
+    {
+      global.word_sprite.SetX(Math.Int(global.cx - local.total / 2 + local.mark_w + local.gap));
+      global.word_sprite.SetY(Math.Int(local.base_y - global.word_img.GetHeight() / 2));
+    }
+
+  # password / question entry
+  if (global.entry_img)
+    {
+      global.entry_sprite.SetImage(global.entry_img);
+      global.entry_x = global.cx - global.entry_img.GetWidth() / 2;
+      global.entry_y = global.card_bottom + 96 * global.u - global.entry_img.GetHeight() / 2;
+      global.entry_sprite.SetX(Math.Int(global.entry_x));
+      global.entry_sprite.SetY(Math.Int(global.entry_y));
+    }
+  set_status(global.status_text);
+  set_message(global.message_text);
+  refresh_state();
+}
+
+# ---------------------------------------------------------------------------------------------------------
+# texts
+
+fun set_status(str)
+{
+  global.status_text = str;
+  global.status_img = text_img(str, 0.78, 12, 0);
+  global.status_sprite.SetImage(global.status_img);
+  if (global.status_img)
+    {
+      global.status_sprite.SetX(Math.Int(global.cx - global.status_img.GetWidth() / 2));
+      global.status_sprite.SetY(Math.Int(global.card_bottom + 40 * global.u));
+    }
+}
+
+fun set_message(str)
+{
+  global.message_text = str;
+  global.message_img = text_img(str, 0.85, 12, 0);
+  global.message_sprite.SetImage(global.message_img);
+  if (global.message_img)
+    {
+      global.message_sprite.SetX(Math.Int(global.cx - global.message_img.GetWidth() / 2));
+      global.message_sprite.SetY(Math.Int(global.Y0 + global.H * 0.80));
+    }
+}
+
+fun mode_label()
+{
+  if (global.mode == "shutdown")
+    return "Shutting down";
+  if (global.mode == "reboot")
+    return "Restarting";
+  if (global.mode == "updates" || global.mode == "system-upgrade")
+    return "Installing updates";
+  if (global.mode == "firmware-upgrade")
+    return "Updating firmware";
+  if (global.mode == "system-reset")
+    return "Resetting";
+  return "";
+}
+
+fun show_progress_bar()
+{
+  if (global.state != "normal")
+    return 0;
+  if (global.mode == "boot" || global.mode == "updates" || global.mode == "system-upgrade" || global.mode == "firmware-upgrade")
+    return 1;
+  return 0;
+}
+
+fun refresh_state()
+{
+  local.bar = show_progress_bar();
+  global.track_sprite.SetOpacity(local.bar * 0.999);
+  global.fill_sprite.SetOpacity(local.bar * 0.999);
+  if (global.state == "normal")
+    {
+      global.entry_sprite.SetOpacity(0);
+      global.prompt_sprite.SetOpacity(0);
+      global.answer_sprite.SetOpacity(0);
+      global.caps_sprite.SetOpacity(0);
+      for (local.i = 0; local.i < global.bullet_count; local.i++)
+        global.bullets[local.i].SetOpacity(0);
+      global.status_sprite.SetOpacity(1);
+    }
+  else
+    {
+      global.entry_sprite.SetOpacity(1);
+      global.prompt_sprite.SetOpacity(1);
+      global.answer_sprite.SetOpacity(1);
+      global.status_sprite.SetOpacity(0);
+    }
+}
+
+# ---------------------------------------------------------------------------------------------------------
+# callbacks
+
+fun refresh_callback()
+{
+  global.tick++;
+  local.t = global.tick - global.intro_start;
+
+  # the generated pictures may appear after plymouthd started: keep looking for 15 seconds
+  if (!global.using_dyn && global.tick % 25 == 0 && global.tick < 750)
+    {
+      if (try_dynamic())
+        layout();
+    }
+
+  # intro: the background fades in, then the glass card; at boot a firmware logo is already on the
+  # screen (the firmware drew it), so it stays put at full opacity
+  local.bg_op = Math.Clamp(local.t / 20, 0, 1);
+  local.card_op = Math.Clamp((local.t - 5) / 25, 0, 1);
+  local.card_op = local.card_op * local.card_op * (3 - 2 * local.card_op);
+  global.bg_sprite.SetOpacity(local.bg_op);
+  global.card_sprite.SetOpacity(local.card_op);
+  if (global.logo_is_firmware && global.mode == "boot")
+    global.logo_sprite.SetOpacity(1);
+  else
+    global.logo_sprite.SetOpacity(local.card_op);
+  global.mark_sprite.SetOpacity(local.card_op * 0.9);
+  global.word_sprite.SetOpacity(local.card_op);
+
+  # light sweep across the glass: 2 refreshes per frame, then a pause
+  if (global.sheen_count > 0)
+    {
+      local.sweep = global.sheen_count * 2;
+      local.period = local.sweep + 110;
+      local.st = local.t - 32;
+      if (local.st >= 0 && local.st % local.period < local.sweep)
+        {
+          local.f = Math.Int((local.st % local.period) / 2);
+          global.sheen_sprite.SetImage(global.sheen_img[local.f]);
+          global.sheen_sprite.SetOpacity(1);
+        }
+      else
+        global.sheen_sprite.SetOpacity(0);
+    }
+
+  # progress bar eases towards the reported value
+  if (show_progress_bar() && global.track_img && global.fill_img)
+    {
+      global.progress_shown += (global.progress_target - global.progress_shown) * 0.08;
+      local.full = global.fill_img.GetWidth();
+      local.h = global.fill_img.GetHeight();
+      local.w = Math.Int(local.full * Math.Clamp(global.progress_shown, 0, 1));
+      if (local.w < local.h)
+        local.w = local.h;
+      if (local.w != global.progress_drawn_w)
+        {
+          global.fill_sprite.SetImage(global.fill_img.Crop(0, 0, local.w, local.h));
+          global.progress_drawn_w = local.w;
+        }
+      global.track_sprite.SetOpacity(local.card_op);
+      global.fill_sprite.SetOpacity(local.card_op);
+    }
+}
+
+fun boot_progress_callback(duration, progress)
+{
+  if (global.mode == "boot")
+    global.progress_target = progress;
+}
+
+fun system_update_callback(progress)
+{
+  global.progress_target = progress / 100;
+  set_status(mode_label() + " " + Math.Int(progress) + " %");
+}
+
+# Altura OS sends "altura-vendor:<name>" from the initramfs so the maker's name (read from DMI) can be
+# shown under the card. Other status strings are ignored.
+fun update_status_callback(status)
+{
+  if (status.SubString(0, 14) == "altura-vendor:")
+    {
+      if (mode_label() == "")
+        set_status(status.SubString(14, 200));
+    }
+}
+
+fun display_normal_callback()
+{
+  global.state = "normal";
+  refresh_state();
+}
+
+fun draw_prompt(prompt)
+{
+  global.prompt_img = text_img(prompt, 0.9, 12, 0);
+  global.prompt_sprite.SetImage(global.prompt_img);
+  if (global.prompt_img)
+    {
+      global.prompt_sprite.SetX(Math.Int(global.cx - global.prompt_img.GetWidth() / 2));
+      global.prompt_sprite.SetY(Math.Int(global.entry_y - global.prompt_img.GetHeight() - 2 * global.u));
+    }
+  global.caps_img = NULL;
+  if (Plymouth.GetCapslockState())
+    global.caps_img = text_img("Caps Lock is on", 0.75, 11, 0);
+  global.caps_sprite.SetImage(global.caps_img);
+  if (global.caps_img && global.entry_img)
+    {
+      global.caps_sprite.SetX(Math.Int(global.cx - global.caps_img.GetWidth() / 2));
+      global.caps_sprite.SetY(Math.Int(global.entry_y + global.entry_img.GetHeight() + 4 * global.u));
+      global.caps_sprite.SetOpacity(1);
+    }
+}
+
+fun display_password_callback(prompt, bullets)
+{
+  global.state = "password";
+  if (!prompt || prompt == "")
+    prompt = "Enter the passphrase to unlock the disk";
+  draw_prompt(prompt);
+  global.answer_sprite.SetImage(NULL);
+  # bullets inside the glass entry, centred, never wider than the entry
+  if (global.bullet_img && global.entry_img)
+    {
+      local.step = global.bullet_img.GetWidth() * 1.8;
+      local.inner = global.entry_img.GetWidth() - 90 * global.u;
+      local.max = Math.Int(local.inner / local.step);
+      local.n = Math.Min(bullets, local.max);
+      local.start = global.cx - (local.n * local.step - (local.step - global.bullet_img.GetWidth())) / 2;
+      local.y = global.entry_y + (global.entry_img.GetHeight() - global.bullet_img.GetHeight()) / 2;
+      for (local.i = 0; local.i < local.n; local.i++)
+        {
+          if (!global.bullets[local.i])
+            {
+              global.bullets[local.i] = Sprite(global.bullet_img);
+              global.bullets[local.i].SetZ(42);
+            }
+          global.bullets[local.i].SetX(Math.Int(local.start + local.i * local.step));
+          global.bullets[local.i].SetY(Math.Int(local.y));
+          global.bullets[local.i].SetOpacity(1);
+        }
+      for (local.i = local.n; local.i < global.bullet_count; local.i++)
+        global.bullets[local.i].SetOpacity(0);
+      if (local.n > global.bullet_count)
+        global.bullet_count = local.n;
+    }
+  refresh_state();
+}
+
+fun display_question_callback(prompt, entry)
+{
+  global.state = "question";
+  draw_prompt(prompt);
+  for (local.i = 0; local.i < global.bullet_count; local.i++)
+    global.bullets[local.i].SetOpacity(0);
+  global.answer_img = text_img(entry, 1, 13, 0);
+  global.answer_sprite.SetImage(global.answer_img);
+  if (global.answer_img && global.entry_img)
+    {
+      global.answer_sprite.SetX(Math.Int(global.cx - global.answer_img.GetWidth() / 2));
+      global.answer_sprite.SetY(Math.Int(global.entry_y + (global.entry_img.GetHeight() - global.answer_img.GetHeight()) / 2));
+    }
+  refresh_state();
+}
+
+fun display_message_callback(text)
+{
+  set_message(text);
+}
+
+fun hide_message_callback(text)
+{
+  if (text == global.message_text)
+    set_message("");
+}
+
+fun display_hotplug_callback()
+{
+  layout();
+}
+
+fun quit_callback()
+{
+  global.sheen_sprite.SetOpacity(0);
+}
+
+layout();
+set_status(mode_label());
+
+Plymouth.SetRefreshFunction(refresh_callback);
+Plymouth.SetBootProgressFunction(boot_progress_callback);
+Plymouth.SetSystemUpdateFunction(system_update_callback);
+Plymouth.SetUpdateStatusFunction(update_status_callback);
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+Plymouth.SetDisplayQuestionFunction(display_question_callback);
+Plymouth.SetDisplayMessageFunction(display_message_callback);
+Plymouth.SetHideMessageFunction(hide_message_callback);
+Plymouth.SetDisplayHotplugFunction(display_hotplug_callback);
+Plymouth.SetQuitFunction(quit_callback);

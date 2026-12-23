@@ -1,0 +1,26 @@
+# Packages the build machine needs for scripts/altura/kernel/build.sh and
+# smoke-test.sh (Debian 13 or Ubuntu 24.04 names, one per line).
+# CI: apt-get install -y --no-install-recommends $(grep -v '^#' build-deps.txt)
+build-essential
+bc
+bison
+flex
+libelf-dev
+libdw-dev
+libssl-dev
+dpkg-dev
+debhelper
+rsync
+kmod
+cpio
+python3
+xz-utils
+zstd
+curl
+ca-certificates
+gpg
+ccache
+# smoke-test.sh only
+qemu-system-x86
+ovmf
+busybox-static

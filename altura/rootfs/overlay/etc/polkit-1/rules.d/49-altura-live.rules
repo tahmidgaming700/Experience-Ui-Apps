@@ -1,0 +1,7 @@
+// Altura OS live session only: the live user "altura" may perform admin actions (installer,
+// Waydroid setup, disks, network) without a password. The installer deletes this file.
+polkit.addRule(function (action, subject) {
+    if (subject.user == "altura") {
+        return polkit.Result.YES;
+    }
+});

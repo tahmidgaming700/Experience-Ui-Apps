@@ -1,0 +1,30 @@
+# Altura OS kernel: build fragment (debug info, module signing, toolchain).
+# Every line is REQUIRED, like altura.fragment.
+
+# --- No debug info -----------------------------------------------------------
+# Debian builds full DWARF + BTF for its -dbg package. We do not ship one, and
+# DWARF roughly doubles build time and disk use. Side effect: no BTF, so BPF
+# programs that need kernel BTF (CO-RE tools, systemd's RestrictFileSystems=)
+# fall back or are unavailable.
+CONFIG_DEBUG_INFO_NONE=y
+# CONFIG_DEBUG_INFO is not set
+# CONFIG_DEBUG_INFO_BTF is not set
+
+# --- Module signing with a throw-away key ------------------------------------
+# Debian signs its kernel and modules with Debian's Secure Boot key; we cannot.
+# The kernel build generates a fresh key pair (certs/signing_key.pem), signs
+# every module with it, embeds the public half in the kernel and the key is
+# deleted with the build tree. Unsigned out-of-tree modules still load (taint)
+# because signatures are not enforced. The Altura OS kernel itself is NOT signed
+# for UEFI Secure Boot, so Secure Boot must be turned off to boot it.
+CONFIG_MODULE_SIG=y
+CONFIG_MODULE_SIG_ALL=y
+# CONFIG_MODULE_SIG_FORCE is not set
+CONFIG_MODULE_SIG_SHA256=y
+CONFIG_MODULE_SIG_KEY="certs/signing_key.pem"
+CONFIG_SYSTEM_TRUSTED_KEYS=""
+
+# --- Toolchain-independent result --------------------------------------------
+# Rust support would switch on only where a matching rustc/bindgen happen to be
+# installed; keep the config identical on every build machine.
+# CONFIG_RUST is not set

@@ -1,0 +1,15 @@
+[Unit]
+Description=Altura OS boot splash: show the PC maker and model name
+DefaultDependencies=no
+After=plymouth-start.service altura-brandglass.service
+Wants=altura-brandglass.service
+ConditionPathExists=/run/plymouth/pid
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/altura/altura-splash-label
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Altura OS: after plymouthd has started (Debian's init-premount/plymouth), tell the
+# altura-glass theme the PC maker and model name read from DMI, shown under the glass card.
+
+PREREQ="plymouth"
+
+prereqs()
+{
+	echo "${PREREQ}"
+}
+
+case "${1}" in
+	prereqs)
+		prereqs
+		exit 0
+		;;
+esac
+
+if [ -x /usr/libexec/altura/altura-splash-label ]; then
+	/usr/libexec/altura/altura-splash-label >/dev/null 2>&1 || true
+fi
+
+exit 0
