@@ -69,8 +69,22 @@ class Driver(unittest.TestCase):
             self.assertFalse(r.res["passed"])          # network adb must ask for authorization too
             r.res["checks"]["adb_auth_required"] = True
             r.finish()
+            self.assertFalse(r.res["passed"])          # Experience Updater must be a system app too
+            r.res["checks"]["updater_system_app"] = True
+            r.finish()
             self.assertTrue(r.res["passed"])
             self.assertIn("adb_auth_required=yes", r.res["summary"])
+            self.assertIn("updater_system_app=yes", r.res["summary"])
+
+    def test_updater_must_be_installed_and_a_system_app(self):
+        ok = "package:com.experience.updater\n"
+        self.assertTrue(bt.updater_is_system_app(ok, ok))
+        self.assertTrue(bt.updater_is_system_app("package:com.experience.updater\r\n", " package:com.experience.updater "))
+        self.assertFalse(bt.updater_is_system_app(ok, ""))                 # installed, but not a system app
+        self.assertFalse(bt.updater_is_system_app("", ok))
+        self.assertFalse(bt.updater_is_system_app(None, None))              # the shell did not answer
+        # a prefix match is not the package
+        self.assertFalse(bt.updater_is_system_app("package:com.experience.updater2\n", "package:com.experience.updater2\n"))
 
     def test_adb_probe(self):
         import socket

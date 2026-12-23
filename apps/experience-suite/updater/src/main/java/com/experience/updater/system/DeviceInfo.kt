@@ -2,6 +2,8 @@ package com.experience.updater.system
 
 import android.os.Build
 import com.experience.design.system.SystemInfo
+import com.experience.updater.desktop.DesktopOs
+import com.experience.updater.desktop.DesktopSystem
 import com.experience.updater.logic.DeviceGate
 import java.io.File
 
@@ -48,7 +50,24 @@ object DeviceInfo {
         return null
     }
 
-    fun gate(): DeviceGate.Result = DeviceGate.evaluate(gateProps(), Build.HARDWARE ?: "")
+    /** /system/build.prop, read once: where the Desktop OS image writes its two properties. */
+    private val systemBuildProp: Map<String, String> by lazy { readPropFile(File("/system/build.prop")) }
+
+    /**
+     * A Desktop OS property: getprop first; if that reads nothing (hidden-API or SELinux limits on
+     * the reflection), the line in /system/build.prop. Empty when neither has it.
+     */
+    private fun desktopProp(key: String): String =
+        SystemInfo.prop(key).trim().ifEmpty { systemBuildProp[key].orEmpty() }
+
+    /**
+     * Experience Desktop OS (ro.experience.desktop.version is set), or null on a phone. A property
+     * the app cannot read in either place counts as unset, so a phone never ends up in Desktop OS mode.
+     */
+    val desktop: DesktopSystem? get() = DesktopOs.detect(::desktopProp)
+
+    fun gate(): DeviceGate.Result =
+        DeviceGate.evaluate(gateProps() + (DesktopOs.VERSION_PROP to desktopProp(DesktopOs.VERSION_PROP)), Build.HARDWARE ?: "")
 
     private fun readPropFile(f: File): Map<String, String> = runCatching {
         if (!f.canRead()) return emptyMap()

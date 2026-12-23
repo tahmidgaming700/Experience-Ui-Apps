@@ -1,7 +1,7 @@
-Third-party programs in Experience Desktop OS 1.0 that are under the GPL (or LGPL), and where their
+Third-party programs in Experience Desktop OS @VERSION@ that are under the GPL (or LGPL), and where their
 source code is. All of them come from the base ISO (BlissOS 16.9.7 FOSS) and are shipped UNMODIFIED;
 Experience Desktop OS changes only the scripts named "modified" below (their exact source is in initrd/
-and install/ of ExperienceDesktopOS-1.0-sources.tar.xz). Versions are the ones the binaries themselves
+and install/ of ExperienceDesktopOS-@VERSION@-sources.tar.xz). Versions are the ones the binaries themselves
 print; where a binary does not print its packaging revision, the upstream version is given.
 
 Base build (all BlissOS/Android-x86 projects of this build, with their revisions)
@@ -13,8 +13,8 @@ Linux kernel (/kernel and the modules inside the system image), GPL-2.0
                          commit 874e123a2f570d0a99a976cfda74c25600fe2c14 (branch hm/gloria)
   KernelSU (built into that kernel, CONFIG_KSU=y; a git submodule of the kernel tree)
                          https://github.com/tiann/KernelSU  commit bd9fcc5417dc223150708a7bb102182598b800c4
-  Both are in the attached ExperienceDesktopOS-1.0-kernel-source-6.1.112-gloria-xanmod1.tar.xz, with the
-  kernel configuration in ExperienceDesktopOS-1.0-kernel-source-6.1.112-gloria-xanmod1.config.
+  Both are in the attached ExperienceDesktopOS-@VERSION@-kernel-source-6.1.112-gloria-xanmod1.tar.xz, with the
+  kernel configuration in ExperienceDesktopOS-@VERSION@-kernel-source-6.1.112-gloria-xanmod1.config.
 
 initrd.img and install.img (the Android-x86 installer, maintained by BlissOS)
   scripts and prebuilt binaries   https://github.com/BlissOS/bootable_newinstaller

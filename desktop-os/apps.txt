@@ -1,4 +1,4 @@
-# Experience apps preinstalled in Experience Desktop OS 1.0 (read by scripts/desktopos/remaster.sh and
+# Experience apps preinstalled in Experience Desktop OS (read by scripts/desktopos/remaster.sh and
 # .github/workflows/experience-desktop-os.yml).
 #
 #   <gradle module in apps/experience-suite> <partition dir in the system image> <Name>
@@ -8,9 +8,15 @@
 # ro.control_privapp_permissions). The suite apps are plain system apps: they use only public APIs
 # (hidden-API reads of ro.experience.* fall back to defaults), need no platform signature and have no
 # package-name clash with the base's own apps (Etar, DeskClock, Gallery2, yetCalc keep working).
+# Experience Updater (since 1.0.1) is a plain system app too: it asks only for normal permissions
+# (internet, network state, foreground service, wake lock, boot completed) and the Android 13
+# notification permission, which the user grants or refuses, so it needs no privapp allow-list entry.
+# On Experience Desktop OS it runs in its Desktop OS mode (ro.experience.desktop.version is set): it
+# checks the experience-desktop-os-* releases, downloads and verifies the ISO into Downloads and shows
+# the USB upgrade steps; it never offers phone builds, never uses root and never changes the system.
 # Not included: launcher (the shell is the home), settings/setupwizard/dialer/messages/contacts/camera
 # (they replace Experience ROM system components and need its platform key), desktop/desktopkit
-# (Experience ROM / gbOS86 add-ons the shell supersedes), updater (it updates Experience ROM phones).
+# (Experience ROM / gbOS86 add-ons the shell supersedes).
 desktopos system/priv-app ExperienceDesktop
 files system/app ExperienceFiles
 notes system/app ExperienceNotes
@@ -19,3 +25,4 @@ calendar system/app ExperienceCalendar
 clock system/app ExperienceClock
 gallery system/app ExperienceGallery
 converter system/app ExperienceConverter
+updater system/app ExperienceUpdater

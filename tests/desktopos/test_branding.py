@@ -290,7 +290,7 @@ class BrandingOutput(unittest.TestCase):
         txt = self.text("info.txt")
         self.assertTrue(txt.endswith("\n"))
         self.assertEqual(len(txt.splitlines()), 1)
-        self.assertIn("Experience Desktop OS 1.0", txt)
+        self.assertIn("Experience Desktop OS " + open(os.path.join(REPO, "desktop-os", "VERSION")).read().strip() + " x86_64", txt)
 
     def test_no_vendor_names(self):
         texts = {rel: self.text(rel) for rel in self.files

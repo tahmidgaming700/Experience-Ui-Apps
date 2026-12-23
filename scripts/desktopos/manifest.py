@@ -29,6 +29,7 @@ def main():
     for k in ("plan", "lock", "config", "out-dir", "name", "system-img-bytes", "system-img-sha256",
               "system-sfs-bytes", "iso-bytes", "epoch", "volid"):
         ap.add_argument("--" + k, required=True)
+    ap.add_argument("--version", required=True)
     ap.add_argument("--sfs-comp", default="zstd")
     ap.add_argument("--install-img-deleted", action="append", default=[])
     a = ap.parse_args()
@@ -46,7 +47,7 @@ def main():
     m = {
         "format": 1,
         "product": "Experience Desktop OS",
-        "version": "1.0",
+        "version": a.version,
         "arch": "x86_64",
         "android": base.get("android"),
         "base": {k: base.get(k) for k in ("name", "url", "bytes", "sha256", "version", "android", "base_label",

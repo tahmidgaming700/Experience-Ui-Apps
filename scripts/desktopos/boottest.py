@@ -14,10 +14,13 @@ claims what was observed:
   shell_resumed         the resumed activity (dumpsys activity) belongs to com.experience.desktopos
   shell_focused         the window with input focus (dumpsys window mCurrentFocus) is the shell's
 
-The test passes when boot_completed, shell_resumed and shell_focused are all reached and the check
-adb_auth_required holds: ro.adb.secure is 1 and adbd on the guest's TCP port 5555 (forwarded by QEMU to
---adb-port on the host) answers an adb host's CONNECT with an AUTH request instead of a connection, or
-nothing listens there. The base answered with a connection: a shell for anyone on the network.
+The test passes when boot_completed, shell_resumed and shell_focused are all reached and the checks hold:
+  adb_auth_required   ro.adb.secure is 1 and adbd on the guest's TCP port 5555 (forwarded by QEMU to
+                      --adb-port on the host) answers an adb host's CONNECT with an AUTH request instead
+                      of a connection, or nothing listens there. The base answered with a connection: a
+                      shell for anyone on the network.
+  updater_system_app  Experience Updater (com.experience.updater) is installed (pm list packages) and is
+                      a system app (pm list packages -s), as desktop-os/apps.txt preinstalls it.
 
 After grading, Settings is started once and the screen is captured as "window_open" (informational: it
 shows how an app window looks on the desktop; it does not change the result).
@@ -40,6 +43,7 @@ import time
 import zlib
 
 SHELL_PKG = "com.experience.desktopos"
+UPDATER_PKG = "com.experience.updater"
 RESERVED_SHOTS = 12      # of --max-shots, kept for milestone, final and window screens
 PROMPT = re.compile(rb"(console|localhost|android)[^\r\n]{0,40}[#$] $|:/ [#$] $")
 
@@ -122,7 +126,7 @@ class Run:
         self.res = {"milestones": {k: False for k in ("kernel_booted", "initrd_found_system", "android_init",
                                                        "boot_completed", "shell_resumed", "shell_focused")},
                     "milestone_seconds": {}, "accel": a.accel, "cmdline": a.cmdline, "screens": [],
-                    "android": {}, "notes": [], "checks": {"adb_auth_required": False}, "menus": {}}
+                    "android": {}, "notes": [], "checks": {"adb_auth_required": False, "updater_system_app": False}, "menus": {}}
         self.shots = 0
         self.last_shot = 0
         self.qmp = None
@@ -309,6 +313,13 @@ class Run:
         A["shell_package"] = (self.sh(f"dumpsys package {SHELL_PKG} | grep -E 'versionName|codePath|flags=|pkgFlags' | head -6", 60) or "").strip()
         A["experience_packages"] = (self.sh("pm list packages | grep -E 'experience' | sort", 60) or "").strip()
         A["removed_packages_present"] = (self.sh("pm list packages | grep -E 'com.google.android.gms|com.android.vending|com.google.android.gsf|com.aurora.store|farmerbb|smartdock|org.lineageos.updater' ", 60) or "").strip()
+        # Experience Updater: preinstalled as a system app (desktop-os/apps.txt)
+        upd = {"installed": self.sh(f"pm list packages {UPDATER_PKG}", 60),
+               "system": self.sh(f"pm list packages -s {UPDATER_PKG}", 60),
+               "package": (self.sh(f"dumpsys package {UPDATER_PKG} | grep -E 'versionName|codePath|pkgFlags' | head -4", 60) or "").strip()}
+        A["updater"] = upd
+        self.res["checks"]["updater_system_app"] = updater_is_system_app(upd["installed"], upd["system"])
+        self.note(f"updater: system app {'yes' if self.res['checks']['updater_system_app'] else 'no'}")
         A["crashes"] = (self.sh("logcat -d -b crash -t 200", 60) or "").strip()[-20000:]
         # adb must ask for authorization (the base gave a shell to anyone who connected to TCP 5555)
         adb = {"ro.adb.secure": (self.sh("getprop ro.adb.secure", 15) or "").strip(),
@@ -360,7 +371,8 @@ class Run:
         self.res["elapsed_seconds"] = self.elapsed()
         self.res["events"] = self.events
         self.res["passed"] = bool(ms["boot_completed"] and ms["shell_resumed"] and ms["shell_focused"]
-                                  and self.res["checks"]["adb_auth_required"])
+                                  and self.res["checks"]["adb_auth_required"]
+                                  and self.res["checks"].get("updater_system_app"))
         self.res["summary"] = ", ".join(f"{k}={'yes' if v else 'no'}" for k, v in
                                         list(ms.items()) + list(self.res["checks"].items()))
         for name in ("bios", "uefi"):
@@ -375,6 +387,13 @@ class Run:
         with open(os.path.join(self.out, "boot-test.json"), "w") as f:
             json.dump(self.res, f, indent=2)
         self.note(f"result: {'PASS' if self.res['passed'] else 'FAIL'} ({self.res['summary']})")
+
+
+def updater_is_system_app(installed, system):
+    """pm list packages [-s] UPDATER_PKG output (None: no answer): listed exactly, in both lists."""
+    def listed(out):
+        return any(ln.strip() == "package:" + UPDATER_PKG for ln in (out or "").splitlines())
+    return listed(installed) and listed(system)
 
 
 def adb_message(cmd, arg0, arg1, payload):

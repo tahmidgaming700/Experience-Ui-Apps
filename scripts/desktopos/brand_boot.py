@@ -4,8 +4,8 @@
   brand_boot.py init      IN OUT --banner banner.txt   initrd /init: the BlissOS ASCII art and tagline in
                                                        text_art() become our banner; the GPL header, the
                                                        credits and all logic stay as they are
-  brand_boot.py ver       IN OUT                       initrd /scripts/00-ver: OS_TITLE and VER
-  brand_boot.py installer IN OUT                       install.img /scripts/1-install: EFI and volume labels;
+  brand_boot.py ver       IN OUT [--version V]         initrd /scripts/00-ver: OS_TITLE and VER
+  brand_boot.py installer IN OUT [--version V]         install.img /scripts/1-install: EFI and volume labels;
                                                        the UEFI boot loader choice offers GRUB only (rEFInd,
                                                        whose icons are other vendors' logos, is deleted from
                                                        install.img by remaster.sh)
@@ -14,13 +14,18 @@
                                                        our live menu (desktop-os/boot/android.cfg), without
                                                        the live menu's entry for an installed system (on an
                                                        installed system it would start its own GRUB again)
-Each command fails if the text it expects is not in the input (the base changed).
+Each command fails if the text it expects is not in the input (the base changed). The version is
+--version (remaster.sh passes desktop-os/VERSION of its configuration), else desktop-os/VERSION.
+VER also names the installed system's folder (android-<VER>), which the installer's upgrade finds.
 """
+import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import version as product_version  # noqa: E402
+
 OS_TITLE = "Experience Desktop OS"
-OS_VER = "1.0"
 EFI_LABEL = "ExperienceDesktop"
 
 
@@ -55,17 +60,19 @@ def brand_init(text, banner):
     return text
 
 
-def brand_ver(text):
-    text = sub_once(r"^VER=.*$", f"VER={OS_VER}", text, "VER=", re.M)
+def brand_ver(text, os_ver=None):
+    os_ver = product_version.check(os_ver) if os_ver else product_version.read()
+    text = sub_once(r"^VER=.*$", f"VER={os_ver}", text, "VER=", re.M)
     text = sub_once(r"^OS_TITLE=.*$", f'OS_TITLE="{OS_TITLE}"', text, "OS_TITLE=", re.M)
     return text
 
 
-def brand_installer(text):
+def brand_installer(text, os_ver=None):
+    os_ver = product_version.check(os_ver) if os_ver else product_version.read()
     text = sub_once(r'^EFI_LABEL="[^"]*"$', f'EFI_LABEL="{EFI_LABEL}"', text, "EFI_LABEL", re.M)
     text = sub_once(r'^INSTALL_LABEL="[^"]*"$', f'INSTALL_LABEL="{EFI_LABEL}"', text, "INSTALL_LABEL", re.M)
     text = sub_once(r'^BACK_TITLE="([^"]*)"$',
-                    lambda m: f'BACK_TITLE="{OS_TITLE} {OS_VER} installer - {m.group(1)}"', text, "BACK_TITLE", re.M)
+                    lambda m: f'BACK_TITLE="{OS_TITLE} {os_ver} installer - {m.group(1)}"', text, "BACK_TITLE", re.M)
     # UEFI: offer GRUB only. install_refind() stays in the script but can no longer be chosen.
     text = sub_once(r'(?m)^(\t+)printf "\\n\\"Grub2 EFI Bootloader\\"\n\\"\\"\\n\\"rEFInd Boot Manager\\" \\"\\"\\n" >> /tmp/efioptions\n'
                     r'\t+choose_efiboot "Choose EFI Boot" "[^"]*"\n',
@@ -82,7 +89,7 @@ def brand_installer(text):
 def grub_template(live_cfg):
     t = live_cfg
     t = sub_once(r"linux \$kd/kernel root=/dev/ram0 \$src \$@", "linux $kd/kernel CMDLINE $src $@", t, "linux line")
-    t = sub_once(r'set title="Experience Desktop OS 1\.0 \$1"', 'set title="OS_TITLE VER $1"', t, "title line")
+    t = sub_once(r'set title="Experience Desktop OS [0-9]+(?:\.[0-9]+){1,3} \$1"', 'set title="OS_TITLE VER $1"', t, "title line")
     # the live menu's entry for an installed system (and its comment) would chainload itself here
     t = sub_once(r'\n(?:#[^\n]*\n)*add_os_if_exists /EFI/ExperienceDesktop/\$\{grub\}\.efi "[^"]*" os\n', "\n", t,
                  "installed-system entry")
@@ -97,15 +104,20 @@ def main(argv):
     if len(argv) < 3:
         fail(__doc__)
     cmd, src, dst = argv[0], argv[1], argv[2]
+    ver = None
+    if cmd in ("ver", "installer") and len(argv) > 3:
+        if len(argv) != 5 or argv[3] != "--version":
+            fail(f"usage: {cmd} IN OUT [--version V]")
+        ver = argv[4]
     text = open(src, encoding="utf-8", errors="surrogateescape").read()
     if cmd == "init":
         if argv[3:5] != ["--banner", argv[4] if len(argv) > 4 else ""] or len(argv) != 5:
             fail("usage: init IN OUT --banner FILE")
         out = brand_init(text, open(argv[4], encoding="utf-8").read())
     elif cmd == "ver":
-        out = brand_ver(text)
+        out = brand_ver(text, ver)
     elif cmd == "installer":
-        out = brand_installer(text)
+        out = brand_installer(text, ver)
     elif cmd == "grubtmpl":
         out = grub_template(text)
     else:

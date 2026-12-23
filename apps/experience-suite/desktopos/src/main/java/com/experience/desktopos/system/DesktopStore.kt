@@ -70,6 +70,14 @@ class DesktopStore(context: Context) {
         get() = prefs.getBoolean("defaults_done", false)
         set(v) = prefs.edit().putBoolean("defaults_done", v).apply()
 
+    /**
+     * Experience Updater was added once to the pins (shell 1.0.1). A desktop set up by the 1.0 shell
+     * gets it then; afterwards the user may remove it and it is never added again.
+     */
+    var updaterPinDone: Boolean
+        get() = prefs.getBoolean("updater_pin_done", false)
+        set(v) = prefs.edit().putBoolean("updater_pin_done", v).apply()
+
     /** The freeform switches were turned on once (see SetupState.windowSetupDone). */
     var windowSetupDone: Boolean
         get() = prefs.getBoolean("window_setup_done", false)

@@ -82,6 +82,8 @@ object UpdaterModel {
     fun resetCheck() { checkJob?.cancel(); _check.value = CheckState.Idle }
 
     fun check(context: Context) {
+        // Experience Desktop OS: phone manifests are never read there (DesktopModel checks its releases).
+        if (DeviceInfo.desktop != null) return
         val app = context.applicationContext
         val prefs = Prefs(app)
         val source = prefs.source
@@ -141,6 +143,7 @@ object UpdaterModel {
      */
     fun installWithRoot(context: Context, offer: Offer, saved: Saved) {
         if (installJob?.isActive == true) return
+        if (DeviceInfo.desktop != null) return // never root, never recovery on Experience Desktop OS
         val app = context.applicationContext
         installJob = scope.launch {
             if (Root.findSu() == null) {

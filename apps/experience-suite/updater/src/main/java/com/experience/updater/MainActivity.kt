@@ -6,6 +6,7 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -15,10 +16,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.experience.design.ExperienceActivity
+import com.experience.updater.desktop.DesktopCheckJob
+import com.experience.updater.desktop.DesktopCheckState
+import com.experience.updater.desktop.DesktopDownloads
+import com.experience.updater.desktop.DesktopModel
+import com.experience.updater.desktop.DesktopSystem
 import com.experience.updater.download.DownloadController
 import com.experience.updater.download.Storage
 import com.experience.updater.logic.Source
 import com.experience.updater.system.DeviceInfo
+import com.experience.updater.ui.DesktopUiActions
+import com.experience.updater.ui.DesktopUiState
+import com.experience.updater.ui.DesktopUpdaterContent
 import com.experience.updater.ui.SystemSummary
 import com.experience.updater.ui.UiActions
 import com.experience.updater.ui.UiState
@@ -27,6 +36,49 @@ import com.experience.updater.ui.UpdaterContent
 class MainActivity : ExperienceActivity() {
     @Composable
     override fun Content() {
+        // Experience Desktop OS: its own screens; the phone gate, manifests and recovery steps are never used there.
+        val desktop = remember { DeviceInfo.desktop }
+        if (desktop != null) DesktopContent(desktop) else PhoneContent()
+    }
+
+    @Composable
+    private fun DesktopContent(system: DesktopSystem) {
+        val context = LocalContext.current
+        val prefs = remember { Prefs(context) }
+        var autoCheck by remember { mutableStateOf(prefs.desktopAutoCheck) }
+        var resumed by remember { mutableIntStateOf(0) }
+        LifecycleResumeEffect(Unit) { resumed++; onPauseOrDispose { } }
+        val check by DesktopModel.check.collectAsState()
+        val download by DesktopDownloads.state.collectAsState()
+        val apps = remember(resumed) { DesktopModel.installedApps(context) }
+        val notifications = remember(resumed) { DesktopModel.notificationsAllowed(context) }
+        LaunchedEffect(Unit) {
+            Log.i("ExperienceUpdater", "Experience Desktop OS ${system.versionText} (${system.base})")
+            if (DesktopModel.check.value is DesktopCheckState.Idle) DesktopModel.check(context, system)
+        }
+        DesktopUpdaterContent(
+            DesktopUiState(system, DeviceInfo.androidVersion, DeviceInfo.sdk, check, download, apps, autoCheck, notifications),
+            DesktopUiActions(
+                onCheck = { DesktopModel.check(context, system) },
+                onDownload = { DesktopDownloads.start(context, it) },
+                onPause = { DesktopDownloads.pause(context) },
+                onCancel = { DesktopDownloads.cancel(context) },
+                onDelete = { DesktopDownloads.delete(context, it) },
+                onDismiss = { DesktopDownloads.dismiss() },
+                onAutoCheck = { autoCheck = it; prefs.desktopAutoCheck = it; DesktopCheckJob.sync(context) },
+                onNotificationSettings = { openNotificationSettings() },
+            ),
+        )
+    }
+
+    private fun openNotificationSettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        }
+    }
+
+    @Composable
+    private fun PhoneContent() {
         val context = LocalContext.current
         val prefs = remember { Prefs(context) }
         val gate = remember { DeviceInfo.gate().also { Log.i("ExperienceUpdater", "device gate: ${it.supported} ${it.message}; ${it.evidence}") } }
@@ -69,11 +121,7 @@ class MainActivity : ExperienceActivity() {
                 onDismissDownload = { DownloadController.dismiss() },
                 onCancelQueued = { UpdaterModel.cancelQueued(context) },
                 onMarkInstalling = { UpdaterModel.markInstalling(context, it); marked++ },
-                onNotificationSettings = {
-                    runCatching {
-                        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-                    }
-                },
+                onNotificationSettings = { openNotificationSettings() },
             ),
         )
     }

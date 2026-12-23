@@ -8,6 +8,15 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ComposeView
 import com.experience.design.theme.ExperienceTheme
+import com.experience.updater.desktop.DesktopCheckResult
+import com.experience.updater.desktop.DesktopCheckState
+import com.experience.updater.desktop.DesktopDownloadState
+import com.experience.updater.desktop.DesktopGuide
+import com.experience.updater.desktop.DesktopOs
+import com.experience.updater.desktop.DesktopReleases
+import com.experience.updater.desktop.DesktopVersion
+import com.experience.updater.desktop.InstalledApp
+import com.experience.updater.desktop.SavedImage
 import com.experience.updater.download.DownloadState
 import com.experience.updater.download.Saved
 import com.experience.updater.logic.CheckResult
@@ -16,6 +25,9 @@ import com.experience.updater.logic.Installed
 import com.experience.updater.logic.Manifests
 import com.experience.updater.logic.Selection
 import com.experience.updater.logic.Source
+import com.experience.updater.ui.DesktopUiActions
+import com.experience.updater.ui.DesktopUiState
+import com.experience.updater.ui.DesktopUpdaterContent
 import com.experience.updater.ui.SystemSummary
 import com.experience.updater.ui.UiActions
 import com.experience.updater.ui.UiState
@@ -142,6 +154,83 @@ class PreviewScreenshots {
                     state(CheckState.Idle).copy(gate = DeviceGate.evaluate(mapOf("ro.product.model" to "Pixel 5"), "redfin")),
                     UiActions(),
                 )
+            }
+        }
+    }
+
+    // ---- Experience Desktop OS mode ---------------------------------------------------------
+
+    private val desktopReleases = DesktopReleases.parse(DesktopFixtures.releases())
+    private val desktop = DesktopOs.detect { mapOf(DesktopOs.VERSION_PROP to "1.0", DesktopOs.BASE_PROP to "BlissOS-16.9.7-foss-20241011")[it] ?: "" }!!
+    private val desktopApps = DesktopGuide.APPS.map { (pkg, name) -> InstalledApp(pkg, name, if (pkg == "com.experience.updater") "1.2" else "1.0") }
+
+    private fun desktopState(check: DesktopCheckState, download: DesktopDownloadState = DesktopDownloadState.Idle, notifications: Boolean = true) =
+        DesktopUiState(desktop, "13", 33, check, download, desktopApps, autoCheck = true, notificationsAllowed = notifications)
+
+    private fun desktopAvailable() = DesktopReleases.evaluate(desktop.version, desktopReleases) as DesktopCheckResult.Available
+
+    @Test fun desktopUpdateDownloading() {
+        val r = desktopAvailable()
+        render("updater_desktop_available_downloading", heightScale = 3) {
+            ExperienceTheme(darkTheme = false) {
+                DesktopUpdaterContent(
+                    desktopState(DesktopCheckState.Done(r, 0L), DesktopDownloadState.Running(r.latest, 1_234L shl 20, r.latest.image.size), notifications = false),
+                    DesktopUiActions(),
+                )
+            }
+        }
+    }
+
+    @Test fun desktopVerifiedDark() {
+        val r = desktopAvailable()
+        val saved = SavedImage("ms:x", r.latest.image.isoName, "/storage/emulated/0/Download/${r.latest.image.isoName}")
+        render("updater_desktop_verified_dark", heightScale = 2) {
+            ExperienceTheme(darkTheme = true) {
+                DesktopUpdaterContent(desktopState(DesktopCheckState.Done(r, 0L), DesktopDownloadState.Verified(r.latest, saved)), DesktopUiActions())
+            }
+        }
+    }
+
+    @Test fun desktopUpgradeGuide() {
+        val r = desktopAvailable()
+        render("updater_desktop_upgrade_guide", heightScale = 2) {
+            ExperienceTheme(darkTheme = false) {
+                DesktopUpdaterContent(desktopState(DesktopCheckState.Done(r, 0L)), DesktopUiActions(), startWithGuide = true)
+            }
+        }
+    }
+
+    @Test fun desktopRateLimitedAndUpToDate() {
+        val msg = DesktopReleases.httpError(403, "0", null, 0L) { "" }
+        render("updater_desktop_rate_limited") {
+            ExperienceTheme(darkTheme = false) {
+                DesktopUpdaterContent(desktopState(DesktopCheckState.Done(DesktopCheckResult.Error(msg), 0L)), DesktopUiActions())
+            }
+        }
+        render("updater_desktop_up_to_date_dark") {
+            ExperienceTheme(darkTheme = true) {
+                DesktopUpdaterContent(
+                    desktopState(DesktopCheckState.Done(DesktopCheckResult.UpToDate(desktopReleases.first()), 0L))
+                        .copy(system = desktop.copy(versionText = "1.0.1", version = DesktopVersion.parse("1.0.1"))),
+                    DesktopUiActions(),
+                )
+            }
+        }
+    }
+
+    @Test fun desktopFailedPaused() {
+        val r = desktopAvailable()
+        render("updater_desktop_failed") {
+            ExperienceTheme(darkTheme = false) {
+                DesktopUpdaterContent(
+                    desktopState(DesktopCheckState.Done(r, 0L), DesktopDownloadState.Failed(r.latest, "The download does not match the release's SHA256SUMS (ExperienceDesktopOS-1.0.1-x86_64.iso.part01): it is damaged or was changed, so it was deleted. Try again.", canResume = false)),
+                    DesktopUiActions(),
+                )
+            }
+        }
+        render("updater_desktop_paused") {
+            ExperienceTheme(darkTheme = false) {
+                DesktopUpdaterContent(desktopState(DesktopCheckState.Done(r, 0L), DesktopDownloadState.Paused(r.latest, 900L shl 20, r.latest.image.size)), DesktopUiActions())
             }
         }
     }

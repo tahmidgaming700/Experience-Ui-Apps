@@ -157,17 +157,37 @@ class SystemSetup(
         return done
     }
 
-    /** Pins the default apps once the app list has loaded (retried when it loads, see DesktopServices). */
+    /**
+     * Pins the default apps once the app list has loaded (retried when it loads, see DesktopServices),
+     * then adds Experience Updater once to a desktop that the 1.0 shell set up (see [addUpdaterOnce]).
+     */
     fun pinDefaults(): Boolean {
-        if (store.defaultsDone) return true
         val list: List<AppInfo> = apps.apps.value
-        if (list.isEmpty()) return false
-        val browser = apps.browserPackage()
-        if (store.taskbarPins.value.isEmpty()) store.setTaskbarPins(DefaultApps.taskbar(list, browser))
-        if (store.desktopIcons.value.isEmpty()) store.setDesktopIcons(DefaultApps.desktop(list, browser))
-        if (store.startPins.value.isEmpty()) store.setStartPins(DefaultApps.start(list, browser))
-        store.defaultsDone = true
+        if (list.isEmpty()) return store.defaultsDone
+        if (!store.defaultsDone) {
+            val browser = apps.browserPackage()
+            if (store.taskbarPins.value.isEmpty()) store.setTaskbarPins(DefaultApps.taskbar(list, browser))
+            if (store.desktopIcons.value.isEmpty()) store.setDesktopIcons(DefaultApps.desktop(list, browser))
+            if (store.startPins.value.isEmpty()) store.setStartPins(DefaultApps.start(list, browser))
+            store.defaultsDone = true
+        }
+        addUpdaterOnce(list)
         return true
+    }
+
+    /**
+     * Shell 1.0.1: an upgrade from Experience Desktop OS 1.0 keeps the 1.0 desktop, whose pins were
+     * set before Experience Updater was preinstalled. Once (own flag), it is appended to the desktop
+     * icons and the Start pins if it is not there; a new installation already has it from the defaults.
+     * If the user removes it later, it stays removed.
+     */
+    private fun addUpdaterOnce(list: List<AppInfo>) {
+        if (store.updaterPinDone) return
+        val desktop = DefaultApps.withUpdater(store.desktopIcons.value, list)
+        if (desktop != store.desktopIcons.value) store.setDesktopIcons(desktop)
+        val start = DefaultApps.withUpdater(store.startPins.value, list)
+        if (start != store.startPins.value) store.setStartPins(start)
+        store.updaterPinDone = true
     }
 
     /**

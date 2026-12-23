@@ -1,12 +1,14 @@
-name: Experience Desktop OS 1.0 (x86_64 ISO)
+name: Experience Desktop OS (x86_64 ISO)
 
-# Builds Experience Desktop OS 1.0: the BlissOS 16.9.7 FOSS ISO (Android 13, x86_64), pinned by size and
+# Builds Experience Desktop OS (version: desktop-os/VERSION, the one source of the product version, read
+# by every job below and by scripts/desktopos): the BlissOS 16.9.7 FOSS ISO (Android 13, x86_64), pinned by size and
 # SHA-256 in desktop-os/base.lock, remastered with Experience Desktop (com.experience.desktopos), the
 # Experience apps and Experience branding (scripts/desktopos/remaster.sh). The ISO is then booted in QEMU
 # with KVM (scripts/desktopos/boottest.sh: the ISO's kernel and initrd are booted directly with the ISO as
 # the CD-ROM, plus screenshots of the BIOS and UEFI boot menus); publishing happens only when the boot test
-# reached sys.boot_completed=1 with Experience Desktop as the resumed activity holding the input focus and
-# adb over the network asking for authorization, and the release says exactly what that test showed.
+# reached sys.boot_completed=1 with Experience Desktop as the resumed activity holding the input focus,
+# adb over the network asking for authorization and Experience Updater installed as a system app, and the
+# release says exactly what that test showed. The release tag must be experience-desktop-os-<VERSION>.
 # Nothing is tested on a real PC. Only the publish job has a write token.
 
 on:
@@ -22,7 +24,7 @@ on:
         default: false
       tag:
         description: "Release tag"
-        default: "experience-desktop-os-1.0"
+        default: "experience-desktop-os-1.0.1"
 
 permissions:
   contents: read
@@ -32,7 +34,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NAME: ExperienceDesktopOS-1.0-x86_64
   WORK: /mnt/edos
 
 jobs:
@@ -53,6 +54,28 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+
+      - name: Version (desktop-os/VERSION)
+        run: |
+          set -euo pipefail
+          v=$(python3 scripts/desktopos/version.py)
+          { echo "VERSION=$v"; echo "NAME=ExperienceDesktopOS-$v-x86_64"; } >> "$GITHUB_ENV"
+          echo "Experience Desktop OS $v"
+
+      # The publish job checks these again; checking them here fails a wrong dispatch in seconds
+      # instead of after the build, the remaster and the boot test.
+      - name: Publish inputs (tag, notes, no existing release)
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" == "experience-desktop-os-$VERSION" ]] || { echo "::error::tag '$TAG' is not experience-desktop-os-$VERSION (desktop-os/VERSION)"; exit 1; }
+          [[ -f "docs/releases/experience-desktop-os-$VERSION.md" ]] || { echo "::error::docs/releases/experience-desktop-os-$VERSION.md is missing"; exit 1; }
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::release $TAG already exists; publish this build under a new tag"; exit 1
+          fi
 
       - uses: actions/setup-java@v5
         with:
@@ -90,16 +113,19 @@ jobs:
           echo "Modules: $mods"
           echo "modules=$mods" >> "$GITHUB_OUTPUT"
 
-      - name: Static checks of the shell
-        run: python3 -m unittest discover -s tests/desktopos -p 'test_shell_app.py' -v
+      - name: Static checks of the shell and of Experience Updater's Desktop OS mode
+        run: |
+          python3 -m unittest discover -s tests/desktopos -p 'test_shell_app.py' -v
+          python3 -m unittest discover -s tests/desktopos -p 'test_updater_desktop.py' -v
 
       # Robolectric 4.14 also resolves its newest runtime (Android 15) while setting up the
-      # Android 13 sandbox, so both jars must be in the offline directory.
-      - name: Robolectric runtimes (Android 13 and 15, offline)
+      # Android 13 sandbox, so both jars must be in the offline directory. Experience Updater's tests
+      # run on Android 11 (its robolectric.properties), so that jar too.
+      - name: Robolectric runtimes (Android 11, 13 and 15, offline)
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/robolectric"
-          for v in 13-robolectric-9030017-i7 15-robolectric-12650502-i7; do
+          for v in 11-robolectric-6757853-i7 13-robolectric-9030017-i7 15-robolectric-12650502-i7; do
             j=android-all-instrumented-$v.jar
             p="org/robolectric/android-all-instrumented/$v/$j"
             curl -fL --max-time 600 --retry 3 --retry-delay 10 -o "$RUNNER_TEMP/robolectric/$j" \
@@ -107,13 +133,13 @@ jobs:
               || curl -fL --max-time 600 --retry 3 --retry-delay 30 -o "$RUNNER_TEMP/robolectric/$j" "https://repo1.maven.org/maven2/$p"
           done
 
-      - name: Unit tests and lint of the shell, release APKs
+      - name: Unit tests and lint of the shell and the updater, release APKs
         working-directory: apps/experience-suite
         env:
           MODS: ${{ steps.mods.outputs.modules }}
         run: |
           set -euo pipefail
-          tasks=(:desktopos:testDebugUnitTest :desktopos:lintDebug)
+          tasks=(:desktopos:testDebugUnitTest :desktopos:lintDebug :updater:testDebugUnitTest :updater:lintDebug)
           for m in $MODS; do tasks+=(":$m:assembleRelease"); done
           ./gradlew --no-daemon --console=plain "-Probolectric.dependency.dir=$RUNNER_TEMP/robolectric" "${tasks[@]}"
 
@@ -124,7 +150,7 @@ jobs:
           pw=$(openssl rand -hex 16)
           keytool -genkeypair -keystore "$RUNNER_TEMP/edos.jks" -storepass "$pw" -keypass "$pw" \
             -alias experience -keyalg RSA -keysize 3072 -validity 10000 \
-            -dname "CN=Experience Desktop OS 1.0, O=Experience" >/dev/null 2>&1
+            -dname "CN=Experience Desktop OS $VERSION, O=Experience" >/dev/null 2>&1
           mkdir -p apks
           sed 's/#.*//' desktop-os/apps.txt | awk 'NF==3 {print $1, $3}' | while read -r m name; do
             in="apps/experience-suite/$m/build/outputs/apk/release/$m-release-unsigned.apk"
@@ -137,6 +163,7 @@ jobs:
           done
           rm -f "$RUNNER_TEMP/edos.jks"
           test "$("$BT/aapt2" dump packagename apks/ExperienceDesktop.apk)" = com.experience.desktopos
+          test "$("$BT/aapt2" dump packagename apks/ExperienceUpdater.apk)" = com.experience.updater
           ( cd apks && sha256sum ./*.apk > SHA256SUMS )
 
       - uses: actions/upload-artifact@v4
@@ -152,6 +179,13 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
+
+      - name: Version (desktop-os/VERSION)
+        run: |
+          set -euo pipefail
+          v=$(python3 scripts/desktopos/version.py)
+          { echo "VERSION=$v"; echo "NAME=ExperienceDesktopOS-$v-x86_64"; } >> "$GITHUB_ENV"
+          echo "Experience Desktop OS $v"
 
       - name: Disk space (work on /mnt)
         run: |
@@ -265,6 +299,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Version (desktop-os/VERSION)
+        run: |
+          set -euo pipefail
+          v=$(python3 scripts/desktopos/version.py)
+          { echo "VERSION=$v"; echo "NAME=ExperienceDesktopOS-$v-x86_64"; } >> "$GITHUB_ENV"
+          echo "Experience Desktop OS $v"
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -308,7 +349,7 @@ jobs:
           ms = r.get("milestones", {})
           print(r.get("summary"))
           ok = r.get("passed") and ms.get("boot_completed") and ms.get("shell_resumed") and ms.get("shell_focused")
-          ok = ok and r.get("checks", {}).get("adb_auth_required")
+          ok = ok and r.get("checks", {}).get("adb_auth_required") and r.get("checks", {}).get("updater_system_app")
           sys.exit(0 if ok else 1)
           EOF
 
@@ -321,6 +362,19 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+
+      - name: Version (desktop-os/VERSION)
+        run: |
+          set -euo pipefail
+          v=$(python3 scripts/desktopos/version.py)
+          { echo "VERSION=$v"; echo "NAME=ExperienceDesktopOS-$v-x86_64"; } >> "$GITHUB_ENV"
+          echo "Experience Desktop OS $v"
+
+      - name: The tag names this version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" == "experience-desktop-os-$VERSION" ]] || { echo "::error::tag '$TAG' is not experience-desktop-os-$VERSION (desktop-os/VERSION)"; exit 1; }
 
       - name: Space on /mnt
         run: sudo mkdir -p "$WORK" && sudo chown -R "$(id -u):$(id -g)" "$WORK"
@@ -341,11 +395,11 @@ jobs:
       - name: Assemble release assets and notes
         run: |
           set -euo pipefail
-          notes_src=docs/releases/experience-desktop-os-1.0.md
+          notes_src=docs/releases/experience-desktop-os-$VERSION.md
           test -s "$notes_src" || { echo "::error::$notes_src is missing"; exit 1; }
           R="$WORK/release"; mkdir -p "$R"
-          cp "$WORK/iso/$NAME.iso" "$WORK/iso/$NAME.manifest.json" "$WORK/iso/ExperienceDesktopOS-1.0-sources.tar.xz" "$R/"
-          cp "$WORK/iso/NOTICE.txt" "$R/ExperienceDesktopOS-1.0-NOTICE.txt"
+          cp "$WORK/iso/$NAME.iso" "$WORK/iso/$NAME.manifest.json" "$WORK/iso/ExperienceDesktopOS-$VERSION-sources.tar.xz" "$R/"
+          cp "$WORK/iso/NOTICE.txt" "$R/ExperienceDesktopOS-$VERSION-NOTICE.txt"
           cp "$WORK"/kernel-source/* "$R/"
           cp "$WORK/boot-test/boot-test.json" "$WORK/boot-test/boot-test.md" "$R/"
           logs=()
@@ -372,11 +426,13 @@ jobs:
                     ("shell_focused", "Experience Desktop has the input focus")]
           run = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
           adb = r.get("checks", {}).get("adb_auth_required")
+          upd = r.get("checks", {}).get("updater_system_app")
           line = (("**Passed**" if r.get("passed") else "**Failed**")
                   + " in QEMU/KVM on a GitHub runner (not a real PC; the ISO's kernel and initrd were started directly, "
                   + "not through the boot menus): "
                   + "; ".join(f"{t} {'yes' if ms.get(k) else 'no'}" + (f" ({at[k]} s)" if k in at else "") for k, t in labels)
-                  + f"; adb over the network asks for authorization {'yes' if adb else 'no'}. Run: {run}")
+                  + f"; adb over the network asks for authorization {'yes' if adb else 'no'}"
+                  + f"; Experience Updater is a system app {'yes' if upd else 'no'}. Run: {run}")
           text = open(notes_src).read()
           if "BOOT_TEST_RESULT" not in text:
               sys.exit("release notes lack the BOOT_TEST_RESULT placeholder")
@@ -399,5 +455,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::release $TAG already exists; publish this build under a new tag"; exit 1
           fi
-          bash scripts/ci/publish-assets-addonly.sh "$TAG" "Experience Desktop OS 1.0 (x86_64, Android 13) - pre-release" \
+          bash scripts/ci/publish-assets-addonly.sh "$TAG" "Experience Desktop OS $VERSION (x86_64, Android 13) - pre-release" \
             "$RUNNER_TEMP/notes.md" "$WORK/release"

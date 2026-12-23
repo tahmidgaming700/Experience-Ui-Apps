@@ -34,10 +34,11 @@ experienceApps.filter { file(it).isDirectory }.forEach { include(":$it") }
 val experienceTvApps = listOf("tvlauncher")
 experienceTvApps.filter { file(it).isDirectory }.forEach { include(":$it") }
 
-// Standalone apps that are never part of any ROM image (not in experienceApps, so they are not
+// Standalone apps that are never part of any phone ROM image (not in experienceApps, so they are not
 // cross-checked against Android.bp / collect-app-prebuilts.sh): Experience Updater is a normal
-// user app installed by hand on the owner's JKM-LX2 (Pixel Experience 12.1 / 13, Android 14).
-// Released by .github/workflows/experience-updater-release.yml.
+// user app installed by hand on the owner's JKM-LX2 (Pixel Experience 12.1 / 13, Android 14),
+// released by .github/workflows/experience-updater-release.yml; Experience Desktop OS also
+// preinstalls it (desktop-os/apps.txt), where it runs in its Desktop OS mode.
 // Experience UI Desktop Kit (desktopkit) is an ordinary user app for the user's OWN gbOS86 build
 // (x86_64, Android 17 desktop): wallpaper, Material You accent and device name only. It is copied
 // to the gbOS86 FAT volume by the user and is never part of an Experience ROM image.

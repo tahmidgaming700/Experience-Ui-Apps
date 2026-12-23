@@ -13,7 +13,7 @@ plan.json (written by remaster.sh through `sysimg.py plan`):
    "files":  [{"src": "/host/path.apk", "dst": "/system/priv-app/X/X.apk"}, ...],  # 0644 root:root
    "replace": [{"src": "/host/bootanimation.zip", "dst": "/system/media/bootanimation.zip"}],
                # an existing file's content is replaced; its mode, owner and label are kept
-   "prop_append": {"file": "/system/build.prop", "lines": ["ro.experience.desktop.version=1.0"]},
+   "prop_append": {"file": "/system/build.prop", "lines": ["ro.experience.desktop.version=1.0.1"]},
                # new ro.experience.* properties only
    "prop_set": {"files": ["/system/build.prop", "/system/vendor/build.prop", ...],
                 "set": {"ro.adb.secure": "1"}},

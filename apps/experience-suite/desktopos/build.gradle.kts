@@ -20,7 +20,9 @@ plugins {
  * (no privileged permissions) instead of refusing to install. The root block runs when the
  * application plugin is applied (before this android {} block), so these values win.
  *
- * Own version numbers (the shell of Experience Desktop OS 1.0), not the suite's Experience UI ones.
+ * Own version numbers (the shell of Experience Desktop OS), not the suite's Experience UI ones.
+ * 1.0.1 (Experience Desktop OS 1.0.1): Experience Updater is among the default desktop icons, and is
+ * added once to the desktop and Start pins of a 1.0 desktop kept by an upgrade.
  */
 android {
     namespace = "com.experience.desktopos"
@@ -28,8 +30,8 @@ android {
         applicationId = "com.experience.desktopos"
         minSdk = 30
         targetSdk = 33
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
     lint {
         // targetSdk 33 is deliberate: the platform of Experience Desktop OS (Android 13).

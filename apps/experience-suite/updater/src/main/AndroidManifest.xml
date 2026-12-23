@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- An ordinary user app: only normal-level permissions (granted at install) plus the
-         Android 13 notification permission, which the user may refuse (downloads still run). -->
+    <!-- An ordinary app: only normal-level permissions (granted at install) plus the Android 13
+         notification permission, which the user may refuse (downloads still run). No privileged
+         permission: in Experience Desktop OS it is a plain system app (/system/app). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- The download runs in a foreground service with a progress notification. -->
@@ -11,6 +12,21 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Keeps the CPU awake while a 1+ GB download runs with the screen off. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Experience Desktop OS mode only: the daily check (a JobScheduler job) is kept across restarts,
+         and is scheduled at boot (DesktopBootReceiver) even if the app was never opened. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Experience Desktop OS mode shows the versions of its Experience apps (package visibility). -->
+    <queries>
+        <package android:name="com.experience.desktopos" />
+        <package android:name="com.experience.files" />
+        <package android:name="com.experience.notes" />
+        <package android:name="com.experience.calculator" />
+        <package android:name="com.experience.calendar" />
+        <package android:name="com.experience.clock" />
+        <package android:name="com.experience.gallery" />
+        <package android:name="com.experience.converter" />
+    </queries>
 
     <application
         android:name=".UpdaterApplication"
@@ -34,5 +50,26 @@
             android:name=".download.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Experience Desktop OS mode: the image download and the daily check. -->
+        <service
+            android:name=".desktop.DesktopDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".desktop.DesktopCheckJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Not exported: the system delivers BOOT_COMPLETED to it all the same. On a phone it
+             turns itself off the first time. -->
+        <receiver
+            android:name=".desktop.DesktopBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

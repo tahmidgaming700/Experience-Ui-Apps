@@ -140,6 +140,9 @@ object DefaultApps {
     val CLOCK = listOf("com.experience.clock", "com.android.deskclock")
     val GALLERY = listOf("com.experience.gallery", "com.android.gallery3d")
     val CONVERTER = listOf("com.experience.converter")
+
+    /** Experience Updater (Desktop OS updates), on the desktop of a new installation. */
+    val UPDATER = listOf("com.experience.updater")
     val MUSIC = listOf("player.phonograph.plus", "com.android.music", "org.lineageos.eleven")
     val STORE = listOf("com.machiav3lli.fdroid", "org.fdroid.fdroid")
     val CAMERA = listOf("org.lineageos.aperture", "com.android.camera2")
@@ -157,10 +160,17 @@ object DefaultApps {
         pick(listOf(FILES, browserRole(browser), SETTINGS), apps)
 
     fun desktop(apps: List<AppInfo>, browser: String?): List<AppId> =
-        pick(listOf(FILES, browserRole(browser), NOTES, STORE, SETTINGS), apps)
+        pick(listOf(FILES, browserRole(browser), NOTES, UPDATER, STORE, SETTINGS), apps)
 
     fun start(apps: List<AppInfo>, browser: String?): List<AppId> =
-        pick(listOf(FILES, browserRole(browser), NOTES, CALCULATOR, CALENDAR, CLOCK, GALLERY, CONVERTER, MUSIC, STORE, SETTINGS), apps)
+        pick(listOf(FILES, browserRole(browser), NOTES, CALCULATOR, CALENDAR, CLOCK, GALLERY, CONVERTER, MUSIC, STORE, UPDATER, SETTINGS), apps)
+
+    /**
+     * The one-time addition for a desktop set up by the 1.0 shell (kept by an upgrade): [pins] with
+     * Experience Updater appended, unless it is already there or not installed.
+     */
+    fun withUpdater(pins: List<AppId>, apps: List<AppInfo>): List<AppId> =
+        first(UPDATER, apps)?.id?.let { PinnedList.pin(pins, it) } ?: pins
 }
 
 /** Recently opened apps for the Start menu, newest first, at most [MAX]. */

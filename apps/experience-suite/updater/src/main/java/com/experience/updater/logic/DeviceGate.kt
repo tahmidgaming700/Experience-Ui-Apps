@@ -70,7 +70,12 @@ object DeviceGate {
         val evidence: List<String>,
         val notice: String? = null,
         val noticeTitle: String = OTHER_JKM_TITLE,
+        /** True on Experience Desktop OS: refused as a phone, handled by the Desktop OS mode. */
+        val desktop: Boolean = false,
     )
+
+    /** Set by Experience Desktop OS (scripts/desktopos/remaster.sh); see [evaluate]. */
+    const val DESKTOP_VERSION_KEY = "ro.experience.desktop.version"
 
     private val JKM = Regex("^(HW)?JKM([-_ ].*)?$", RegexOption.IGNORE_CASE)
     private val JKM_DT = Regex("^(HW)?(JKM|Jackman)([-_ ,].*)?$", RegexOption.IGNORE_CASE)
@@ -102,6 +107,11 @@ object DeviceGate {
      * [hardware]: Build.HARDWARE.
      */
     fun evaluate(props: Map<String, String>, hardware: String): Result {
+        // Experience Desktop OS: never a phone, whatever else it reports (the Desktop OS mode of
+        // the app checks Desktop OS releases instead; see com.experience.updater.desktop).
+        props[DESKTOP_VERSION_KEY]?.trim()?.takeIf { it.isNotEmpty() }?.let { v ->
+            return Result(false, "$UNSUPPORTED. This is Experience Desktop OS $v: phone builds and recovery installs are never offered on it.", listOf("$DESKTOP_VERSION_KEY=$v"), desktop = true)
+        }
         val identity = IDENTITY_KEYS.mapNotNull { k -> props[k]?.trim()?.takeIf { it.isNotEmpty() }?.let { k to it } }
         val tree = DEVICE_TREE_KEYS.mapNotNull { k -> props[k]?.trim()?.takeIf { it.isNotEmpty() }?.let { k to it } }
         val jkm = identity.filter { JKM.matches(it.second) } + tree.filter { JKM_DT.matches(it.second) }

@@ -5,8 +5,10 @@ plugins {
 }
 
 /*
- * Experience Updater: a standalone, ordinary user app (no system or privileged permissions, no
- * platform signature) for the owner's Huawei Y9 2019 (JKM-LX2). It is not part of any ROM image.
+ * Experience Updater: a standalone, ordinary app (no system or privileged permissions, no
+ * platform signature) for the owner's Huawei Y9 2019 (JKM-LX2). It is not part of any phone ROM image.
+ * Experience Desktop OS preinstalls it as a plain system app (desktop-os/apps.txt): there it runs in
+ * its Desktop OS mode (com.experience.updater.desktop), detected by ro.experience.desktop.version.
  *
  * minSdk 30 is fixed (not the experience.minSdk property used by the ROM apps): the app needs the
  * Android 11 storage APIs (StorageVolume.getDirectory / getMediaStoreVolumeName,
@@ -21,8 +23,8 @@ android {
     defaultConfig {
         applicationId = "com.experience.updater"
         minSdk = 30
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
 }
 

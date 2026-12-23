@@ -12,7 +12,8 @@
 # extracted (scripts/desktopos/ikconfig.py, same method as the kernel's scripts/extract-ikconfig) and
 # written next to the tarball.
 #
-# Writes DIR/ExperienceDesktopOS-1.0-kernel-source-<kernel_release>.tar.xz and checks that the archived
+# Writes DIR/ExperienceDesktopOS-<version>-kernel-source-<kernel_release>.tar.xz (version: the VERSION file
+# next to the lock, i.e. desktop-os/VERSION) and checks that the archived
 # Makefile is the release the base kernel reports (VERSION.PATCHLEVEL.SUBLEVEL) and that its
 # localversion file matches.
 set -euo pipefail
@@ -27,6 +28,10 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -f $LOCK && -n $OUT ]] || { echo "usage: kernel_source.sh --lock base.lock --out DIR" >&2; exit 2; }
 get() { sed -n "s/^$1=//p" "$LOCK" | sed -n 1p; }
+VFILE=$(dirname "$LOCK")/VERSION
+[[ -f $VFILE ]] || { echo "kernel_source: $VFILE is missing" >&2; exit 2; }
+VERSION=$(tr -d '[:space:]' < "$VFILE")
+[[ $VERSION =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || { echo "kernel_source: bad version '$VERSION'" >&2; exit 2; }
 url=$(get kernel_source_url); ref=$(get kernel_source_ref); rel=$(get kernel_release)
 [[ $ref =~ ^[0-9a-f]{40}$ ]] || { echo "kernel_source: kernel_source_ref must be a full commit id" >&2; exit 1; }
 mkdir -p "$OUT"; OUT=$(realpath "$OUT")
@@ -44,7 +49,7 @@ mk=$(sed -n '1,8p' "$G/Makefile.pinned")
 v=$(awk '/^VERSION =/{print $3}' <<<"$mk").$(awk '/^PATCHLEVEL =/{print $3}' <<<"$mk").$(awk '/^SUBLEVEL =/{print $3}' <<<"$mk")
 lv=$(git -C "$G" show "$ref:localversion" 2>/dev/null | tr -d '\n' || true)
 [[ $rel == "$v"* && $rel == *"$lv" ]] || { echo "kernel_source: $ref is $v$lv, the base kernel is $rel" >&2; exit 1; }
-name=ExperienceDesktopOS-1.0-kernel-source-$rel
+name=ExperienceDesktopOS-$VERSION-kernel-source-$rel
 git -C "$G" archive --format=tar --prefix="$name/" -o "$G/src.tar" "$ref"
 # submodules: git archive leaves them out (an empty directory), so archive each one at its recorded commit
 git -C "$G" show "$ref:.gitmodules" > "$G/gitmodules" 2>/dev/null || : > "$G/gitmodules"
@@ -90,7 +95,7 @@ if [[ -n $KERNEL ]]; then
   cfgnote="$name.config (the configuration embedded in the shipped kernel, CONFIG_IKCONFIG)"
 fi
 cat > "$OUT/$name.txt" <<EOF
-Kernel source for Experience Desktop OS 1.0 (base kernel $rel, shipped unmodified)
+Kernel source for Experience Desktop OS $VERSION (base kernel $rel, shipped unmodified)
 repository: $url
 commit:     $ref ($(get kernel_source_branch))
 archive:    git archive of that commit ($name.tar.xz)

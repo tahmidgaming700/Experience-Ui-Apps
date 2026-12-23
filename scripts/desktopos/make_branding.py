@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Experience Desktop OS 1.0 branding: boot menus, boot animation, wallpapers, console banner.
+"""Experience Desktop OS branding: boot menus, boot animation, wallpapers, console banner.
 
   make_branding.py --out DIR [--inter DIR] [--preview DIR]
 
@@ -48,8 +48,11 @@ import zipfile
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import version as product_version  # noqa: E402
+
 PRODUCT = "Experience Desktop OS"
-VERSION = "1.0"
+VERSION = product_version.read()  # desktop-os/VERSION
 BASE_CREDIT = "based on BlissOS 16.9.7 FOSS"
 ANDROID = "Android 13"
 
@@ -784,10 +787,10 @@ def preview_font(size, mono=False):
 
 # (title, class) like desktop-os/boot/android.cfg; preview only.
 GRUB_SAMPLE_ENTRIES = [
-    ("Experience Desktop OS 1.0 (Live)", "android-x86"),
-    ("Experience Desktop OS 1.0 (Live) - tablet layout without PC mode", "android-x86"),
-    ("Experience Desktop OS 1.0 (Live) - FFmpeg codecs", "android-x86"),
-    ("Experience Desktop OS 1.0 - Install to hard disk", "android-x86"),
+    (f"{PRODUCT} {VERSION} (Live)", "android-x86"),
+    (f"{PRODUCT} {VERSION} (Live) - tablet layout without PC mode", "android-x86"),
+    (f"{PRODUCT} {VERSION} (Live) - FFmpeg codecs", "android-x86"),
+    (f"{PRODUCT} {VERSION} - Install to hard disk", "android-x86"),
     ("Virtual machine options -> ", "forward"),
     ("Debugging -> ", "forward"),
     ("Advanced options -> ", "forward"),

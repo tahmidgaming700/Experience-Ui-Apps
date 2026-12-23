@@ -31,6 +31,7 @@ CHECK = os.path.join(ROM, "check-pe-manifest.py")
 SEED = os.path.join(REPO, "ota", "pixel-experience-jkm-lx2.json")
 WORKFLOW = os.path.join(REPO, ".github", "workflows", "experience-updater-release.yml")
 DOC = os.path.join(REPO, "docs", "releases", "experience-updater-1.1.md")
+DOC_1_2 = os.path.join(REPO, "docs", "releases", "experience-updater-1.2.md")
 DOC_1_0 = os.path.join(REPO, "docs", "releases", "experience-updater-1.0.md")
 DL = "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download"
 
@@ -294,19 +295,20 @@ class UpdaterRelease(unittest.TestCase):
     def test_workflow(self):
         w = open(WORKFLOW).read()
         self.assertIn("workflow_dispatch", w)
-        self.assertRegex(w, r"default: experience-updater-1\.1")
-        self.assertIn('VERSION: "1.1"', w)
+        self.assertRegex(w, r"default: experience-updater-1\.2")
+        self.assertIn('VERSION: "1.2"', w)
         self.assertIn(":updater:testDebugUnitTest", w)
         self.assertIn(":updater:assembleRelease", w)
-        self.assertIn("ExperienceUpdater-1.1.apk", w)
+        self.assertIn("ExperienceUpdater-1.2.apk", w)
         self.assertIn("SHA256SUMS", w)
-        self.assertIn("docs/releases/experience-updater-1.1.md", w)
+        self.assertIn("docs/releases/experience-updater-1.2.md", w)
         self.assertNotIn("experience-updater-1.0", w)
+        self.assertNotIn("experience-updater-1.1", w)
         # The workflow's VERSION is the APK's versionName (checked again with aapt2 on the APK).
         g = open(os.path.join(REPO, "apps", "experience-suite", "updater", "build.gradle.kts")).read()
         version = re.search(r'^  VERSION: "([^"]+)"$', w, re.M).group(1)
         self.assertIn(f'versionName = "{version}"', g)
-        self.assertIn("versionCode = 2", g)
+        self.assertIn("versionCode = 3", g)
         self.assertTrue(os.path.exists(os.path.join(REPO, "docs", "releases", f"experience-updater-{version}.md")))
         # Publishing only by hand, always a pre-release, never "latest".
         self.assertRegex(w, r"if: \$\{\{ github.event_name == 'workflow_dispatch' && inputs.publish \}\}")
@@ -346,6 +348,8 @@ class UpdaterRelease(unittest.TestCase):
         self.assertNotRegex(d, r"(?i)boot.tested: *true")
 
     def test_updater_is_not_a_rom_app(self):
+        # Phone ROM images never ship the updater (it is a standalone app there); only Experience
+        # Desktop OS preinstalls it (desktop-os/apps.txt, tests/desktopos/test_updater_desktop.py).
         s = open(os.path.join(REPO, "apps", "experience-suite", "settings.gradle.kts")).read()
         rom_apps = re.search(r"val experienceApps = listOf\((.*?)\)", s, re.S).group(1)
         self.assertNotIn('"updater"', rom_apps)
@@ -355,6 +359,17 @@ class UpdaterRelease(unittest.TestCase):
         manifest = open(os.path.join(REPO, "apps", "experience-suite", "updater", "src", "main", "AndroidManifest.xml")).read()
         for perm in ("WRITE_SECURE_SETTINGS", "REBOOT", "RECOVERY", "MANAGE_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE"):
             self.assertNotIn(perm, manifest)
+
+    def test_release_notes_1_2(self):
+        d = open(DOC_1_2).read()
+        self.assertIn("ExperienceUpdater-1.2.apk", d)
+        self.assertIn("versionCode 3", d)
+        self.assertIn("Uninstall Experience Updater 1.1 (or 1.0) before installing 1.2", d)
+        self.assertIn("Signing of this build", d)
+        # The Desktop OS mode, and that a phone is unaffected.
+        self.assertIn("ro.experience.desktop.version", d)
+        self.assertIn("On a phone nothing changes", d)
+        self.assertIn("ExperienceUpdater-1.1.apk", open(DOC).read())  # 1.1's notes stay as history
 
 
 if __name__ == "__main__":

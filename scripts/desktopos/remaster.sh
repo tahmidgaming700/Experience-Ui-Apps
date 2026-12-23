@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# Experience Desktop OS 1.0: remaster the BlissOS 16.9.7 FOSS ISO (Android 13, x86_64) into
-# ExperienceDesktopOS-1.0-x86_64.iso. Runs unprivileged: the system image is edited with debugfs, never
+# Experience Desktop OS: remaster the BlissOS 16.9.7 FOSS ISO (Android 13, x86_64) into
+# ExperienceDesktopOS-<version>-x86_64.iso. The version is DESKTOP_OS_DIR/VERSION (desktop-os/VERSION, the
+# one source of the product version). Runs unprivileged: the system image is edited with debugfs, never
 # mounted.
 #
 #   remaster.sh --base BASE.iso --apks APK_DIR --branding BRANDING_DIR --out OUT_DIR
@@ -17,14 +18,12 @@
 #                 zstd is 5% larger (1704 vs 1625 MB) and decompresses about 8x faster, which is what
 #                 the live system reads its system image through
 #
-# Writes to OUT_DIR: ExperienceDesktopOS-1.0-x86_64.iso, ...manifest.json, ...sources.tar.xz,
+# Writes to OUT_DIR: ExperienceDesktopOS-<version>-x86_64.iso, ...manifest.json, ...sources.tar.xz,
 # checks/ (El Torito, system area, file listing, system image verification) and SHA256SUMS.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
-NAME=ExperienceDesktopOS-1.0-x86_64
-VOLID=EXPERIENCE_DESKTOP_1_0
 LABEL=u:object_r:system_file:s0
 MAX_BYTES=2147483648   # 2 GiB: GitHub release assets must be smaller
 
@@ -47,6 +46,12 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 LOCK=${LOCK:-$CONFIG/base.lock}
+# the product version: desktop-os/VERSION (dotted numbers, e.g. 1.0.1)
+[[ -f $CONFIG/VERSION ]] || { echo "remaster: $CONFIG/VERSION is missing" >&2; exit 2; }
+VERSION=$(tr -d '[:space:]' < "$CONFIG/VERSION")
+[[ $VERSION =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || { echo "remaster: VERSION '$VERSION' is not a dotted version" >&2; exit 2; }
+NAME=ExperienceDesktopOS-$VERSION-x86_64
+VOLID=EXPERIENCE_DESKTOP_${VERSION//./_}
 case $SFS_COMP in xz|zstd) ;; *) echo "remaster: --sfs-comp xz|zstd" >&2; exit 2 ;; esac
 for v in BASE APKS BRANDING OUT; do
   [[ -n ${!v} ]] || { echo "remaster: --${v,,} is required" >&2; exit 2; }
@@ -146,7 +151,7 @@ for f in "${prop_files[@]}"; do prop_args+=(--prop-file "$f"); done
 
 sysimg plan --config "$CONFIG" --apks "$APKS" --epoch "$SOURCE_DATE_EPOCH" --label "$LABEL" \
   --bootanimation "$BRANDING/media/bootanimation.zip" "${anim_args[@]}" "${replace_args[@]}" "${prop_args[@]}" \
-  --prop "ro.experience.desktop.version=1.0" --prop "ro.experience.desktop.base=$base_label" \
+  --prop "ro.experience.desktop.version=$VERSION" --prop "ro.experience.desktop.base=$base_label" \
   --keep /system/system_ext/priv-app/Launcher3QuickStep --keep /system/system_ext/priv-app/BlissSystemUI \
   --keep /system/system_ext/priv-app/Settings --keep /system/build.prop \
   --out "$WORK/plan.json"
@@ -202,12 +207,18 @@ cpio_patch() { python3 "$HERE/cpio_patch.py" "$@"; }
 brand() { python3 "$HERE/brand_boot.py" "$@"; }
 cpio_patch "$ISO/initrd.img" --extract init="$T/init.orig" --extract scripts/00-ver="$T/00-ver.orig"
 brand init "$T/init.orig" "$T/init" --banner "$BRANDING/banner.txt"
-brand ver "$T/00-ver.orig" "$T/00-ver"
+brand ver "$T/00-ver.orig" "$T/00-ver" --version "$VERSION"
 cpio_patch "$ISO/initrd.img" "$T/initrd.img" --replace init="$T/init" --replace scripts/00-ver="$T/00-ver"
 mv "$T/initrd.img" "$ISO/initrd.img"
 cpio_patch "$ISO/install.img" --extract scripts/1-install="$T/1-install.orig"
-brand installer "$T/1-install.orig" "$T/1-install"
-brand grubtmpl "$CONFIG/boot/android.cfg" "$T/android.cfg.install"
+brand installer "$T/1-install.orig" "$T/1-install" --version "$VERSION"
+# the boot menus are templates: @VERSION@ becomes the version
+mkdir -p "$T/boot"
+for f in grub.cfg android.cfg isolinux.cfg; do
+  sed "s/@VERSION@/$VERSION/g" "$CONFIG/boot/$f" > "$T/boot/$f"
+  ! grep -q '@[A-Z_]*@' "$T/boot/$f" || die "boot/$f has an unfilled placeholder"
+done
+brand grubtmpl "$T/boot/android.cfg" "$T/android.cfg.install"
 # rEFInd (an installer option) is removed with its files: its icons and themes are other vendors' and
 # distributions' logos. The installer then offers GRUB only on UEFI (brand_boot.py installer).
 INSTALL_DELETE=(refind)
@@ -224,9 +235,9 @@ fi
 # ---------------------------------------------------------------------------------------------
 # 5. boot menus, themes, disk info
 log "boot menus and themes"
-install -m 0644 "$CONFIG/boot/grub.cfg" "$ISO/boot/grub/grub.cfg"
-install -m 0644 "$CONFIG/boot/android.cfg" "$ISO/efi/boot/android.cfg"
-install -m 0644 "$CONFIG/boot/isolinux.cfg" "$ISO/isolinux/isolinux.cfg"
+install -m 0644 "$T/boot/grub.cfg" "$ISO/boot/grub/grub.cfg"
+install -m 0644 "$T/boot/android.cfg" "$ISO/efi/boot/android.cfg"
+install -m 0644 "$T/boot/isolinux.cfg" "$ISO/isolinux/isolinux.cfg"
 rm -rf "$ISO/boot/grub/theme"
 cp -R "$BRANDING/grub/theme" "$ISO/boot/grub/theme"
 install -m 0644 "$BRANDING/isolinux/android-x86.png" "$ISO/isolinux/android-x86.png"
@@ -239,7 +250,7 @@ if grep -qiE '\.cfg$' "$OUT/checks/efi-img.txt"; then
   while read -r f; do
     mcopy -n -i "$ISO/boot/grub/efi.img" "$f" "$T/efi.cfg"
     if grep -q 'BlissOS' "$T/efi.cfg"; then
-      sed -i 's/BlissOS-16\.9\.7 [0-9-]*/Experience Desktop OS 1.0/g; s/BlissOS/Experience Desktop OS/g' "$T/efi.cfg"
+      sed -i "s/BlissOS-16\\.9\\.7 [0-9-]*/Experience Desktop OS $VERSION/g; s/BlissOS/Experience Desktop OS/g" "$T/efi.cfg"
       mcopy -o -i "$ISO/boot/grub/efi.img" "$T/efi.cfg" "$f"
       log "efi.img: rebranded $f"
     fi
@@ -288,9 +299,9 @@ done
 ! grep -qxF /system.efs "$C/files.txt" || die "ISO still carries system.efs"
 xorriso -osirrox on -indev "$OUT/$NAME.iso" -extract /efi/boot/android.cfg "$T/check-android.cfg" \
   -extract /isolinux/isolinux.cfg "$T/check-isolinux.cfg" -extract /boot/grub/grub.cfg "$T/check-grub.cfg" >/dev/null 2>&1
-cmp -s "$T/check-android.cfg" "$CONFIG/boot/android.cfg" || die "android.cfg in the ISO differs"
-cmp -s "$T/check-isolinux.cfg" "$CONFIG/boot/isolinux.cfg" || die "isolinux.cfg in the ISO differs"
-cmp -s "$T/check-grub.cfg" "$CONFIG/boot/grub.cfg" || die "grub.cfg in the ISO differs"
+cmp -s "$T/check-android.cfg" "$T/boot/android.cfg" || die "android.cfg in the ISO differs"
+cmp -s "$T/check-isolinux.cfg" "$T/boot/isolinux.cfg" || die "isolinux.cfg in the ISO differs"
+cmp -s "$T/check-grub.cfg" "$T/boot/grub.cfg" || die "grub.cfg in the ISO differs"
 
 if [[ $iso_bytes -ge $MAX_BYTES ]]; then
   if [[ $SPLIT == 1 ]]; then
@@ -327,8 +338,9 @@ sed -e "s|@BASE_NAME@|$(lock name)|g" -e "s|@BASE_URL@|$(lock url)|g" -e "s|@BAS
     -e "s|@INSTALLER_URL@|$(lock installer_source_url)|g" -e "s|@INSTALLER_REF@|$(lock installer_source_ref)|g" \
     "$HERE/NOTICE.in" > "$SRC/NOTICE"
 if [[ -f $CONFIG/third-party-sources.txt ]]; then
-  { echo; echo; cat "$CONFIG/third-party-sources.txt"; } >> "$SRC/NOTICE"
+  { echo; echo; sed -e "s|@KERNEL_RELEASE@|$krel|g" "$CONFIG/third-party-sources.txt"; } >> "$SRC/NOTICE"
 fi
+sed -i "s|@VERSION@|$VERSION|g" "$SRC/NOTICE"
 grep -q '@[A-Z_]*@' "$SRC/NOTICE" && die "NOTICE has an unfilled placeholder"
 cp "$SRC/NOTICE" "$OUT/NOTICE.txt"
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner -C "$WORK/src" -cf - "$NAME-sources" \
@@ -337,7 +349,7 @@ tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owne
 python3 "$HERE/manifest.py" --plan "$WORK/plan.json" --lock "$LOCK" --config "$CONFIG" --out-dir "$OUT" \
   --name "$NAME" --system-img-bytes "$img_bytes" --system-img-sha256 "$sys_sha" \
   --system-sfs-bytes "$(stat -c %s "$ISO/system.sfs")" --iso-bytes "$iso_bytes" --epoch "$SOURCE_DATE_EPOCH" \
-  --volid "$VOLID" --sfs-comp "$SFS_COMP" "${INSTALL_DELETE[@]/#/--install-img-deleted=}" > "$OUT/$NAME.manifest.json"
+  --volid "$VOLID" --version "$VERSION" --sfs-comp "$SFS_COMP" "${INSTALL_DELETE[@]/#/--install-img-deleted=}" > "$OUT/$NAME.manifest.json"
 
 mapfile -t outs < <(cd "$OUT" && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort)
 ( cd "$OUT" && sha256sum "${outs[@]}" > SHA256SUMS.tmp && mv SHA256SUMS.tmp SHA256SUMS )

@@ -45,7 +45,25 @@ class Prefs(context: Context) {
         get() = p.getString(KEY_DOWNLOAD, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
         set(v) { p.edit().putString(KEY_DOWNLOAD, v?.toString()).commit() }
 
+    /** Experience Desktop OS: check for a newer Desktop OS once a day (on by default). */
+    var desktopAutoCheck: Boolean
+        get() = p.getBoolean(KEY_DESKTOP_AUTO, true)
+        set(v) { p.edit().putBoolean(KEY_DESKTOP_AUTO, v).apply() }
+
+    /** Experience Desktop OS: the newest version already announced in a notification. */
+    var desktopNotified: String?
+        get() = p.getString(KEY_DESKTOP_NOTIFIED, null)
+        set(v) { p.edit().putString(KEY_DESKTOP_NOTIFIED, v).apply() }
+
+    /** Experience Desktop OS: the current (partial or verified) image download, see DesktopDownloads. */
+    var desktopDownload: JSONObject?
+        get() = p.getString(KEY_DESKTOP_DOWNLOAD, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        set(v) { p.edit().putString(KEY_DESKTOP_DOWNLOAD, v?.toString()).commit() }
+
     private companion object {
+        const val KEY_DESKTOP_AUTO = "desktop_auto_check"
+        const val KEY_DESKTOP_NOTIFIED = "desktop_notified"
+        const val KEY_DESKTOP_DOWNLOAD = "desktop_download"
         const val KEY_SOURCE = "source"
         const val KEY_BETA = "beta"
         const val KEY_PENDING = "pending_install"

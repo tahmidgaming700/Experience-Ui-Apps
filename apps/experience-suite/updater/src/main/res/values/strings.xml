@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">Experience Updater</string>
     <string name="channel_downloads">Update downloads</string>
+    <string name="channel_desktop_updates">New Experience Desktop OS versions</string>
 </resources>

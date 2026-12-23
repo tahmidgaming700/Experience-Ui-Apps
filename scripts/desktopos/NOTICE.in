@@ -1,7 +1,7 @@
-Experience Desktop OS 1.0 (x86_64) - notices and source code
+Experience Desktop OS @VERSION@ (x86_64) - notices and source code
 ==============================================================
 
-Experience Desktop OS 1.0 is a remaster of BlissOS 16.9.7 FOSS (Android 13, x86_64), an Android-x86
+Experience Desktop OS @VERSION@ is a remaster of BlissOS 16.9.7 FOSS (Android 13, x86_64), an Android-x86
 derivative made by BlissLabs and contributors. It is not made, endorsed or supported by BlissLabs or the
 Android-x86 project. The base ISO used, exactly:
 
@@ -43,7 +43,7 @@ Licences
     together with its git submodule KernelSU (built in, CONFIG_KSU=y) at commit @KERNELSU_REF@
       @KERNELSU_URL@/tree/@KERNELSU_REF@
     A tarball of both (git archive of each commit, KernelSU in KernelSU/) is attached to the release as
-    ExperienceDesktopOS-1.0-kernel-source-@KERNEL_RELEASE@.tar.xz, with the kernel's configuration.
+    ExperienceDesktopOS-@VERSION@-kernel-source-@KERNEL_RELEASE@.tar.xz, with the kernel's configuration.
     Out-of-tree drivers and firmware inside the system image are the base's, unmodified; their sources
     are published by the BlissOS and Android-generic projects at the revisions of the manifest named
     below (https://github.com/BlissOS, https://github.com/android-generic).
@@ -62,7 +62,7 @@ Licences
 Signature spoofing: the base Android framework has microG's signature-spoofing permission
 (android.permission.FAKE_PACKAGE_SIGNATURE). Experience Desktop OS removes microG, ships no app that
 requests it and adds nothing that spoofs; removing the permission from the framework itself would need
-the framework rebuilt from source, which 1.0 does not do.
+the framework rebuilt from source, which this version does not do.
 
 Testing: nothing has been tested on a real PC. Only what the CI QEMU boot test (boot-test.json and its
 screenshots, attached to the release) shows has been checked.

@@ -217,7 +217,7 @@ private fun CheckResultSection(done: CheckState.Done, state: UiState, actions: U
 }
 
 @Composable
-private fun Notice(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String, error: Boolean = false, action: Pair<String, () -> Unit>? = null) {
+internal fun Notice(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String, error: Boolean = false, action: Pair<String, () -> Unit>? = null) {
     val cs = MaterialTheme.colorScheme
     Surface(
         color = if (error) cs.errorContainer else cs.secondaryContainer,

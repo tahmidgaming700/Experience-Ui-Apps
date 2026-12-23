@@ -23,7 +23,12 @@ import mockiso  # noqa: E402
 REPO = mockiso.REPO
 SCRIPTS = os.path.join(REPO, "scripts", "desktopos")
 CONFIG = os.path.join(REPO, "desktop-os")
-NAME = "ExperienceDesktopOS-1.0-x86_64"
+sys.path.insert(0, os.path.join(REPO, "scripts", "desktopos"))
+import version as product_version  # noqa: E402
+
+VERSION = product_version.read()          # desktop-os/VERSION
+NAME = product_version.iso_name(VERSION)  # ExperienceDesktopOS-<version>-x86_64
+VOLID = product_version.volume_id(VERSION)
 LABEL = "u:object_r:system_file:s0"
 # words that must not appear in boot menu titles or desktop-os/ text we ship (vendor trademarks)
 TRADEMARKS = ("google", "apple", "youtube", "android one", "windows", "microsoft", "ubuntu", "fedora",
@@ -110,7 +115,7 @@ class RemasterEndToEnd(unittest.TestCase):
 
     def test_outputs_and_sha256sums(self):
         files = sorted(os.listdir(self.out))
-        for f in (NAME + ".iso", NAME + ".manifest.json", "ExperienceDesktopOS-1.0-sources.tar.xz", "SHA256SUMS",
+        for f in (NAME + ".iso", NAME + ".manifest.json", f"ExperienceDesktopOS-{VERSION}-sources.tar.xz", "SHA256SUMS",
                   "NOTICE.txt"):
             self.assertIn(f, files)
         sums = {}
@@ -161,7 +166,7 @@ class RemasterEndToEnd(unittest.TestCase):
 
     def test_build_prop_and_bootanimation(self):
         prop = debugfs(self.img, "cat /system/build.prop")
-        self.assertIn("\nro.experience.desktop.version=1.0\n", prop)
+        self.assertIn(f"\nro.experience.desktop.version={VERSION}\n", prop)
         self.assertIn("\nro.experience.desktop.base=BlissOS-16.9.7-foss-20241011\n", prop)
         self.assertIn("ro.build.fingerprint=Android-x86/bliss_x86_64/x86_64:13/TQ3A.230901.001.C1/151:userdebug/test-keys\n", prop)
         self.assertEqual(prop.count("ro.build.fingerprint="), 1)
@@ -275,7 +280,8 @@ class RemasterEndToEnd(unittest.TestCase):
         self.assertEqual(subprocess.run(["e2fsck", "-fn", self.img], capture_output=True).returncode, 0)
         m = json.load(open(os.path.join(self.out, NAME + ".manifest.json")))
         self.assertEqual(os.path.getsize(self.img), m["system_img"]["bytes"])
-        self.assertEqual(m["iso"]["volume_id"], "EXPERIENCE_DESKTOP_1_0")
+        self.assertEqual(m["iso"]["volume_id"], VOLID)
+        self.assertEqual(m["version"], VERSION)
         self.assertEqual(sorted(m["removed"]), sorted(r[0] for r in rows(os.path.join(CONFIG, "remove.txt"), 1)))
         self.assertTrue(all(len(a["sha256"]) == 64 for a in m["apps"]))
         self.assertIn("BlissOS 16.9.7 FOSS", m["base_credit"])
@@ -287,7 +293,7 @@ class RemasterEndToEnd(unittest.TestCase):
         self.assertIn("/boot/grub/theme/background.png", files)
         self.assertNotIn("/boot/grub/theme/icons-ubuntu.png", files)   # the base theme is replaced whole
         info = open(iso_extract(self.iso, "/.disk/info", os.path.join(self.tmp, "info"))).read()
-        self.assertEqual(info.strip(), "Experience Desktop OS 1.0 x86_64")
+        self.assertEqual(info.strip(), f"Experience Desktop OS {VERSION} x86_64")
 
     def test_el_torito_and_volume_id(self):
         r = sh("xorriso", "-indev", self.iso, "-report_el_torito", "plain").stdout
@@ -300,7 +306,7 @@ class RemasterEndToEnd(unittest.TestCase):
         self.assertIn("GPT", sa)
         self.assertRegex(sa, r"GPT partition path :\s+2\s+/boot/grub/efi.img")
         pvd = sh("xorriso", "-indev", self.iso, "-pvd_info").stdout
-        self.assertRegex(pvd, r"Volume Id\s+: EXPERIENCE_DESKTOP_1_0")
+        self.assertRegex(pvd, rf"Volume Id\s+: {VOLID}\n")
 
     def test_boot_menus(self):
         g = open(iso_extract(self.iso, "/boot/grub/grub.cfg", os.path.join(self.tmp, "g"))).read()
@@ -308,9 +314,10 @@ class RemasterEndToEnd(unittest.TestCase):
         i = open(iso_extract(self.iso, "/isolinux/isolinux.cfg", os.path.join(self.tmp, "i"))).read()
         self.assertRegex(g, r"(?m)^set timeout=5$")
         self.assertIn('set live="(Live)"', g)
-        self.assertIn('set title="Experience Desktop OS 1.0 $1"', a)
+        self.assertIn(f'set title="Experience Desktop OS {VERSION} $1"', a)
+        self.assertNotIn("@VERSION@", a + i + g)
         first = re.search(r'(?m)^add_entry "([^"]*)"(.*)$', a)
-        self.assertEqual(first.group(1), "$live")          # -> "Experience Desktop OS 1.0 (Live)"
+        self.assertEqual(first.group(1), "$live")          # -> "Experience Desktop OS <version> (Live)"
         self.assertEqual(first.group(2).split(), ["quiet", "PC_MODE=1"])
         for want in ("INSTALL=1", "HWC=drm_minigbm GRALLOC=minigbm_arcvm", "nomodeset HWACCEL=0", "DEBUG=2"):
             self.assertIn(want, a)
@@ -318,7 +325,8 @@ class RemasterEndToEnd(unittest.TestCase):
         self.assertRegex(i, r"(?m)^timeout 50$")
         labels = re.findall(r"(?m)^label (\S+)\n\tmenu label (.*)\n\tkernel (\S+)\n\tappend (.*)$", i)
         self.assertEqual(labels[0][0], "livem")
-        self.assertEqual(labels[0][1], "Experience Desktop OS 1.0 (^Live)")
+        self.assertEqual(labels[0][1], f"Experience Desktop OS {VERSION} (^Live)")
+        self.assertIn(("install", f"Experience Desktop OS {VERSION} - ^Install to hard disk"), [(x[0], x[1]) for x in labels])
         self.assertIn("PC_MODE=1", labels[0][3].split())
         self.assertIn("quiet", labels[0][3].split())
         self.assertNotIn("BlissOS", i)
@@ -329,11 +337,12 @@ class RemasterEndToEnd(unittest.TestCase):
         sh(sys.executable, os.path.join(SCRIPTS, "cpio_patch.py"), ird, "--extract", f"init={init}",
            "--extract", f"scripts/00-ver={ver}")
         t = open(init).read()
-        self.assertIn("EXPERIENCE DESKTOP OS 1.0", t)
+        self.assertIn(f"EXPERIENCE DESKTOP OS {VERSION}", t)
         self.assertNotIn("Blissful", t)
         self.assertIn("License: GNU Public License", t)
         self.assertIn("Modified by BlissLabs & Contributors", t)
-        self.assertEqual(open(ver).read(), 'VER=1.0\nOS_TITLE="Experience Desktop OS"\n')
+        # VER is also the installed system's folder (android-<VER>): the installer's upgrade looks for it
+        self.assertEqual(open(ver).read(), f'VER={VERSION}\nOS_TITLE="Experience Desktop OS"\n')
         listing = sh(sys.executable, os.path.join(SCRIPTS, "cpio_patch.py"), ird, "--list").stdout
         self.assertRegex(listing, r"0100750 0:0 +\d+ init\n")      # mode/owner kept
         inst = iso_extract(self.iso, "/install.img", os.path.join(self.tmp, "install.img"))
@@ -341,9 +350,10 @@ class RemasterEndToEnd(unittest.TestCase):
         sh(sys.executable, os.path.join(SCRIPTS, "cpio_patch.py"), inst, "--extract", f"scripts/1-install={s1}",
            "--extract", f"grub2/efi/boot/android.cfg={tmpl}")
         self.assertIn('EFI_LABEL="ExperienceDesktop"', open(s1).read())
+        self.assertIn(f'BACK_TITLE="Experience Desktop OS {VERSION} installer - ', open(s1).read())
         self.assertIn('set title="OS_TITLE VER $1"', open(tmpl).read())
         self.assertIn("linux $kd/kernel CMDLINE $src $@", open(tmpl).read())
-        src = sh("tar", "-tJf", os.path.join(self.out, "ExperienceDesktopOS-1.0-sources.tar.xz")).stdout.split()
+        src = sh("tar", "-tJf", os.path.join(self.out, f"ExperienceDesktopOS-{VERSION}-sources.tar.xz")).stdout.split()
         for want in ("initrd/init", "initrd/init.base", "install/1-install", "NOTICE", "repo/scripts/desktopos/remaster.sh",
                      "repo/apps/experience-suite/settings.gradle.kts", "repo/desktop-os/third-party-sources.txt"):
             self.assertTrue(any(p.endswith(want) for p in src), want)
@@ -361,6 +371,8 @@ class RemasterEndToEnd(unittest.TestCase):
         self.assertIn("BusyBox v1.36.1", n)                                 # third-party-sources.txt appended
         self.assertIn("SELinux runs in permissive mode", n)
         self.assertNotRegex(n, r"@[A-Z_]+@")
+        self.assertIn(f"Experience Desktop OS {VERSION} (x86_64) - notices", n)
+        self.assertIn(f"ExperienceDesktopOS-{VERSION}-kernel-source-6.1.112-gloria-xanmod1.tar.xz", n)
 
     def test_size_guard_and_split(self):
         out = os.path.join(self.tmp, "small")
@@ -425,7 +437,7 @@ class Static(unittest.TestCase):
         names = [a[2] for a in apps]
         self.assertEqual(len(names), len(set(names)))
         self.assertIn(["desktopos", "system/priv-app", "ExperienceDesktop"], apps)
-        for m in ("files", "notes", "calculator", "calendar", "clock", "gallery", "converter"):
+        for m in ("files", "notes", "calculator", "calendar", "clock", "gallery", "converter", "updater"):
             self.assertIn(m, [a[0] for a in apps if a[1] == "system/app"])
         for m, _p, _n in apps:
             self.assertTrue(os.path.isdir(os.path.join(REPO, "apps", "experience-suite", m)) or m == "desktopos", m)
@@ -472,6 +484,47 @@ class Static(unittest.TestCase):
         g = open(os.path.join(CONFIG, "boot", "grub.cfg")).read()
         self.assertIn("set timeout=5", g)
         self.assertIn("source /efi/boot/android.cfg", g)
+
+    def test_version_has_one_source(self):
+        """desktop-os/VERSION is the product version; nothing else spells it out."""
+        self.assertRegex(VERSION, r"^[0-9]+(\.[0-9]+){1,3}$")
+        self.assertEqual(VOLID, "EXPERIENCE_DESKTOP_" + VERSION.replace(".", "_"))
+        self.assertLessEqual(len(VOLID), 32)                 # ISO 9660 volume id limit
+        wf = open(os.path.join(REPO, ".github", "workflows", "experience-desktop-os.yml")).read()
+        self.assertIn(f'default: "experience-desktop-os-{VERSION}"', wf)
+        self.assertIn("python3 scripts/desktopos/version.py", wf)
+        self.assertIn('[[ "$TAG" == "experience-desktop-os-$VERSION" ]]', wf)
+        self.assertIn("docs/releases/experience-desktop-os-$VERSION.md", wf)
+        literal = re.compile(r"ExperienceDesktopOS-[0-9]|EXPERIENCE_DESKTOP_[0-9]|Experience Desktop OS [0-9]|"
+                             r"desktop\.version=[0-9]|experience-desktop-os-[0-9]")
+        sources = [os.path.join(SCRIPTS, f) for f in os.listdir(SCRIPTS) if f.endswith((".sh", ".py", ".in"))]
+        sources += [os.path.join(CONFIG, f) for f in ("apps.txt", "base.lock", "third-party-sources.txt")]
+        sources += [os.path.join(CONFIG, "boot", f) for f in os.listdir(os.path.join(CONFIG, "boot"))]
+        for p in sources:
+            for n, ln in enumerate(open(p, encoding="utf-8"), 1):
+                if p.endswith("sysimg.py") and "prop_append" in ln:
+                    continue                                  # an example in the module's docstring
+                self.assertIsNone(literal.search(ln), f"{p}:{n}: {ln.strip()}")
+        wf_lines = [ln for ln in wf.splitlines() if "default:" not in ln]
+        self.assertFalse([ln for ln in wf_lines if literal.search(ln)], "the workflow spells out a version")
+        for f in ("android.cfg", "isolinux.cfg"):
+            self.assertIn("Experience Desktop OS @VERSION@", open(os.path.join(CONFIG, "boot", f)).read())
+
+    def test_release_notes_of_this_version(self):
+        rel = os.path.join(REPO, "docs", "releases")
+        n = open(os.path.join(rel, f"experience-desktop-os-{VERSION}.md")).read()
+        self.assertIn("\n> BOOT_TEST_RESULT\n", n)
+        self.assertLess(n.index("CI boot test result for this build"), n.index("> BOOT_TEST_RESULT"))
+        for asset in (f"{NAME}.iso", f"{NAME}.manifest.json", f"ExperienceDesktopOS-{VERSION}-sources.tar.xz",
+                      f"ExperienceDesktopOS-{VERSION}-NOTICE.txt", "SHA256SUMS"):
+            self.assertIn(asset, n)
+        self.assertIn("Experience Updater", n)
+        self.assertIn("It has not been tested on any real PC.", n)
+        self.assertIn("Back up your data first", n)
+        self.assertIn("Do not re-format", n)
+        # the 1.0 notes stay as they were (history)
+        old = open(os.path.join(rel, "experience-desktop-os-1.0.md")).read()
+        self.assertIn("ExperienceDesktopOS-1.0-x86_64.iso", old)
 
     def test_workflow_rules(self):
         wf = os.path.join(REPO, ".github", "workflows", "experience-desktop-os.yml")

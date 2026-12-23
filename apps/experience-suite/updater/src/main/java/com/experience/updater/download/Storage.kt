@@ -86,6 +86,30 @@ object Storage {
         return FileTarget(File(dir, fileName)).also { it.reset() }
     }
 
+    /**
+     * Experience Desktop OS: a new, empty target for [fileName] in the shared Downloads folder of the
+     * internal storage (MediaStore Downloads, Download/; no storage permission needed for an app's
+     * own downloads). If MediaStore refuses, the app's own Download folder (Android/data/...).
+     */
+    fun createInDownloads(context: Context, fileName: String, mimeType: String): SaveTarget {
+        runCatching {
+            MediaStoreTarget.create(context, MediaStore.VOLUME_EXTERNAL_PRIMARY, Environment.getExternalStorageDirectory(), fileName, mimeType, Environment.DIRECTORY_DOWNLOADS + "/")
+        }.getOrNull()?.let { return it }
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: throw IOException("the internal storage is not available")
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("can't create ${dir.path}")
+        return FileTarget(File(dir, fileName)).also { it.reset() }
+    }
+
+    /** Re-opens a target made by [createInDownloads], or null when it is gone. */
+    fun restoreInDownloads(context: Context, id: String): SaveTarget? {
+        val t: SaveTarget = when {
+            id.startsWith("ms:") -> MediaStoreTarget(context, Uri.parse(id.removePrefix("ms:")), Environment.getExternalStorageDirectory(), onCard = false)
+            id.startsWith("file:") -> FileTarget(File(id.removePrefix("file:")))
+            else -> return null
+        }
+        return t.takeIf { runCatching { it.exists() }.getOrDefault(false) }
+    }
+
     /** Re-opens a target saved by [SaveTarget.id], or null when it is gone. */
     fun restore(context: Context, id: String): SaveTarget? {
         val t: SaveTarget = when {
@@ -97,7 +121,8 @@ object Storage {
     }
 }
 
-private class MediaStoreTarget(context: Context, val uri: Uri, private val volumeDir: File?) : SaveTarget {
+/** [onCard]: on the phone's microSD card (its error messages say so); false for the PC's Downloads. */
+private class MediaStoreTarget(context: Context, val uri: Uri, private val volumeDir: File?, private val onCard: Boolean = true) : SaveTarget {
     private val cr = context.applicationContext.contentResolver
     override val id: String get() = "ms:$uri"
 
@@ -121,24 +146,38 @@ private class MediaStoreTarget(context: Context, val uri: Uri, private val volum
                 val name = c.getString(0) ?: throw IOException("the download has no name")
                 val rel = c.getString(1) ?: (RecoveryPaths.DOWNLOAD_FOLDER + "/")
                 val data = c.getString(2)
-                val path = data?.takeIf { it.startsWith("/") } ?: File(volumeDir ?: throw IOException("the microSD card was removed"), rel + name).path
+                val path = data?.takeIf { it.startsWith("/") }
+                    ?: File(volumeDir ?: throw IOException(if (onCard) "the microSD card was removed" else "the shared storage is not available"), rel + name).path
                 return Saved(id, name, path)
             }
         }
-        throw IOException("the download disappeared from the microSD card")
+        throw IOException(if (onCard) "the download disappeared from the microSD card" else "the download disappeared from Downloads")
     }
 
     companion object {
-        fun create(context: Context, vol: Storage.SdVolume, fileName: String): MediaStoreTarget {
+        private const val ON_CARD = "on the microSD card"
+
+        fun create(context: Context, vol: Storage.SdVolume, fileName: String): MediaStoreTarget =
+            create(context, vol.mediaStoreName, vol.directory, fileName, "application/zip", RecoveryPaths.DOWNLOAD_FOLDER + "/", ON_CARD)
+
+        fun create(
+            context: Context,
+            volumeName: String,
+            volumeDir: File?,
+            fileName: String,
+            mimeType: String,
+            relativePath: String,
+            where: String = "in Downloads",
+        ): MediaStoreTarget {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, RecoveryPaths.DOWNLOAD_FOLDER + "/")
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            val uri = context.contentResolver.insert(MediaStore.Downloads.getContentUri(vol.mediaStoreName), values)
-                ?: throw IOException("MediaStore refused to create the download on the microSD card")
-            return MediaStoreTarget(context, uri, vol.directory)
+            val uri = context.contentResolver.insert(MediaStore.Downloads.getContentUri(volumeName), values)
+                ?: throw IOException("MediaStore refused to create the download $where")
+            return MediaStoreTarget(context, uri, volumeDir, onCard = where == ON_CARD)
         }
     }
 }

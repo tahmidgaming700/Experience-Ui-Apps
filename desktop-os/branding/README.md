@@ -18,7 +18,7 @@ byte-identical output on another machine, use the Pillow version pinned in
 | `OUT/isolinux/android-x86.png`, `OUT/isolinux/android-x86_480p.png` | ISO `/isolinux/` (same names) | BIOS boot menu backgrounds, 1024x768 and 640x480 like the base files. The top two thirds stay plain so the menu text is readable. |
 | `OUT/isolinux/menu-colors.cfg` | optional, paste into `isolinux.cfg` | `menu color` lines that match the background. |
 | `OUT/media/bootanimation.zip` | `/system/media/bootanimation.zip` | Boot animation: the four shapes spring in, then the mark turns a quarter and each shape morphs into its neighbour (a seamless loop), then it shrinks away when boot completes. 720x480 frames drawn centred on a `#05070D` screen, so it suits any resolution. STORED zip, about 0.6 MB. |
-| `OUT/wallpapers/*.png` | not installed into the 1.0 system image (Experience Desktop bundles and sets its own default wallpaper); used for the website artwork | Six wallpapers (`experience-night`, `-dusk`, `-aurora`, `-mark` dark; `-paper`, `-dawn` light), each at 1920x1080 and 3840x2160. |
+| `OUT/wallpapers/*.png` | not installed into the system image (Experience Desktop bundles and sets its own default wallpaper); used for the website artwork | Six wallpapers (`experience-night`, `-dusk`, `-aurora`, `-mark` dark; `-paper`, `-dawn` light), each at 1920x1080 and 3840x2160. |
 | `OUT/banner.txt` | the ASCII-art block of the initrd `init` script | Console banner, ASCII only, at most 80 columns, never a line `EOF`. |
 | `OUT/info.txt` | ISO `/.disk/info` | One line naming the release and its base. |
 | `OUT/SHA256SUMS` | not shipped | Checksums of every output file. |

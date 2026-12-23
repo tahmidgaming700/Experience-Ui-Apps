@@ -46,7 +46,7 @@ on:
       tag:
         description: "Release tag (experience-updater-<versionName>)"
         type: string
-        default: experience-updater-1.1
+        default: experience-updater-1.2
       allow_one_off_key:
         description: "Publish even without the stable signing key (one-off key; later versions need an uninstall)"
         type: boolean
@@ -60,9 +60,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSION: "1.1"
-  APK: ExperienceUpdater-1.1.apk
-  NOTES: docs/releases/experience-updater-1.1.md
+  VERSION: "1.2"
+  APK: ExperienceUpdater-1.2.apk
+  NOTES: docs/releases/experience-updater-1.2.md
 
 jobs:
   build:
@@ -82,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           # The tag comes from the dispatch form: only ever used quoted, from the environment.
-          [[ "$TAG" =~ ^experience-updater-[0-9]+(\.[0-9]+)*$ ]] || { echo "::error::tag must look like experience-updater-1.1 (got '$TAG')"; exit 1; }
+          [[ "$TAG" =~ ^experience-updater-[0-9]+(\.[0-9]+)*$ ]] || { echo "::error::tag must look like experience-updater-1.2 (got '$TAG')"; exit 1; }
           [[ "$TAG" == "experience-updater-$VERSION" ]] || { echo "::error::tag $TAG does not match VERSION $VERSION (bump VERSION, APK and NOTES with versionName/versionCode)"; exit 1; }
           n=0
           for v in KS_B64 KS_PASS KS_ALIAS; do [[ -n "${!v:-}" ]] && n=$((n + 1)); done

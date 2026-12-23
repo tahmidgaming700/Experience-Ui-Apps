@@ -84,6 +84,34 @@ class AppsTest {
         assertTrue(DefaultApps.taskbar(emptyList(), null).isEmpty())
     }
 
+    @Test fun experienceUpdaterIsOnTheDesktopAndInStart() {
+        val apps = listOf(
+            app("Files", pkg = "com.experience.files"), app("Experience Updater", pkg = "com.experience.updater"),
+            app("Settings", pkg = "com.android.settings", system = true), app("Notes", pkg = "com.experience.notes"),
+        )
+        assertEquals(
+            listOf("com.experience.files", "com.experience.notes", "com.experience.updater", "com.android.settings"),
+            DefaultApps.desktop(apps, browser = null).map { it.packageName },
+        )
+        assertEquals("com.experience.updater", DefaultApps.start(apps, null).map { it.packageName }.dropLast(1).last())
+        assertTrue(DefaultApps.taskbar(apps, null).none { it.packageName == "com.experience.updater" })
+    }
+
+    @Test fun updaterIsAddedOnceToAnOlderDesktop() {
+        val files = app("Files", pkg = "com.experience.files")
+        val updater = app("Experience Updater", pkg = "com.experience.updater")
+        val workUpdater = app("Experience Updater", pkg = "com.experience.updater", work = true, cls = "Work")
+        val apps = listOf(files, workUpdater, updater)
+        // a 1.0 desktop, arranged by the user: the updater is appended, the order is kept
+        assertEquals(listOf(files.id, updater.id), DefaultApps.withUpdater(listOf(files.id), apps))
+        assertEquals(listOf(updater.id), DefaultApps.withUpdater(emptyList(), apps))
+        // already there (a new installation): unchanged
+        assertEquals(listOf(updater.id, files.id), DefaultApps.withUpdater(listOf(updater.id, files.id), apps))
+        // not installed: unchanged
+        assertEquals(listOf(files.id), DefaultApps.withUpdater(listOf(files.id), listOf(files)))
+        assertEquals("owner profile only", 0L, DefaultApps.withUpdater(emptyList(), apps).single().userSerial)
+    }
+
     @Test fun recentAppsNewestFirstCapped() {
         var r = emptyList<AppId>()
         for (i in 1..8) r = RecentApps.opened(r, AppId("p$i", "c"))
