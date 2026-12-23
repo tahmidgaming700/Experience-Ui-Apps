@@ -58,6 +58,9 @@ stage_base() {
 	work=$(mktemp -d "${TMPDIR:-/tmp}/altura-rootfs.XXXXXX")
 	# shellcheck disable=SC2064
 	trap "rm -rf '$work'" EXIT
+	# apt verifies signatures as its unprivileged _apt user, which must be able to read the
+	# keyrings below: mktemp -d makes the directory 0700 (root only)
+	chmod 0755 "$work"
 	suite=$(conf suite)
 	comps=$(conf components)
 	if [ "$MIRROR" = snapshot ]; then
@@ -77,6 +80,7 @@ stage_base() {
 	cp "$work/keyring/usr/share/keyrings/debian-archive-trixie-stable.gpg" \
 		"$work/keyring/usr/share/keyrings/debian-archive-trixie-automatic.gpg" \
 		"$work/keyring/usr/share/keyrings/debian-archive-trixie-security-automatic.gpg" "$work/trusted/"
+	chmod 0755 "$work/trusted"
 
 	# Waydroid repository key, pinned by sha256 and fingerprint
 	local wkey
@@ -85,6 +89,7 @@ stage_base() {
 	grep -q "^fpr:::::::::$(conf waydroid_key_fingerprint):" <<<"$(gpg --show-keys --with-colons "$wkey" 2>/dev/null)" ||
 		die "waydroid key fingerprint mismatch"
 	cp "$wkey" "$work/trusted/altura-waydroid.gpg"
+	chmod 0644 "$work"/trusted/*.gpg
 
 	package_list > "$work/packages"
 	log "$(wc -l < "$work/packages") packages requested"

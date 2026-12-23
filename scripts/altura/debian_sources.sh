@@ -33,6 +33,8 @@ conf() { sed -n "s/^$1=//p" "$RFS/snapshot.txt" | head -n1; }
 mkdir -p "$OUT"
 A=$(mktemp -d "${TMPDIR:-/tmp}/altura-src.XXXXXX")
 trap 'rm -rf "$A"' EXIT
+# readable by apt's unprivileged _apt user (mktemp -d makes it 0700)
+chmod 0755 "$A"
 mkdir -p "$A/etc/apt/apt.conf.d" "$A/etc/apt/preferences.d" "$A/etc/apt/trusted.gpg.d" \
 	"$A/etc/apt/sources.list.d" "$A/var/lib/apt/lists/partial" "$A/var/cache/apt/archives/partial" \
 	"$A/var/lib/dpkg" "$A/dl"
@@ -44,6 +46,7 @@ curl -fsSL --retry 5 --retry-delay 5 -o "$A/keyring.deb" "$deb/$(conf keyring_de
 echo "$(conf keyring_sha256)  $A/keyring.deb" | sha256sum -c --quiet - || die "debian-archive-keyring sha256 mismatch"
 dpkg-deb -x "$A/keyring.deb" "$A/keyring"
 cp "$A"/keyring/usr/share/keyrings/debian-archive-trixie-*.gpg "$A/etc/apt/trusted.gpg.d/"
+chmod 0644 "$A"/etc/apt/trusted.gpg.d/*.gpg
 
 suite=$(conf suite) comps=$(conf components)
 cat > "$A/etc/apt/sources.list" <<EOF

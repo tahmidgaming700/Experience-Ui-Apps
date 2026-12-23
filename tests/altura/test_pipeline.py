@@ -125,6 +125,18 @@ class Packages(unittest.TestCase):
         self.assertIn("altura/brandboot/deps.txt", text)
         self.assertIn('APT::Install-Recommends "false"', text)
 
+    def test_keyrings_readable_by_apt_sandbox_user(self):
+        # apt checks signatures as _apt; a 0700 mktemp directory made every key "not available"
+        # on GitHub's runners (CI run 51304250125)
+        text = rd(os.path.join(SCRIPTS, "build_rootfs.sh"))
+        self.assertIn('chmod 0755 "$work"', text)
+        self.assertIn('chmod 0755 "$work/trusted"', text)
+        self.assertIn('chmod 0644 "$work"/trusted/*.gpg', text)
+        self.assertLess(text.index('chmod 0755 "$work"'), text.index("mmdebstrap\n"))
+        src = rd(os.path.join(SCRIPTS, "debian_sources.sh"))
+        self.assertIn('chmod 0755 "$A"', src)
+        self.assertIn('chmod 0644 "$A"/etc/apt/trusted.gpg.d/*.gpg', src)
+
 
 class Pins(unittest.TestCase):
     def test_snapshot_keys(self):
