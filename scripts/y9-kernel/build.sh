@@ -176,7 +176,7 @@ make -C "$SRC" O="$OBJ" -j"$JOBS" CC="$CC_CMD" 2>&1 \
   | grep --line-buffered -v -e 'deprecated in favor of Clang' -e '^Android in 2020-01' \
          -e 'GCC_4_9_DEPRECATION' -e '^$' | tee "$BUILD_LOG"
 BUILD_SECONDS=$(( $(date +%s) - START ))
-command -v ccache >/dev/null && ccache -s | head -n 8 || true
+if command -v ccache >/dev/null; then ccache -s | head -n 8 || true; fi
 
 IMAGE_GZ=$OBJ/arch/arm64/boot/Image.gz
 [[ -s "$IMAGE_GZ" ]] || die "no Image.gz was built"
