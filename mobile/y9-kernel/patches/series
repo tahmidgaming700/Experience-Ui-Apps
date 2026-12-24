@@ -1,0 +1,4 @@
+# Patches applied in this order to the pinned kernel source (patch -p1).
+# Each patch must start with a header that says why it is needed.
+# None are needed for 1.0: the pinned tree builds as-is with the pinned
+# toolchain on Ubuntu 24.04 (checked locally and in CI).

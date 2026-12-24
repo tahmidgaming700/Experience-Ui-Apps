@@ -1,0 +1,49 @@
+# Altura Kernel for Huawei Y9 2019 (JKM) - pinned inputs.
+# Plain KEY=VALUE lines. scripts/y9-kernel/build.sh reads this file and refuses
+# to build if any download does not match.
+
+ALTURA_KERNEL_VERSION=1.0
+OUTPUT_IMAGE=AlturaKernel-Y9-1.0-JKM.img
+
+# Kernel source: community Kirin 710 EMUI 9.1 GSI kernel (Linux 4.9.148).
+SOURCE_REPO=https://github.com/Iceows/android_kernel_huawei_kirin710-9
+SOURCE_BRANCH=main
+SOURCE_COMMIT=259fed3e43b6edada452e43cf008da7c86160277
+SOURCE_COMMIT_DATE=2025-11-16T16:53:37+01:00
+SOURCE_TARBALL_URL=https://codeload.github.com/Iceows/android_kernel_huawei_kirin710-9/tar.gz/259fed3e43b6edada452e43cf008da7c86160277
+SOURCE_TARBALL_NAME=android_kernel_huawei_kirin710-9-259fed3e43b6edada452e43cf008da7c86160277.tar.gz
+SOURCE_TARBALL_SHA256=8d5e84ec775fa1ed3c5c7b9d11974823fb66c7b80becc61449ea067ec06ca725
+SOURCE_TARBALL_TOPDIR=android_kernel_huawei_kirin710-9-259fed3e43b6edada452e43cf008da7c86160277
+KERNEL_BASE_VERSION=4.9.148
+DEFCONFIG=merge_kirin710_defconfig
+
+# The tree ships its own prebuilt kernel images (packed by its Build_kernel.sh).
+# We compare our image header with the enforcing one.
+REFERENCE_IMAGE=Kirin710_EMUI9.1-2025.11.16-04_35.img
+REFERENCE_IMAGE_SHA256=06b102be7b3a0fa9458e566d0239e1368f53acdaaa94747ea3338503374b9238
+REFERENCE_PERMISSIVE_IMAGE=Kirin710_EMUI9.1_PM-2025.11.16-04_35.img
+REFERENCE_PERMISSIVE_IMAGE_SHA256=9179d72694d314530bfe73adeac4cfecfe0f578d90fa73fb931d1369ef1feccb
+
+# Toolchain: AOSP prebuilt GCC 4.9 for aarch64 (what the tree's Build_kernel.sh
+# and README_Kernel.txt use; the tree's own prebuilt kernel reports
+# "gcc version 4.9.x 20150123 (prerelease)", the same compiler).
+# The commit is the one the tags android-10.0.0_r40 .. r43 point to.
+# googlesource "+archive" tarballs get fresh file times on every download, so
+# their bytes are not stable. We pin the commit and the sha256 of the unpacked
+# content (scripts/y9-kernel/treehash.py) instead.
+TOOLCHAIN_NAME=aarch64-linux-android-4.9
+TOOLCHAIN_REPO=https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9
+TOOLCHAIN_TAG=android-10.0.0_r43
+TOOLCHAIN_COMMIT=a9b70fc1b59747d1334677e539b2ef4c752a59a1
+TOOLCHAIN_URL=https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/a9b70fc1b59747d1334677e539b2ef4c752a59a1.tar.gz
+TOOLCHAIN_CONTENT_SHA256=3279092ab35f7aa82bba6083c7a1697433c0976a19e1a9b2678edfc249371435
+TOOLCHAIN_CROSS_COMPILE=aarch64-linux-android-
+TOOLCHAIN_GCC_VERSION=4.9.x 20150123 (prerelease)
+
+# AOSP unpack_bootimg, used as an independent parser of our image. (Packing
+# uses the tree's own tools/mkbootimg, like its Build_kernel.sh.)
+MKBOOTIMG_REPO=https://android.googlesource.com/platform/system/tools/mkbootimg
+MKBOOTIMG_TAG=android-14.0.0_r1
+MKBOOTIMG_COMMIT=dca2af922330d9a7b20a8acb1260ffb848a37dfa
+MKBOOTIMG_URL=https://android.googlesource.com/platform/system/tools/mkbootimg/+archive/dca2af922330d9a7b20a8acb1260ffb848a37dfa.tar.gz
+MKBOOTIMG_CONTENT_SHA256=f67e424acb9da20d64153ffdf930f75134f84404100845f8b503bee61fdcaa45

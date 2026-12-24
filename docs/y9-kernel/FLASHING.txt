@@ -1,0 +1,76 @@
+Altura Kernel for Huawei Y9 2019 (JKM) - version 1.0 - how to flash
+=====================================================================
+
+> BOOT_TEST_RESULT: Not tested on any phone. It was only compiled by GitHub Actions; nobody has booted it.
+
+What this is
+------------
+Our own build of the Linux kernel (version 4.9.148-altura) from community
+Kirin 710 EMUI 9.1 source. It is only for the Huawei Y9 2019 (model JKM, for
+example JKM-LX2) running EMUI 9.1 firmware with a GSI. Android (your GSI)
+keeps running on top of it. It is NOT Altura OS for phones (that is not ready).
+SELinux stays enforcing.
+
+Before you flash
+----------------
+1. Charge the phone to more than 50%.
+2. The bootloader must be unlocked.
+3. Back up your current kernel FIRST. You need root (su) for this.
+   a. Find the kernel partition. Run on the phone (adb shell, then su):
+        ls -l /dev/block/bootdevice/by-name/kernel
+        ls -l /dev/block/by-name/kernel
+      Use the path that exists. (Both usually point to the same place.)
+   b. Copy it to the memory card:
+        su -c 'dd if=/dev/block/bootdevice/by-name/kernel of=/sdcard/kernel-backup.img'
+      or, if only the second path exists:
+        su -c 'dd if=/dev/block/by-name/kernel of=/sdcard/kernel-backup.img'
+   c. Copy it to your computer and keep it safe:
+        adb pull /sdcard/kernel-backup.img
+      The file is about 24 MB. Do not go on without it.
+4. On the computer, check the download (all files from the release in one folder):
+        sha256sum -c SHA256SUMS
+   Every line must say OK.
+
+Flash
+-----
+1. Reboot to fastboot mode:
+        adb reboot bootloader
+   or: turn the phone off, hold Volume Down and plug in the USB cable.
+2. Flash the kernel:
+        fastboot flash kernel AlturaKernel-Y9-1.0-JKM.img
+3. Restart:
+        fastboot reboot
+The first start can take a few minutes. Flashing a kernel does not wipe your
+data.
+
+Check that it is running
+------------------------
+Settings > About phone > Kernel version (on some GSIs: About phone > Android
+version > Kernel version) shows 4.9.148-altura. Or run:
+        adb shell uname -r
+It must end with -altura.
+
+If it does not start
+--------------------
+If the phone stays on the logo for more than 5 minutes, or keeps restarting:
+1. Hold Power + Volume Down until it turns off. Keep holding Volume Down and
+   plug in USB to get to fastboot mode.
+2. Put your backup back:
+        fastboot flash kernel kernel-backup.img
+3. Restart:
+        fastboot reboot
+Your data is not wiped by flashing a kernel.
+
+NEVER do this
+-------------
+- Never flash these partitions: dts, xloader, fastboot, oeminfo, nvme,
+  modemnvm* (any partition starting with modemnvm). They can brick the phone
+  or lose your IMEI.
+- Never use "fastboot erase".
+- Only ever flash this file to the "kernel" partition.
+
+Source code (GPL)
+-----------------
+Kernel source: https://github.com/Iceows/android_kernel_huawei_kirin710-9
+commit 259fed3e43b6edada452e43cf008da7c86160277. The exact source tarball,
+our config change and our build scripts are attached to the same release.

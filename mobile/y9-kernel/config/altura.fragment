@@ -1,0 +1,17 @@
+# Altura Kernel for Huawei Y9 2019 - our only changes to merge_kirin710_defconfig.
+# Merged with scripts/kconfig/merge_config.sh by scripts/y9-kernel/build.sh.
+#
+# 1. Our name in the kernel version: 4.9.148-altura
+CONFIG_LOCALVERSION="-altura"
+# CONFIG_LOCALVERSION_AUTO is not set
+#
+# 2. Same values as the tree's defconfig, listed here so that merge_config.sh
+#    warns and scripts/y9-kernel/check.py fails if they ever change.
+#    SELinux stays built in and enforcing-capable; enforcing is chosen by
+#    androidboot.selinux=enforcing on the command line (see bootimg.json).
+CONFIG_SECURITY=y
+CONFIG_SECURITY_SELINUX=y
+CONFIG_SECURITY_SELINUX_BOOTPARAM=y
+# CONFIG_SECURITY_SELINUX_DISABLE is not set
+CONFIG_DEFAULT_SECURITY_SELINUX=y
+CONFIG_ANDROID_BINDER_IPC=y
