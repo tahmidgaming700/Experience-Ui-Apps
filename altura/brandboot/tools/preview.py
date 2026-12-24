@@ -48,6 +48,21 @@ def wordmark_logo(text, colour, bg, size=(520, 150), italic_bar=False):
     return im
 
 
+def user_picture(size=600):
+    """A made-up picture a user might choose: a colourful gradient disc on transparency."""
+    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for i in range(size // 2, 0, -2):
+        t = i / (size / 2)
+        d.ellipse((size / 2 - i, size / 2 - i, size / 2 + i, size / 2 + i),
+                  fill=(int(255 * t), int(120 + 100 * (1 - t)), int(200 * (1 - t) + 40), 255))
+    f = font(FONT_BOLD, size // 6)
+    box = d.textbbox((0, 0), "MY PC", font=f)
+    d.text((size / 2 - (box[2] - box[0]) / 2 - box[0], size / 2 - (box[3] - box[1]) / 2 - box[1]), "MY PC", font=f,
+           fill=(255, 255, 255, 255))
+    return im
+
+
 def emblem_logo(colour, bg, size=300):
     ss = 4
     im = Image.new("RGB", (size * ss, size * ss), bg)
@@ -66,7 +81,7 @@ def to_bmp(im, path, bpp=24, top_down=False):
         f.write(bgrtfixtures.bmp(im.width, im.height, lambda x, y: px[x, y], bpp=bpp, top_down=top_down))
 
 
-def run_case(binary, name, logo_img, dmi, width, height, outdir, bpp=24, top_down=False):
+def run_case(binary, name, logo_img, dmi, width, height, outdir, bpp=24, top_down=False, user_logo=None):
     tmp = tempfile.mkdtemp(prefix="abg-prev-")
     bgrt = os.path.join(tmp, "bgrt")
     dmidir = os.path.join(tmp, "dmi")
@@ -80,10 +95,14 @@ def run_case(binary, name, logo_img, dmi, width, height, outdir, bpp=24, top_dow
             with open(os.path.join(bgrt, k), "w") as f:
                 f.write(v + "\n")
     for k, v in dmi.items():
-        with open(os.path.join(dmidir, k), "w") as f:
+        with open(os.path.join(dmidir, k), "w", encoding="utf-8") as f:
             f.write(v + "\n")
+    user = "/nonexistent"
+    if user_logo is not None:
+        user = os.path.join(tmp, "boot-logo.png")
+        user_logo.save(user)
     subprocess.run([binary, "--bgrt-dir", bgrt, "--dmi-dir", dmidir, "--out-dir", out, "--fallback", MARK,
-                    "--width", str(width), "--height", str(height)], check=True)
+                    "--user-logo", user, "--width", str(width), "--height", str(height)], check=True)
     with open(os.path.join(out, "brand.json")) as f:
         brand = json.load(f)
     pdir = os.path.join(out, "plymouth")
@@ -166,16 +185,25 @@ def main():
     os.makedirs(a.outdir, exist_ok=True)
     W, H = a.width, a.height
     cases = [
+        ("source-user", None, {"sys_vendor": "Example Maker", "product_name": "Example Laptop 15"}, 24, False,
+         user_picture()),
+        ("source-name", None, {"sys_vendor": "EXAMPLE MAKER INC.", "product_name": "Example Laptop 15"}, 24, False,
+         None),
+        ("source-name-long", None, {"sys_vendor": "Very Long Example Maker Name Of Computers International",
+                                    "product_name": "Model 9"}, 24, False, None),
+        ("source-name-utf8", None, {"sys_vendor": "\u00c9xample M\u00e4ker", "product_name": "Laptop 5"}, 24, False,
+         None),
+        ("source-mark", None, {"sys_vendor": "To Be Filled By O.E.M."}, 24, False, None),
         ("wordmark-vendor", wordmark_logo("VENDOR", (140, 200, 40), (0, 0, 0)),
-         {"sys_vendor": "Vendor A Inc.", "product_name": "Laptop 15 Test"}, 24, False),
+         {"sys_vendor": "Vendor A Inc.", "product_name": "Laptop 15 Test"}, 24, False, None),
         ("emblem-vendor", emblem_logo((0, 120, 215), (0, 0, 0)),
-         {"sys_vendor": "Vendor B Co., Ltd.", "product_name": "Notebook 840 Test"}, 32, True),
+         {"sys_vendor": "Vendor B Co., Ltd.", "product_name": "Notebook 840 Test"}, 32, True, None),
         ("dark-on-white", wordmark_logo("VENDOR", (20, 20, 30), (255, 255, 255), italic_bar=True),
-         {"sys_vendor": "Vendor C", "product_name": "Desk 7"}, 24, False),
-        ("no-bgrt", None, {"sys_vendor": "To Be Filled By O.E.M.", "board_vendor": "Board Maker Corp."}, 24, False),
+         {"sys_vendor": "Vendor C", "product_name": "Desk 7"}, 24, False, None),
+        ("no-bgrt", None, {"sys_vendor": "To Be Filled By O.E.M.", "board_vendor": "Board Maker Corp."}, 24, False, None),
     ]
-    for name, logo, dmi, bpp, td in cases:
-        brand = run_case(a.binary, name, logo, dmi, W, H, a.outdir, bpp=bpp, top_down=td)
+    for name, logo, dmi, bpp, td, user in cases:
+        brand = run_case(a.binary, name, logo, dmi, W, H, a.outdir, bpp=bpp, top_down=td, user_logo=user)
         print(name, brand["logo_source"], brand["vendor"], brand["card_style"], brand["dominant_color"], brand["elapsed_ms"])
 
 

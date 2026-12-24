@@ -1,6 +1,6 @@
-# Altura OS 1.0 image packages (Debian 13 "trixie"). One package per line, '#' starts a comment.
-# Read by scripts/altura/build_rootfs.sh together with altura/shell/deps.txt and
-# altura/brandboot/deps.txt. Recommends are NOT installed automatically: what the image needs is
+# Altura OS image packages (Debian 13 "trixie"). One package per line, '#' starts a comment.
+# Read by scripts/altura/build_rootfs.sh together with altura/shell/deps.txt,
+# altura/brandboot/deps.txt and altura/installer/deps.txt (when that file exists). Recommends are NOT installed automatically: what the image needs is
 # listed here on purpose. Debian's own kernel (linux-image-*) must never appear here: the image
 # uses the Altura OS kernel built from kernel.org source (altura/kernel).
 
@@ -64,14 +64,29 @@ uuid-runtime
 rsync
 
 # --- hardware: firmware and CPU microcode (non-free-firmware) --------------------------------
+# Wi-Fi and Bluetooth: every in-kernel Wi-Fi driver family of the Altura OS kernel has its
+# firmware here (see altura/rootfs/README.md, "Wi-Fi hardware"): Intel iwlwifi + Intel Bluetooth
+# (firmware-iwlwifi), Qualcomm Atheros ath9k/ath10k/ath11k/ath12k + ath3k Bluetooth
+# (firmware-atheros), USB ath9k_htc (firmware-ath9k-htc, free), Realtek rtlwifi/rtw88/rtw89 +
+# Realtek Bluetooth (firmware-realtek), Broadcom brcmsmac/brcmfmac (firmware-brcm80211),
+# MediaTek mt76 (firmware-mediatek), Marvell (firmware-libertas), carl9170 and zd1211 USB
+# sticks, Intel misc (firmware-intel-misc). firmware-ipw2x00 (2003-2006 Intel PRO/Wireless) is
+# left out: it asks a licence question through debconf. Broadcom chips without a working free
+# driver (BCM43142 and others) get the "wl" module, built at image build time
+# (altura/rootfs/drivers.txt). b43 firmware is NOT included: it cannot be redistributed
+# (Debian's firmware-b43-installer downloads it at install time); those chips fall back to wl.
 firmware-linux-free
 firmware-misc-nonfree
 firmware-iwlwifi
 firmware-realtek
 firmware-atheros
+firmware-ath9k-htc
 firmware-brcm80211
 firmware-mediatek
 firmware-libertas
+firmware-carl9170
+firmware-zd1211
+firmware-intel-misc
 firmware-amd-graphics
 firmware-intel-graphics
 firmware-nvidia-graphics
@@ -161,10 +176,8 @@ greetd
 gtkgreet
 cage
 
-# --- installer (Calamares) ---------------------------------------------------------------------
-calamares
-qt6-wayland
-qt6-svg-plugins
+# --- installer (Altura OS's own installer, altura/installer; its own packages are in
+# altura/installer/deps.txt). GRUB pieces kept in the image for installing offline:
 os-prober
 grub-efi-amd64-bin
 grub-pc-bin

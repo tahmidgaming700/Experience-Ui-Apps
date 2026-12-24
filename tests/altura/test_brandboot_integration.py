@@ -223,6 +223,8 @@ class InstallTests(unittest.TestCase):
             expect = [
                 "usr/libexec/altura/altura-brandglass",
                 "usr/libexec/altura/altura-splash-label",
+                "usr/libexec/altura/altura-set-boot-logo",
+                "usr/share/polkit-1/actions/org.altura.bootlogo.policy",
                 "usr/share/altura/brandboot/altura-mark.png",
                 "usr/share/altura/brandboot/install-hook.sh",
                 "usr/share/plymouth/themes/altura-glass/altura-glass.plymouth",

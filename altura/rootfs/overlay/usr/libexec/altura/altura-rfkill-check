@@ -1,0 +1,107 @@
+#!/bin/sh
+# Altura OS: check the Wi-Fi radio blocks (rfkill) at boot.
+#
+# 1. Live session (kernel argument boot=live): a Wi-Fi radio that is only soft-blocked (for
+#    example restored by the firmware) is unblocked, so Wi-Fi works out of the box. Installed
+#    systems keep the user's choice (systemd-rfkill restores it).
+# 2. Platform rfkill quirk: some laptop firmware drivers (WMI "platform" drivers) register a
+#    Wi-Fi rfkill switch (type wlan, name like "<driver>-wireless") that reports a HARD block
+#    while the Wi-Fi card's own switch (phyN) is not hard-blocked. NetworkManager then shows
+#    Wi-Fi as "disabled by hardware switch". This is logged and written to
+#    /run/altura/rfkill-note (key=value lines) for the desktop's diagnostics. Nothing is changed
+#    automatically: the known fix is to blacklist that platform module (other distributions do
+#    the same per model), which can disable hotkeys, so it stays the user's decision. The
+#    kernel argument altura.rfkill_quirk=unload unloads the platform module for this boot only.
+# Test hooks: ALTURA_SYSFS, ALTURA_CMDLINE, ALTURA_RUN_DIR, ALTURA_RFKILL_WAIT, ALTURA_MODPROBE,
+# ALTURA_RFKILL (the rfkill command).
+set -u
+SYS=${ALTURA_SYSFS:-/sys}
+CMDLINE=${ALTURA_CMDLINE:-/proc/cmdline}
+RUN=${ALTURA_RUN_DIR:-/run/altura}
+WAIT=${ALTURA_RFKILL_WAIT:-15}
+MODPROBE=${ALTURA_MODPROBE:-modprobe}
+RFKILL=${ALTURA_RFKILL:-rfkill}
+NOTE="$RUN/rfkill-note"
+
+log() { echo "altura-rfkill-check: $*"; }
+val() { cat "$1" 2>/dev/null || true; }
+link_name() { if [ -e "$1" ]; then basename "$(readlink "$1")"; fi; }
+cmdline=" $(val "$CMDLINE") "
+
+is_phy() { [ "$(link_name "$1/device/subsystem")" = ieee80211 ]; }
+is_platform() { # a firmware/platform switch, not a Wi-Fi card's own one
+	case "$(link_name "$1/device/subsystem")" in platform|wmi|acpi) ;; *) return 1 ;; esac
+	case "$(val "$1/name")" in *-wireless|*-wifi|*-wlan) return 0 ;; esac
+	return 1
+}
+
+# wait (briefly) until a Wi-Fi card's rfkill switch exists: drivers load during udev coldplug
+t=0
+while [ "$t" -lt "$WAIT" ]; do
+	found=0
+	for r in "$SYS"/class/rfkill/rfkill*; do
+		[ "$(val "$r/type")" = wlan ] && is_phy "$r" && found=1
+	done
+	[ "$found" = 1 ] && break
+	sleep 1
+	t=$((t + 1))
+done
+
+# 1. live session: clear soft blocks of Wi-Fi radios
+case "$cmdline" in
+	*" boot=live "*)
+		for r in "$SYS"/class/rfkill/rfkill*; do
+			if [ "$(val "$r/type")" = wlan ] && [ "$(val "$r/soft")" = 1 ]; then
+				log "live session: unblocking soft-blocked $(val "$r/name")"
+				"$RFKILL" unblock "$(basename "$r" | sed 's/^rfkill//')" || log "rfkill unblock failed"
+			fi
+		done
+		;;
+esac
+
+# 2. platform switch hard-blocked while a Wi-Fi card is not
+plat='' plat_drv='' plat_mod='' phy='' phy_soft=''
+for r in "$SYS"/class/rfkill/rfkill*; do
+	[ "$(val "$r/type")" = wlan ] || continue
+	if is_platform "$r" && [ "$(val "$r/hard")" = 1 ]; then
+		plat=$(val "$r/name")
+		plat_drv=$(link_name "$r/device/driver")
+		plat_mod=$(link_name "$r/device/driver/module")
+	elif is_phy "$r" && [ "$(val "$r/hard")" = 0 ]; then
+		phy=$(val "$r/name")
+		phy_soft=$(val "$r/soft")
+	fi
+done
+
+mkdir -p "$RUN"
+if [ -z "$plat" ] || [ -z "$phy" ]; then
+	rm -f "$NOTE"
+	exit 0
+fi
+log "the platform rfkill switch '$plat' (driver ${plat_drv:-unknown}, module ${plat_mod:-unknown}) reports Wi-Fi hard-blocked, but the Wi-Fi card ($phy) is not hard-blocked"
+action=none
+case "$cmdline" in
+	*" altura.rfkill_quirk=unload "*)
+		if [ -n "$plat_mod" ] && "$MODPROBE" -r "$plat_mod"; then
+			action=unloaded
+			log "altura.rfkill_quirk=unload: unloaded $plat_mod for this boot"
+		else
+			action=unload-failed
+			log "altura.rfkill_quirk=unload: could not unload ${plat_mod:-the platform module}"
+		fi
+		;;
+esac
+{
+	echo "state=platform-hard-block"
+	echo "platform_rfkill=$plat"
+	echo "platform_driver=$plat_drv"
+	echo "platform_module=$plat_mod"
+	echo "phy=$phy"
+	echo "phy_hard=0"
+	echo "phy_soft=$phy_soft"
+	echo "action=$action"
+	echo "message=The laptop's firmware driver ($plat_drv) reports the Wi-Fi radio as switched off by hardware, but the Wi-Fi card itself is not switched off. If a Wi-Fi switch or key (often Fn plus a key with an antenna icon) does not turn it on, this driver is probably misreporting."
+	echo "fix=Try once: start with the kernel argument altura.rfkill_quirk=unload (press E in the boot menu). If Wi-Fi then works, make it permanent with: echo 'blacklist $plat_mod' | sudo tee /etc/modprobe.d/altura-rfkill-quirk.conf && sudo update-initramfs -u (some hotkeys may stop working)."
+} > "$NOTE.tmp"
+mv -f "$NOTE.tmp" "$NOTE"
+exit 0

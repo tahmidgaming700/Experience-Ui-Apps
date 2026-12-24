@@ -1,0 +1,4 @@
+# Altura OS: for a Broadcom PCI Wi-Fi chip (vendor 0x14e4, class 0x0280xx) start the check that
+# loads the Broadcom "wl" driver when no in-kernel driver handles the chip
+# (/usr/libexec/altura/altura-broadcom-wl, altura-broadcom-wl.service).
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x14e4", ATTR{class}=="0x0280??", TAG+="systemd", ENV{SYSTEMD_WANTS}+="altura-broadcom-wl.service"

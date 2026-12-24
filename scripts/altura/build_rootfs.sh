@@ -6,11 +6,14 @@
 #        scripts/altura/build_rootfs.sh <rootdir> [<outdir>]
 #
 # Stage 1 (needs network): mmdebstrap installs every package of altura/rootfs/packages.txt,
-#   altura/shell/deps.txt and altura/brandboot/deps.txt from the snapshot.debian.org timestamp
-#   pinned in altura/rootfs/snapshot.txt (plus waydroid from repo.waydro.id), without Recommends.
-# Stage 2 (offline): scripts/altura/customize_rootfs.sh installs our kernel, the shell, the
-#   brand boot splash, the overlay, the installer configuration, runs altura/rootfs/hooks/*.sh
-#   and writes the package manifest into <outdir> (default: the parent of <rootdir>).
+#   altura/shell/deps.txt, altura/brandboot/deps.txt and altura/installer/deps.txt from the
+#   snapshot.debian.org timestamp pinned in altura/rootfs/snapshot.txt (plus waydroid from
+#   repo.waydro.id), without Recommends; then the build-only compiler and the pinned Broadcom
+#   "wl" driver source of altura/rootfs/drivers.txt (from trixie-backports, non-free).
+# Stage 2 (offline): scripts/altura/customize_rootfs.sh installs our kernel, builds wl.ko and
+#   removes the compiler again, installs the shell, the brand boot splash, the installer and the
+#   overlay, runs altura/rootfs/hooks/*.sh and writes the package manifest into <outdir>
+#   (default: the parent of <rootdir>).
 #
 # Environment:
 #   ALTURA_KERNEL_DEBS  directory holding the Altura OS kernel .deb (required for stage 2)
@@ -20,7 +23,7 @@
 #                       on an existing <rootdir> made by stage 1)
 set -euo pipefail
 
-usage() { sed -n '2,22p' "$0"; exit 2; }
+usage() { sed -n '2,25p' "$0"; exit 2; }
 [ $# -ge 1 ] || usage
 case "$1" in -h|--help) usage ;; esac
 
@@ -37,15 +40,27 @@ die() { log "ERROR: $*"; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "must run as root (mmdebstrap root mode, chroot)"
 
-# key=value reader for altura/rootfs/snapshot.txt
+# key=value readers for altura/rootfs/snapshot.txt and altura/rootfs/drivers.txt
 conf() { sed -n "s/^$1=//p" "$RFS/snapshot.txt" | head -n1; }
+dconf() { sed -n "s/^$1=//p" "$RFS/drivers.txt" | head -n1; }
+
+# component package lists merged into the image's package list (a component that does not exist
+# yet in this tree, e.g. altura/installer before its first version, is skipped)
+component_deps() {
+	local c
+	for c in shell brandboot installer; do
+		if [ -f "$REPO/altura/$c/deps.txt" ]; then echo "$REPO/altura/$c/deps.txt"; fi
+	done
+}
 
 package_list() {
 	# packages.txt + component deps, comments and blank lines removed, de-duplicated (order kept);
 	# the Waydroid packages pinned in snapshot.txt replace their bare names (name=version)
 	local pins
 	pins=$(conf waydroid_packages | tr -s ' ' '\n' | sed '/^$/d')
-	cat "$RFS/packages.txt" "$REPO/altura/shell/deps.txt" "$REPO/altura/brandboot/deps.txt" |
+	local -a files
+	mapfile -t files < <(component_deps)
+	cat "$RFS/packages.txt" "${files[@]}" |
 		sed 's/#.*//' | tr -s ' \t' '\n' | sed '/^$/d' | awk '!seen[$0]++' |
 		grep -vxF -f <(cut -d= -f1 <<<"$pins")
 	printf '%s\n' "$pins"
@@ -54,7 +69,7 @@ package_list() {
 stage_base() {
 	command -v mmdebstrap >/dev/null || die "mmdebstrap is not installed"
 	[ ! -e "$ROOT" ] || [ -z "$(ls -A "$ROOT" 2>/dev/null)" ] || die "$ROOT exists and is not empty"
-	local work suite comps deb sec keyring_url
+	local work suite comps deb sec keyring_url f
 	work=$(mktemp -d "${TMPDIR:-/tmp}/altura-rootfs.XXXXXX")
 	# shellcheck disable=SC2064
 	trap "rm -rf '$work'" EXIT
@@ -93,6 +108,31 @@ stage_base() {
 
 	package_list > "$work/packages"
 	log "$(wc -l < "$work/packages") packages requested"
+	for f in shell brandboot; do
+		[ -f "$REPO/altura/$f/deps.txt" ] || die "altura/$f/deps.txt is missing"
+	done
+
+	# Build-only packages (compiler for the out-of-tree Wi-Fi driver) and the pinned driver
+	# source. The list of packages this hook adds is kept in /var/lib/altura-build/build-only.list;
+	# customize_rootfs.sh removes exactly those after building, so the image has no compiler.
+	cat > "$work/hook-build-tools.sh" <<HOOK
+#!/bin/sh
+set -eu
+R=\$1
+B="\$R/var/lib/altura-build"
+mkdir -p "\$B"
+chroot "\$R" dpkg-query -W -f '\${binary:Package}\n' | sort > "\$B/before.list"
+APT_CONFIG="\$MMDEBSTRAP_APT_CONFIG" apt-get install -y --no-install-recommends $(dconf build_only_packages)
+chroot "\$R" dpkg-query -W -f '\${binary:Package}\n' | sort > "\$B/after.list"
+comm -13 "\$B/before.list" "\$B/after.list" > "\$B/build-only.list"
+rm -f "\$B/before.list" "\$B/after.list"
+cd "\$B"
+APT_CONFIG="\$MMDEBSTRAP_APT_CONFIG" apt-get download "$(dconf broadcom_sta_package)=$(dconf broadcom_sta_version)"
+set -- "\$B"/$(dconf broadcom_sta_package)_*_amd64.deb
+if [ "\$#" -ne 1 ] || [ ! -f "\$1" ]; then echo "hook-build-tools: $(dconf broadcom_sta_package) was not downloaded" >&2; exit 1; fi
+echo "$(dconf broadcom_sta_sha256)  \$1" | sha256sum -c --quiet - || { echo "hook-build-tools: sha256 mismatch for \$1" >&2; exit 1; }
+HOOK
+	chmod 0755 "$work/hook-build-tools.sh"
 
 	local cache_args=()
 	if [ -n "${ALTURA_APT_CACHE:-}" ]; then
@@ -125,6 +165,7 @@ stage_base() {
 		--dpkgopt='path-exclude=/usr/share/doc/*'
 		--dpkgopt='path-include=/usr/share/doc/*/copyright'
 		--include="$(paste -sd, "$work/packages")"
+		--customize-hook="sh '$work/hook-build-tools.sh' \"\$1\""
 		"${cache_args[@]}"
 		# grub-pc / grub-efi-amd64 conflict with each other: the installer installs the one that
 		# fits the PC (BIOS or UEFI) into the target system from these copies.
@@ -138,6 +179,9 @@ stage_base() {
 		"deb [arch=amd64,i386] $deb $suite-updates $comps"
 		"deb [arch=amd64,i386] $sec $suite-security $comps"
 		"deb [arch=amd64] $(conf waydroid_repo) $(conf waydroid_suite) main"
+		# only for the pinned Broadcom "wl" driver source (drivers.txt); backports are never
+		# chosen automatically (NotAutomatic), and the finished image does not list this source
+		"deb [arch=amd64] $deb $(dconf broadcom_sta_suite) $(dconf broadcom_sta_component)"
 	)
 	log "mmdebstrap -> $ROOT (mirror: $MIRROR)"
 	local t0

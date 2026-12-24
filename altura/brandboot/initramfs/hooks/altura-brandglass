@@ -1,7 +1,8 @@
 #!/bin/sh
 # initramfs-tools hook: Altura OS brand-aware glass boot splash.
-# Copies altura-brandglass, the label helper, the Altura OS mark (fallback logo) and, when
-# altura-glass is the active Plymouth theme, the theme itself into the initramfs.
+# Copies altura-brandglass, the label helper, the Altura OS mark (fallback logo), the font for the
+# maker-name text, the user's boot picture (if set) and, when altura-glass is the active Plymouth
+# theme, the theme itself into the initramfs.
 set -e
 
 PREREQ=""
@@ -35,6 +36,23 @@ copy_exec "${BIN}"
 [ -x "${LABEL}" ] && copy_exec "${LABEL}"
 if [ -f "${MARK}" ]; then
 	copy_file image "${MARK}" || true
+fi
+
+# Font for the maker-name text (shown when the firmware gives no logo): DejaVu Sans Bold from
+# fonts-dejavu-core, stored under the name altura-brandglass looks for first.
+for FONT in /usr/share/altura/brandboot/wordmark.ttf /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf \
+	/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf; do
+	if [ -f "${FONT}" ]; then
+		copy_file font "${FONT}" /usr/share/altura/brandboot/wordmark.ttf || true
+		break
+	fi
+done
+
+# The user's own boot picture (Settings; written by altura-set-boot-logo), used before the
+# firmware logo. A symbolic link is not followed.
+USER_LOGO=/etc/altura/boot-logo.png
+if [ -f "${USER_LOGO}" ] && [ ! -L "${USER_LOGO}" ]; then
+	copy_file image "${USER_LOGO}" || true
 fi
 
 # The plymouth hook copies the active theme directory; do the same here so the order of the

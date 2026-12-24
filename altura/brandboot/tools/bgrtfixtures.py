@@ -167,3 +167,24 @@ def bar_logo(width, height, colour, background=(0, 0, 0)):
                 return colour
         return background
     return px
+
+
+def png(width, height, pixel, alpha=True):
+    """A plain 8-bit RGBA (or RGB) PNG, for user boot pictures in the tests. pixel(x, y) -> tuple."""
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)
+        for x in range(width):
+            p = tuple(pixel(x, y))
+            if alpha:
+                rows.extend(p if len(p) == 4 else p + (255,))
+            else:
+                rows.extend(p[:3])
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6 if alpha else 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(rows))) + chunk(b"IEND", b"")

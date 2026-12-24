@@ -5,6 +5,10 @@ draws at power-on, inside an animated frosted-glass card. A laptop whose firmwar
 gets a glass version of that logo; a PC whose firmware publishes no logo gets the Altura OS mark in
 the same card.
 
+Logo priority since 1.1: (1) the user's own picture `/etc/altura/boot-logo.png`, (2) the
+firmware logo (BGRT), (3) the PC maker's name from DMI drawn as plain text in a free font (the
+"wordmark"; not styled like any company's logo), (4) the Altura OS mark.
+
 Altura OS ships no logo of any other company. The logo is read at boot from the running PC's own
 firmware: UEFI firmware publishes the image it drew in the ACPI BGRT table, and Linux exposes it as
 `/sys/firmware/acpi/bgrt/image`. The maker and model names under the card are read from DMI
@@ -14,10 +18,12 @@ firmware: UEFI firmware publishes the image it drew in the ACPI BGRT table, and 
 
 | Path in the repo | Installed as | What it does |
 |---|---|---|
-| `src/altura-brandglass.c` | `/usr/libexec/altura/altura-brandglass` | Reads BGRT + DMI, renders the splash pictures into `/run/altura/plymouth/`, writes `/run/altura/brand.json`. C11, libc + libm only. |
+| `src/altura-brandglass.c` | `/usr/libexec/altura/altura-brandglass` | Reads the user picture, BGRT + DMI, renders the splash pictures into `/run/altura/plymouth/`, writes `/run/altura/brand.json`. C11, libc + libm only (own PNG, BMP and TrueType code). |
+| `libexec/altura-set-boot-logo` | `/usr/libexec/altura/altura-set-boot-logo` | Sets/removes the user picture (run as root via pkexec), rebuilds the initramfs. Python 3, standard library; Pillow if installed. |
+| `data/org.altura.bootlogo.policy` | `/usr/share/polkit-1/actions/` | polkit action `org.altura.bootlogo.set` (admin password, kept for a while). |
 | `plymouth/altura-glass.{plymouth,script}` | `/usr/share/plymouth/themes/altura-glass/` | Plymouth script theme that shows those pictures. |
 | (built by `make`) | `/usr/share/plymouth/themes/altura-glass/static/*.png` | The same pictures rendered with the Altura OS mark at 1280x720, used only when `/run/altura/plymouth` is missing. |
-| `initramfs/hooks/altura-brandglass` | `/usr/share/initramfs-tools/hooks/` | Copies the program, the label helper, the mark and (if active) the theme into the initramfs. |
+| `initramfs/hooks/altura-brandglass` | `/usr/share/initramfs-tools/hooks/` | Copies the program, the label helper, the mark, the wordmark font (DejaVu Sans Bold as `/usr/share/altura/brandboot/wordmark.ttf`, about 700 KB), the user picture (if set, not a symlink) and (if active) the theme into the initramfs. |
 | `initramfs/scripts/init-top/altura-brandglass` | `/usr/share/initramfs-tools/scripts/init-top/` | Runs the program before plymouthd starts. |
 | `initramfs/scripts/init-premount/altura-brandglass-label` | `/usr/share/initramfs-tools/scripts/init-premount/` | After plymouthd started, sends the maker/model line to the theme. |
 | `libexec/altura-splash-label` | `/usr/libexec/altura/altura-splash-label` | `plymouth update --status="altura-vendor:<label>"`. |
@@ -50,20 +56,40 @@ The program takes about 0.3 s for a 1920x1080 screen with 24 sheen frames on the
    (`/sys/class/drm/card*-*/modes`), else `/sys/class/graphics/fb0/virtual_size`, else 1920x1080.
    Pictures are rendered at most 1920x1080 (keeping the aspect ratio); the theme scales them to the
    real window.
-2. Firmware logo: `status` must have bit 0 set (the firmware really displayed it), `type` must be 0
-   (BMP). The BMP is treated as hostile input: 1/4/8/16/24/32 bpp, bottom-up or top-down, BI_RGB or
+2. User picture (`--user-logo`, default `/etc/altura/boot-logo.png`): an 8-bit PNG (what
+   `altura-set-boot-logo` writes), decoded with the same checks; a plain background is keyed out
+   as for a firmware logo (unless that leaves nothing); fitted into the card, enlarged at most 2x.
+   `user_logo.state` in brand.json: `used`, `absent`, `disabled` or `rejected:<reason>`.
+3. Firmware logo, always examined (also when a user picture wins, for brand.json): `type` must be 0
+   (BMP). Status bit 0 ("displayed") is reported but no longer required (1.1): a logo with the bit
+   clear is used, faded in, and not placed at the firmware's offsets. A last stored row without its
+   padding to 4 bytes is accepted (1.1). The BMP is treated as hostile input: 1/4/8/16/24/32 bpp, bottom-up or top-down, BI_RGB or
    BI_BITFIELDS; sizes over 4096x4096, inconsistent offsets, truncation, RLE, odd depths are
    rejected; logos smaller than 8x8 or with nothing visible are rejected. Any rejection means the
-   Altura OS mark is used and `fallback_reason` says why.
-3. A solid background around the logo (border pixels at least 90 % one colour, usually black) is
+   next source in the priority list is used and `fallback_reason` says why.
+
+   **Maker-name text (1.1)**, when neither picture is there and DMI gives a real maker name (the
+   display name from the normalisation below, so placeholders never get here): rendered with our
+   own TrueType reader (cmap formats 4/12, simple and composite `glyf` outlines, `hmtx` advances;
+   no hinting, kerning or shaping) and a signed-area coverage rasteriser; white (#F4F6FF) with a
+   soft blurred shadow. Size: about 60 % of the card width, height capped at 30 % of the card
+   height; longer names get smaller down to 7.5 % of the card height, then are cut with "…" to fit
+   78 % of the card width; at most 32 characters. UTF-8 names work for characters the font has; a
+   name mostly made of characters the font lacks gives the mark (`name-no-glyphs`). Font: `--font`,
+   else `/usr/share/altura/brandboot/wordmark.ttf`, else DejaVu Sans Bold/Book from
+   fonts-dejavu-core. `wordmark` in brand.json: `state` (`used`, `not-needed`, `no-maker-name`,
+   `disabled`, `font-missing`, `font-...`, `name-no-glyphs`), `text`, `truncated`, `font_px`.
+   About 0.1 s for a 1366x768 run on the development machine.
+4. A solid background around the logo (border pixels at least 90 % one colour, usually black) is
    removed with a colour-to-alpha key, the logo is cropped to its visible pixels and shrunk if it
    does not fit the card. It is never enlarged, so it keeps the size the firmware drew.
-4. The logo's dominant saturated colour tints the background glow. A dark logo (drawn on white) gets
+5. The logo's dominant saturated colour tints the background glow. A dark logo (drawn on white) gets
    a light frosted card so it stays readable.
-5. Outputs, all PNG (written atomically):
+6. Outputs, all PNG (written atomically):
    `background.png`, `card.png`, `logo.png`, `mark.png`, `sheen-00..NN.png`, `entry.png`,
    `bullet.png`, `progress-track.png`, `progress-fill.png`, `layout.png` (layout hint), `label.txt`,
-   `source-bgrt.png` (1x1 marker present only for a firmware logo), and `/run/altura/brand.json`.
+   `source-bgrt.png` (1x1 marker present only for a firmware logo that the firmware displayed), and
+   `/run/altura/brand.json`.
 
 ### brand.json
 
@@ -85,9 +111,20 @@ before the `frames_requested` key was added:
  "frames": 24, "image_dir": "/run/altura/plymouth", "errors": 0, "elapsed_ms": 2327.3}
 ```
 
+**1.1 changes to brand.json** (the example above is from 1.0): `logo_source` is now `"user"`,
+`"bgrt"`, `"name"` or `"mark"` (1.0: `"bgrt"` or `"fallback"`); new keys `reason` (short reason for
+the choice: `user-logo`, `firmware-logo`, `firmware-logo-not-displayed`, `bios-mode`, or the
+firmware logo's rejection reason), `firmware` (`"uefi"` when `/sys/firmware/efi` exists, else
+`"bios"`), `bgrt` (now a string: `"present"`, `"absent"`, `"rejected:<reason>"`), `bgrt_info` (the
+1.0 `bgrt` object plus `displayed`, `version`, `type`; `keyed` there is the firmware logo's), `keyed`
+(of the logo shown), `user_logo`, `wordmark`. Strings are UTF-8 from DMI (invalid bytes and
+control characters dropped), written as ASCII JSON with `\u` escapes; `label.txt` is UTF-8.
+`fallback_reason` keeps its 1.0 meaning (`null` for a firmware logo, `"user-logo"` for a user
+picture).
+
 `vendor`/`product` are display names ("" when unknown or a placeholder), `label` is the line under the
-card, `logo_source` is `"bgrt"` or `"fallback"`, and `fallback_reason` says why (`no-bgrt`,
-`bgrt-not-displayed`, `bgrt-not-bmp`, `bmp-truncated`, `bmp-too-large`, `bgrt-too-small`,
+card, and `fallback_reason` says why (`no-bgrt`,
+`bgrt-not-bmp`, `bmp-truncated`, `bmp-too-large`, `bgrt-too-small`,
 `bgrt-blank`, `disabled`, ...). Without BGRT (legacy BIOS, SeaBIOS in QEMU) the same QEMU gives
 `"vendor": "QEMU"`, `"label": "QEMU Standard PC (Q35 + ICH9, 2009)"` (QEMU's own DMI strings; with the
 current generic rules, see below), `"logo_source": "fallback"`,
@@ -115,6 +152,21 @@ is ended after 10 s (`alarm`).
 
 `altura-brandglass --normalize SYS_VENDOR [PRODUCT [BOARD_VENDOR [PRODUCT_VERSION]]]` prints the
 result.
+
+`altura-brandglass --convert IN OUT` decodes a PNG (8 bit) or BMP of less than 8 MB, shrinks it to
+at most 1024x1024 and writes an RGBA PNG (used by `altura-set-boot-logo` when Pillow is missing).
+Other new options: `--user-logo PNG`, `--no-user-logo`, `--font TTF`, `--no-name`, `--efi-dir DIR`.
+
+## altura-set-boot-logo
+
+`pkexec /usr/libexec/altura/altura-set-boot-logo FILE` (PNG, JPEG or BMP, under 8 MB), `--reset`,
+`--status`; `--no-initramfs` and `--root DIR` for image builds and tests. It refuses symbolic links
+anywhere in the path, non-regular files, `/proc`, `/sys`, `/dev`, `/run`, control characters in the
+name, and pictures whose signature is not PNG/JPEG/BMP; it opens the file with `O_NOFOLLOW` and
+checks the size on the open descriptor. Decoding: Pillow (`python3-pil`) when installed (pixel limit
+against decompression bombs), else `altura-brandglass --convert` (no JPEG). The result is written
+atomically to `/etc/altura/boot-logo.png` (root:root 0644), then `update-initramfs -u` runs (list
+arguments, no shell). Exit status 0, 1 (refused/failed), 2 (bad arguments).
 
 ## The theme
 
@@ -155,6 +207,10 @@ Only in QEMU (no KVM, software CPU emulation), never on a real PC:
 * The initramfs contains the program, the mark, the theme; `/scripts/init-top/ORDER` runs
   `altura-brandglass` and `/scripts/init-premount/ORDER` runs `plymouth` before
   `altura-brandglass-label`.
+
+1.1 additions (user picture, maker-name text, relaxed status bit, row padding, brand.json keys,
+the helper and the policy) were checked only with the tests and with rendered sample frames
+(`tools/preview.py`), not booted, not even in QEMU.
 
 Not checked: real PCs and their firmware logos, HiDPI panels with Plymouth's device scale, multiple
 monitors, other initramfs generators (dracut), the Altura OS kernel itself (the checks used Debian's

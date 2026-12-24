@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Wi-Fi radio blocks (rfkill) and write /run/altura/rfkill-note
+After=systemd-rfkill.service systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/altura/altura-rfkill-check
+
+[Install]
+WantedBy=multi-user.target

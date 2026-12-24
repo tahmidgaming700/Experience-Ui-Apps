@@ -5,3 +5,8 @@ plymouth-label
 # default font that the plymouth initramfs hook copies for the label plugin
 fonts-dejavu-core
 initramfs-tools
+# altura-set-boot-logo ("Use a picture" in Settings): reads JPEG pictures through Pillow and runs
+# through pkexec (PNG and BMP also work without Pillow)
+python3-pil
+pkexec
+polkitd

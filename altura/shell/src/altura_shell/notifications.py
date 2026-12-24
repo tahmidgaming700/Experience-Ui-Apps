@@ -5,8 +5,10 @@ import html
 import re
 import time
 
+from . import VERSION
+
 REASON_EXPIRED, REASON_DISMISSED, REASON_CLOSED_BY_CALL = 1, 2, 3
-SERVER_INFO = ("Altura OS Shell", "Altura OS", "1.0", "1.2")
+SERVER_INFO = ("Altura OS Shell", "Altura OS", VERSION, "1.2")
 CAPABILITIES = ["body", "actions", "persistence", "icon-static"]
 INTROSPECTION = """<node>
   <interface name="org.freedesktop.Notifications">

@@ -43,12 +43,11 @@ done
 update-desktop-database -q /usr/share/applications || true
 fc-cache -s >/dev/null 2>&1 || true
 
-# Hide launchers that duplicate others in the Start menu: Calamares' own "Install System" (it
-# cannot get admin rights by itself; "Install Altura OS" starts it), foot's server/client
-# helpers, blueman's adapter dialog. A Hidden=true entry in /usr/local/share/applications
+# Hide launchers that duplicate others in the Start menu: foot's server/client helpers,
+# blueman's adapter dialog. A Hidden=true entry in /usr/local/share/applications
 # overrides the package's file and survives package upgrades.
 mkdir -p /usr/local/share/applications
-for d in calamares foot-server footclient blueman-adapters; do
+for d in foot-server footclient blueman-adapters; do
 	if [ -f "/usr/share/applications/$d.desktop" ]; then
 		printf '[Desktop Entry]\nType=Application\nName=%s\nHidden=true\n' "$d" > "/usr/local/share/applications/$d.desktop"
 	fi

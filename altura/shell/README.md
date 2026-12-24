@@ -10,11 +10,11 @@ The Altura OS desktop is labwc (a wlroots Wayland compositor from Debian) plus o
 |------|--------------|
 | Taskbar | Start button (Altura OS mark), search pill, pinned apps, open windows with running indicator (click: activate or minimise; several windows: pick one; middle click: new instance; right click: pin/unpin, close), tray with network, volume and battery (battery only if the PC has one), clock with calendar, notifications count. Its background is a blurred copy of the wallpaper strip behind it (labwc cannot blur, but the taskbar reserves its area, so only wallpaper is ever behind it). |
 | Start menu | Pinned grid, all apps (from `.desktop` files in the XDG dirs, honouring `NoDisplay`, `Hidden`, `OnlyShowIn`, `NotShowIn`, `TryExec`), search with ranking (exact > prefix > word/camelCase prefix > program name > generic name/keywords > substring > comment > fuzzy; frequently launched apps get a small boost), user and power menu (Lock, Sleep, Restart, Shut down, Sign out; no root needed). |
-| Quick settings | Wi-Fi on/off (nmcli), dark mode, tablet mode, do not disturb, volume (wpctl), brightness (brightnessctl, only with a backlight). |
+| Quick settings | Split Wi-Fi and Bluetooth tiles: the tile switches the radio, its arrow opens the list of networks or devices inside the flyout (connect, password asked inline and again after a wrong password, hidden network, disconnect; Bluetooth pair/connect/disconnect). Dark mode, tablet mode, do not disturb, volume (wpctl), brightness (brightnessctl, only with a backlight). Wi-Fi goes through NetworkManager's `nmcli` (`netctl.py`), Bluetooth through one-shot `bluetoothctl` commands (`btctl.py`); both run in threads. Wi-Fi passwords are given to `nmcli connection up ... passwd-file` through a 0600 file in `$XDG_RUNTIME_DIR` that is deleted right after, never on a command line. |
 | Notifications | Our own `org.freedesktop.Notifications` server: toasts, notification centre, count badge. |
 | Desktop | Icons for Home, Settings and `.desktop` files in `~/Desktop`; right click: wallpaper, display, terminal. The wallpaper itself is drawn by swaybg. |
 | Tablet layout | Bigger touch targets, full-screen Start menu, on-screen keyboard button (wvkbd). `auto` turns it on when a touchscreen is present and no keyboard is connected (from `/proc/bus/input/devices`). |
-| Altura OS Settings | Personalise (wallpaper, dark/light, accent), Display (scale per screen via wlr-randr, restored at sign-in), Tablet & touch, Apps (Wine, Waydroid, Flathub status and setup), About (os-release, version, kernel, CPU, memory, and the PC maker/model from `/run/altura/brand.json` when the boot splash wrote it). |
+| Altura OS Settings | The system settings app: Display, Sound, Notifications, Power & battery, Storage, Network & internet, Bluetooth, Devices, Personalization (with the boot animation logo), Apps, Accounts, Time & language, Accessibility, Update & security, About. See "Altura OS Settings" below. |
 | `altura-run-windows-app` | Opens `.exe`, `.msi`, `.bat`, `.com` with Wine in a per-user prefix (`~/.local/share/altura/wine/default`); the first run creates it behind a progress dialog. Wine runs many but not all Windows programs; anti-cheat games do not run. |
 | `altura-install-android-app` | Installs an `.apk` into Waydroid. If Waydroid is not initialised it first explains that the Android container images (LineageOS-based, about 1 GB) will be downloaded and asks; only then runs `pkexec waydroid init`. Nothing is downloaded without that confirmation. Altura OS itself is not Android. |
 
@@ -22,6 +22,49 @@ Keyboard: Super alone opens/closes Start (labwc `onRelease`), Super+E files, Sup
 Super+A quick settings, Super+N notifications, Super+I settings, Super+L lock, Super+Left/Right snap,
 Super+Up maximise, Super+Down restore/minimise, Alt+Tab / Alt+Shift+Tab switch windows, Print / Shift+Print
 screenshots to `~/Pictures`, media and brightness keys.
+
+## Altura OS Settings
+
+`altura-settings` (`settings_app.py`) is one window: a searchable sidebar (sections System, Connections,
+Personal, Updates & info) and one page per entry. Each page is `ui/settings_<module>.py` exposing
+`build_page(win) -> Gtk.Widget`; pages are imported lazily, so a page that fails to import or build shows
+a "not available" placeholder instead of breaking the app. `ui/settings_network.py` and
+`ui/settings_bluetooth.py` belong to the network component. The page registry, keywords and the old
+1.0 page names (`personalise`, `tablet`, ...) live in `sysconf/pages.py`; `--page=NAME` (or `--page NAME`)
+accepts both. Search matches page titles, keywords and, once the pages have been built in the background,
+the titles of their rows. Everything slow runs in a thread; every external command goes through
+`sysconf.Runner` so the logic (`altura_shell/sysconf/*`, no GTK) is unit-tested with fakes
+(`tests/altura/test_shell_settings.py`).
+
+| Page | What it does and with what |
+|------|----------------------------|
+| Display | Per screen: resolution, refresh rate, scale, orientation (wlr-randr); applied at once with a 15 s "Keep these display settings?" countdown that reverts. Kept scale goes to `display_scales` in shell.json, mode/orientation to `~/.config/altura/settings.json`. Brightness (brightnessctl, backlight only). Night light (wlsunset, fixed evening/morning schedule). |
+| Sound | Output and input device, volume, mute (wpctl / WirePlumber); volume mixer (pavucontrol). |
+| Notifications | Do not disturb. Our notification server has no per-app filter, so there is no per-app list (said on the page). |
+| Power & battery | Batteries from `/sys/class/power_supply` (percent, state, time left). Lock / screen off (wlopm) / sleep timeouts: settings.json, applied by restarting swayidle. Power button and lid actions: logind drop-in through the helper (applies after the next restart). |
+| Storage | `shutil.disk_usage` of `/` and home (if separate); opens Disks, the home folder, Trash. |
+| Devices | Mouse & touchpad: tap to click, natural scrolling, pointer speed in the `<libinput>` section of `~/.config/labwc/rc.xml` (created from `/etc/xdg/labwc/rc.xml` so key bindings are kept), then `labwc --reconfigure`. Keyboard layout (searchable list from xkb's evdev.lst, written to `/etc/default/keyboard` by the helper; next sign-in). Printers (system-config-printer, else CUPS at localhost:631). Tablet & touch. |
+| Personalization | Wallpaper, dark mode, accent, tablet layout, 24-hour clock, reset pinned apps, and **Boot animation**: which logo the splash used at the last start (`/run/altura/brand.json`: `logo_source` user/bgrt/name/mark, `reason`, `firmware` uefi/bios, `vendor`, `product`; missing keys are handled) explained in plain words, "Use a picture..." (`pkexec /usr/libexec/altura/altura-set-boot-logo FILE`) and "Use the PC's logo or name" (`... --reset`); the helper's stderr is shown on failure. |
+| Apps | Default apps (xdg-mime: browser, mail, files, music, videos, pictures), startup apps (`~/.config/autostart`, `Hidden=true` copies), Windows apps (Wine status, winecfg, remove the prefix after a confirmation), Android apps (Waydroid, with the 1 GB download confirmation), Flathub, installed apps (Flatpak apps: Uninstall; others: open Software). |
+| Accounts | Full name (accountsservice D-Bus `SetRealName`, else the helper's `chfn`), password (`passwd` driven through a pseudo-terminal; passwords never go on a command line or into the environment), automatic sign-in (greetd `[initial_session]` through the helper). |
+| Time & language | Time zone (searchable `timedatectl list-timezones`, `timedatectl set-timezone` via polkit), automatic time (`timedatectl set-ntp`), 24-hour clock, language (`/usr/share/i18n/SUPPORTED` UTF-8 locales; helper runs locale-gen if needed and writes `/etc/default/locale`; next sign-in). |
+| Accessibility | Text size, pointer size, high contrast, animations (gsettings), on-screen keyboard (wvkbd-mobintl). |
+| Update & security | Check (pkcon refresh + get-updates) and install (pkcon update) with progress, else Software; last update from `/var/log/apt/history.log`; Secure Boot state from efivars. |
+| About | Device name (rename through the helper), maker/model from `/sys/class/dmi/id`, CPU, RAM, GPU (lspci), internal disks (lsblk), firmware mode, boot logo source, Wi-Fi adapter and driver (`netctl.NetCtl().hardware()`), version, kernel; "Copy" puts all of it on the clipboard. |
+
+Privileged changes go through **`/usr/libexec/altura/altura-settings-helper`** (source `bin/altura-settings-helper`,
+a `/bin/sh` wrapper that runs `python3 -I` on `altura_shell/sysconf/helper.py` from `/usr/lib/altura-shell`
+only), started with `pkexec` under the polkit action `os.altura.settings.helper`
+(`data/polkit/os.altura.settings.policy`, admin authentication, kept for a few minutes). It accepts only:
+`set-autologin on USER|off`, `set-hostname NAME`, `set-keyboard LAYOUT [VARIANT]`, `set-locale LOCALE`,
+`set-logind lid|lid-ac|power suspend|hibernate|poweroff|lock|ignore`, `set-realname NAME` (only for the
+user who ran pkexec). Every argument is checked against strict patterns and against the system's own lists
+(users with uid 1000-59999, xkb layouts, SUPPORTED locales) before anything is written; files are replaced
+atomically.
+
+`altura-settings --session-helpers` (re)starts swayidle with the idle settings and wlsunset for night light
+and applies saved display modes; Settings runs the same code when those settings change. It is meant to be
+started from `altura-session-start` at sign-in in place of the fixed swayidle line.
 
 ## Contract with the rest of Altura OS
 
@@ -37,7 +80,7 @@ screenshots to `~/Pictures`, media and brightness keys.
   `90_altura.gschema.override`: dark mode, accent, Papirus icons, Inter font). The shell also applies these
   with gsettings at every sign-in.
 * `altura-shellctl` controls the running shell over `$XDG_RUNTIME_DIR/altura-shell-<WAYLAND_DISPLAY>.sock`
-  (`toggle-start`, `show-desktop`, `ping`, ...) and the session (`wallpaper [PATH]`, `apply-appearance`,
+  (`toggle-start`, `show-desktop`, `show-wifi`, `show-bluetooth`, `ping`, ...) and the session (`wallpaper [PATH]`, `apply-appearance`,
   `apply-display`, `power ACTION`).
 
 Installed layout:
@@ -45,6 +88,8 @@ Installed layout:
     /usr/bin/altura-shell, altura-shellctl, altura-settings, altura-run-windows-app,
              altura-install-android-app, altura-open-files, altura-session, altura-session-start
     /usr/lib/altura-shell/altura_shell/**            Python package
+    /usr/libexec/altura/altura-settings-helper        Settings' privileged helper (pkexec)
+    /usr/share/polkit-1/actions/os.altura.settings.policy
     /usr/share/applications/altura-settings.desktop, altura-run-windows-app.desktop,
                             altura-install-android-app.desktop
     /usr/share/altura/shell/defaults.json             pinned apps and defaults (users: ~/.config/altura/shell.json,
@@ -106,6 +151,11 @@ trixie's packages it accepts `ALTURA_PYTHON`, `ALTURA_LAYER_SHELL_LIB` and `GI_T
 * One taskbar, on the compositor's default output; no per-monitor taskbars yet.
 * Tablet "auto" sees keyboards that are always attached (for example a convertible laptop's built-in
   keyboard), so on such PCs tablet layout has to be switched on by hand.
+* Altura OS Settings 1.1 was run only under headless labwc 0.7.1 with GTK 4.14 / libadwaita 1.5 and fake
+  wlr-randr, wpctl, brightnessctl, timedatectl, pkcon, lspci, lsblk, xdg-mime and pkexec programs. The
+  privileged helper's file rewrites are unit-tested against temporary roots; it has not run through a
+  real pkexec/polkit, greetd, logind, locale-gen or accountsservice. Power button and lid changes take
+  effect after a restart (logind is not reloaded). Keyboard layout and language apply at the next sign-in.
 * Waydroid is not a Debian package; it has to come from the Waydroid repository.
 
 ## Licence

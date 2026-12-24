@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """Altura OS boot test: boot the real ISO in QEMU and check what the OS reports.
 
-    boottest.py --iso AlturaOS-1.0-x86_64.iso --out <dir> [--runs uefi,bios] [--accel auto]
+    boottest.py --iso AlturaOS-1.1-x86_64.iso --out <dir> [--runs uefi,bios] [--accel auto]
 
 Run "uefi" (full): OVMF firmware (it provides an ACPI BGRT logo, like a PC maker's firmware), the
 ISO attached as a USB stick, SMBIOS maker/model set to a made-up test PC ("Example Maker" /
 "Example Laptop 14" by default). Expected: the brand splash took the firmware logo
-(brand_logo=bgrt) and the maker name from DMI, the Plymouth daemon was running, at least one
+(brand_logo=bgrt, brand_firmware=uefi) and the maker name from DMI, the Plymouth daemon was running, at least one
 screenshot shows the boot splash (neither black nor GRUB), the desktop shell started and is still
 running, the desktop screenshot is not blank, Wine ran cmd.exe, binderfs works, Flathub is
 configured, Waydroid is installed, systemd reports "running" (no failed units).
-Run "bios" (short): SeaBIOS, ISO as a CD, expected brand_logo=fallback (no BGRT without UEFI),
-stops once the desktop shell is ready.
+Run "bios" (short): SeaBIOS, ISO as a CD, same made-up SMBIOS maker/model. There is no BGRT
+without UEFI, so the splash must draw the maker's name as text instead (brand_logo=name,
+brand_firmware=bios, brand_vendor = the made-up maker). Stops once the desktop shell is ready.
 
 The test boots the hidden "boot test" GRUB entry, whose kernel command line is the default
 "Live" entry's plus the test arguments (tests/altura/test_pipeline.py checks this); the image
@@ -21,7 +22,8 @@ GRUB is not bypassed: QEMU gets the SMBIOS OEM string "altura.boottest=1", which
 grub.cfg add and select its hidden "boot test" entry (kernel argument altura.boottest=1).
 altura-boottest.service in the image then writes "ALTURA-BT <key> <value>" lines to the
 serial port. Screenshots (QMP screendump) are taken of the GRUB menu, the boot splash, the
-desktop and the Start menu (Super key sent with QMP).
+desktop and the Start menu (Super key sent with QMP); the full run also takes quick settings
+(Super+A) and Altura OS Settings (Super+I, then its search for "network") as evidence (not checked).
 
 Writes <out>/boot-test.json, <out>/boot-test.md, <out>/<run>-*.png and <out>/<run>-serial.log.
 Exit status 0 only if every run passed. Uses KVM when /dev/kvm is usable, else TCG (slow:
@@ -316,7 +318,7 @@ class Run:
         next_splash = None
         state = "grub"
         desktop_at = None
-        start_menu_at = None
+        start_menu_at = next_at = None
         try:
             while True:
                 time.sleep(1)
@@ -363,6 +365,31 @@ class Run:
                 elif state == "startmenu" and t >= start_menu_at:
                     self.screenshot("start-menu")
                     self.key("esc")
+                    # evidence only (not checked): quick settings (Super+A), then Altura OS Settings
+                    # (Super+I) and its search for "network" (Enter opens the first match)
+                    time.sleep(2)
+                    # (each is a new process: Python + GTK start slowly under TCG, more so while
+                    # the Wine check runs, so the waits are long)
+                    self.key("meta_l", "a")
+                    next_at = t + (8 if self.a.kvm else 60)
+                    state = "quick"
+                elif state == "quick" and t >= next_at:
+                    self.screenshot("quick-settings")
+                    self.key("esc")
+                    time.sleep(2)
+                    self.key("meta_l", "i")
+                    next_at = t + (15 if self.a.kvm else 150)
+                    state = "settings"
+                elif state == "settings" and t >= next_at:
+                    self.screenshot("settings")
+                    for ch in "network":
+                        self.key(ch)
+                    self.key("ret")
+                    next_at = t + (6 if self.a.kvm else 40)
+                    state = "settings-network"
+                elif state == "settings-network" and t >= next_at:
+                    self.screenshot("settings-network")
+                    self.key("alt", "f4")
                     state = "wait-done"
                 elif state == "wait-done":
                     if "done" in self.markers:
@@ -434,12 +461,15 @@ class Run:
         check("cmdline", all(x in args for x in LIVE_ARGS) and "altura.boottest=1" in args,
               "the Live entry's arguments (" + " ".join(LIVE_ARGS) + ") + altura.boottest=1")
         check("os_release", "Altura OS" in m.get("os_release", ""), "Altura OS ...")
-        logo = "bgrt" if self.firmware == "uefi" else "fallback"
+        # UEFI: OVMF's BGRT logo; BIOS: no BGRT, so the maker's name (SMBIOS, made up) as text
+        logo = "bgrt" if self.firmware == "uefi" else "name"
         check("brand_logo", m.get("brand_logo") == logo, logo)
-        if self.firmware == "uefi":
-            check("brand_vendor", m.get("brand_vendor") == a.vendor, a.vendor)
-            check("brand_product", a.product.split()[0] in m.get("brand_product", ""),
-                  f"contains '{a.product.split()[0]}'", required=False)
+        if "brand_logo_source" in m or "brand_firmware" in m:   # reported since Altura OS 1.1
+            check("brand_logo_source", m.get("brand_logo_source") == logo, logo)
+            check("brand_firmware", m.get("brand_firmware") == self.firmware, self.firmware)
+        check("brand_vendor", m.get("brand_vendor") == a.vendor, a.vendor)
+        check("brand_product", a.product.split()[0] in m.get("brand_product", ""),
+              f"contains '{a.product.split()[0]}'", required=False)
         check("plymouth_theme", m.get("plymouth_theme") == "altura-glass", "altura-glass")
         check("plymouth_running", m.get("plymouth_running") == "yes", "yes (plymouthd answered --ping)")
         check("plymouth_unit", m.get("plymouth_unit", "").startswith("active/"),
@@ -586,11 +616,14 @@ def main(argv=None):
     passed = all(r["result"] == "pass" for r in results)
     accel = "KVM" if a.kvm else "TCG software emulation"
     if passed:
-        uefi = next((r for r in results if r["name"] == "uefi"), None)
-        extra = ""
-        if uefi:
-            extra = (f" (UEFI with a made-up \"{a.vendor}\" PC: firmware logo taken from BGRT and "
-                     f"shown by the glass splash, Wine ran cmd.exe, binderfs and Flathub OK)")
+        names = {r["name"] for r in results}
+        parts = []
+        if "uefi" in names:
+            parts.append(f"UEFI with a made-up \"{a.vendor}\" PC: firmware logo taken from BGRT and "
+                         f"shown by the glass splash, Wine ran cmd.exe, binderfs and Flathub OK")
+        if "bios" in names:
+            parts.append("BIOS: no firmware logo, so the splash drew the maker's name as text")
+        extra = f" ({'; '.join(parts)})" if parts else ""
         sentence = (f"Boot test passed in QEMU ({accel}): the ISO booted through GRUB to the Altura OS "
                     f"desktop under {' and '.join(r['firmware'].upper() for r in results)}{extra}; "
                     f"it has not been tested on real hardware.")

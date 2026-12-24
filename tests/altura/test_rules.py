@@ -11,7 +11,9 @@ import unittest
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 WORKFLOW = os.path.join(REPO, ".github", "workflows", "altura-os.yml")
-NOTES = os.path.join(REPO, "docs", "releases", "altura-os-1.0.md")
+with open(os.path.join(REPO, "altura", "VERSION")) as _f:
+    VERSION = _f.read().strip()
+NOTES = os.path.join(REPO, "docs", "releases", f"altura-os-{VERSION}.md")
 SCAN_DIRS = ["altura", "scripts/altura", "docs/altura", "tests/altura"]
 TEXT_EXT = {".py", ".sh", ".md", ".txt", ".yml", ".yaml", ".conf", ".cfg", ".desc", ".qss", ".toml",
             ".json", ".service", ".rules", ".desktop", ".c", ".h", ".script", ".plymouth", ".xml",
@@ -132,7 +134,7 @@ class Identity(unittest.TestCase):
             return f.read().strip()
 
     def test_version(self):
-        self.assertEqual(self.version(), "1.0")
+        self.assertEqual(self.version(), "1.1")
 
     def os_release(self):
         text = read_text("altura/rootfs/hooks/10-identity.sh")
@@ -149,11 +151,11 @@ class Identity(unittest.TestCase):
         self.assertEqual(osr["NAME"], "Altura OS")
         self.assertEqual(osr["ID"], "altura")
         self.assertEqual(osr["ID_LIKE"], "debian")
-        self.assertEqual(osr["VERSION_ID"], "1.0")
-        self.assertEqual(osr["PRETTY_NAME"], "Altura OS 1.0")
+        self.assertEqual(osr["VERSION_ID"], "1.1")
+        self.assertEqual(osr["PRETTY_NAME"], "Altura OS 1.1")
         self.assertIn('NAME="Altura OS"', body)
-        self.assertIn('VERSION_ID="1.0"', body)
-        self.assertIn('PRETTY_NAME="Altura OS 1.0"', body)
+        self.assertIn('VERSION_ID="1.1"', body)
+        self.assertIn('PRETTY_NAME="Altura OS 1.1"', body)
 
     def test_hostname_and_live_user(self):
         text = read_text("altura/rootfs/hooks/10-identity.sh")
@@ -207,14 +209,21 @@ class Workflow(unittest.TestCase):
 
     def test_dispatch_inputs(self):
         self.assertRegex(self.text, r"workflow_dispatch:\n\s+inputs:\n\s+publish:\n(?:\s+.*\n)*?\s+type: boolean\n\s+default: false")
-        self.assertRegex(self.text, r"\s+tag:\n(?:\s+.*\n)*?\s+default: altura-os-1\.0")
+        self.assertRegex(self.text, r"\s+tag:\n(?:\s+.*\n)*?\s+default: altura-os-" + re.escape(VERSION))
 
     def test_job_chain(self):
         self.assertIn("needs: kernel", self.job("image"))
         self.assertIn("needs: image", self.job("boot-test"))
+        it = self.job("install-test")
+        self.assertIn("needs: [image, boot-test]", it)
+        self.assertIn("scripts/altura/installtest.py", it)
+        self.assertIn("--runs uefi,bios", it)
+        self.assertIn("name: altura-install-test", it)
         pub = self.job("publish")
-        self.assertIn("needs: [kernel, image, boot-test]", pub)
+        self.assertIn("needs: [kernel, image, boot-test, install-test]", pub)
         self.assertIn("needs.boot-test.result == 'success'", pub)
+        self.assertIn("needs.install-test.result == 'success'", pub)
+        self.assertIn('--install-test-dir "$WORK/install-test"', pub)
         self.assertIn("inputs.publish", pub)
         self.assertIn("already exists", pub)
 
@@ -234,6 +243,7 @@ class Workflow(unittest.TestCase):
         if os.path.exists(NOTES):
             lines = [l.strip() for l in read_text(os.path.relpath(NOTES, REPO)).splitlines()]
             self.assertEqual(lines.count("> BOOT_TEST_RESULT"), 1)
+            self.assertEqual(lines.count("> INSTALL_TEST_RESULT"), 1)
 
 
 if __name__ == "__main__":

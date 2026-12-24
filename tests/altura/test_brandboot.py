@@ -31,6 +31,9 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 BB = os.path.join(REPO, "altura", "brandboot")
 SRC = os.path.join(BB, "src", "altura-brandglass.c")
 MARK = os.path.join(REPO, "altura", "branding", "altura-mark-512.png")
+# font for the maker-name text (fonts-dejavu-core on Debian/Ubuntu); the name tests need it
+FONT = os.environ.get("ALTURA_BRANDBOOT_FONT", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+SOURCES = ("user", "bgrt", "name", "mark")
 STRICT = os.environ.get("ALTURA_BRANDBOOT_STRICT") == "1"
 BUDGET = float(os.environ.get("ALTURA_BRANDBOOT_TIME_BUDGET", "1.0"))
 
@@ -103,9 +106,12 @@ class Case:
         with open(os.path.join(d, name), mode) as f:
             f.write(value if isinstance(value, bytes) or value.endswith("\n") else value + "\n")
 
-    def run(self, binary, width=640, height=360, frames=4, extra=(), fallback=MARK):
+    def run(self, binary, width=640, height=360, frames=4, extra=(), fallback=MARK, user_logo="/nonexistent",
+            efi=True, font=None):
         args = [binary, "--bgrt-dir", self.bgrt, "--dmi-dir", self.dmi, "--out-dir", self.out, "--fallback", fallback,
-                "--width", str(width), "--height", str(height), "--frames", str(frames)] + list(extra)
+                "--width", str(width), "--height", str(height), "--frames", str(frames),
+                "--user-logo", user_logo, "--efi-dir", self.root if efi else "/nonexistent",
+                "--font", font or FONT] + list(extra)
         r = subprocess.run(args, capture_output=True, text=True, timeout=60)
         self.stderr = r.stderr
         self.rc = r.returncode
@@ -155,9 +161,15 @@ class BrandglassTests(unittest.TestCase):
         self.assertEqual(c.rc, 0, c.stderr)
         self.assertIsNotNone(c.brand, "brand.json missing")
         for key in ("vendor", "product", "label", "logo_source", "frames", "logo", "logo_width", "logo_height",
-                    "dominant_color", "card_style", "screen", "render", "bgrt", "fallback_reason"):
+                    "dominant_color", "card_style", "screen", "render", "bgrt", "bgrt_info", "fallback_reason",
+                    "reason", "firmware", "user_logo", "wordmark", "keyed"):
             self.assertIn(key, c.brand)
-        self.assertIn(c.brand["logo_source"], ("bgrt", "fallback"))
+        self.assertIn(c.brand["logo_source"], SOURCES)
+        self.assertIn(c.brand["firmware"], ("uefi", "bios"))
+        self.assertRegex(c.brand["bgrt"], r"^(present|absent|rejected:[a-z0-9-]+)$")
+        self.assertRegex(c.brand["reason"], r"^[a-z0-9-]+$")
+        if c.brand["bgrt"] == "present":
+            self.assertGreater(c.brand["bgrt_info"]["width"], 0)
         self.assertEqual(c.brand["frames"], frames)
         self.assertRegex(c.brand["dominant_color"], r"^#[0-9a-f]{6}$")
         rw, rh = c.brand["render"]["width"], c.brand["render"]["height"]
@@ -175,7 +187,8 @@ class BrandglassTests(unittest.TestCase):
             card_w, card_h = c.brand["render"]["card_width"], c.brand["render"]["card_height"]
             self.assertLessEqual(lw, card_w)
             self.assertLessEqual(lh, card_h)
-        self.assertEqual(os.path.exists(c.pic("source-bgrt.png")), c.brand["logo_source"] == "bgrt")
+        self.assertEqual(os.path.exists(c.pic("source-bgrt.png")),
+                         c.brand["logo_source"] == "bgrt" and c.brand["bgrt_info"]["displayed"])
         # nothing temporary left behind
         leftovers = [n for n in os.listdir(os.path.join(c.out, "plymouth")) + os.listdir(c.out) if n.endswith(".tmp")]
         self.assertEqual(leftovers, [])
@@ -191,14 +204,14 @@ class BrandglassTests(unittest.TestCase):
     def test_24bpp_bottom_up_odd_width(self):
         c = self.run_fixture(fx.bmp(37, 23, gradient_logo(37, 23), bpp=24))
         self.assertEqual(c.brand["logo_source"], "bgrt")
-        self.assertEqual(c.brand["bgrt"]["bpp"], 24)
-        self.assertFalse(c.brand["bgrt"]["top_down"])
-        self.assertEqual(c.brand["bgrt"]["keyed"], "black")
+        self.assertEqual(c.brand["bgrt_info"]["bpp"], 24)
+        self.assertFalse(c.brand["bgrt_info"]["top_down"])
+        self.assertEqual(c.brand["bgrt_info"]["keyed"], "black")
 
     def test_32bpp_top_down_matches_24bpp_bottom_up(self):
         a = self.run_fixture(fx.bmp(61, 29, gradient_logo(61, 29), bpp=24))
         b = self.run_fixture(fx.bmp(61, 29, gradient_logo(61, 29), bpp=32, top_down=True))
-        self.assertTrue(b.brand["bgrt"]["top_down"])
+        self.assertTrue(b.brand["bgrt_info"]["top_down"])
         self.assertEqual(fx.read_png(a.pic("logo.png")), fx.read_png(b.pic("logo.png")),
                          "row order or channel order differs between BMP layouts")
 
@@ -221,7 +234,7 @@ class BrandglassTests(unittest.TestCase):
         for bpp, palette in ((8, pal), (4, pal[:16]), (1, [BLACK, WHITE])):
             c = self.run_fixture(fx.bmp(33, 33, disc, bpp=bpp, palette=palette))
             self.assertEqual(c.brand["logo_source"], "bgrt", bpp)
-            self.assertEqual(c.brand["bgrt"]["bpp"], bpp)
+            self.assertEqual(c.brand["bgrt_info"]["bpp"], bpp)
         c = self.run_fixture(fx.bmp(30, 20, gradient_logo(30, 20), bpp=24, header=12))
         self.assertEqual(c.brand["logo_source"], "bgrt")
         c = self.run_fixture(fx.bmp(30, 20, gradient_logo(30, 20), bpp=24, header=124))
@@ -232,7 +245,7 @@ class BrandglassTests(unittest.TestCase):
             inside = 4 <= x < 28 and 4 <= y < 28
             return (250, 250, 250, 255) if inside else (0, 0, 0, 0)
         c = self.run_fixture(fx.bmp(32, 32, px, bpp=32, header=124, alpha_mask=True))
-        self.assertEqual(c.brand["bgrt"]["keyed"], "alpha")
+        self.assertEqual(c.brand["bgrt_info"]["keyed"], "alpha")
         self.assertEqual(c.brand["logo_width"], 24)
 
     def test_background_is_keyed_out(self):
@@ -259,7 +272,7 @@ class BrandglassTests(unittest.TestCase):
 
     def test_dark_logo_on_white_gets_light_card(self):
         c = self.run_fixture(fx.bmp(80, 30, fx.bar_logo(80, 30, (15, 15, 25), background=WHITE)))
-        self.assertEqual(c.brand["bgrt"]["keyed"], "white")
+        self.assertEqual(c.brand["bgrt_info"]["keyed"], "white")
         self.assertEqual(c.brand["card_style"], "light")
 
     def test_dominant_colour_follows_logo(self):
@@ -285,9 +298,11 @@ class BrandglassTests(unittest.TestCase):
 
     def expect_fallback(self, image, status="1", reason=None, **kw):
         c = self.run_fixture(image, status=status, **kw)
-        self.assertEqual(c.brand["logo_source"], "fallback", c.brand)
+        self.assertEqual(c.brand["logo_source"], "mark", c.brand)  # these fixtures have no maker name
         if reason:
             self.assertEqual(c.brand["fallback_reason"], reason)
+            self.assertEqual(c.brand["reason"], reason)
+            self.assertEqual(c.brand["bgrt"], "rejected:" + reason)
         self.assertTrue(c.brand["logo"], "the Altura OS mark should be shown")
         return c
 
@@ -322,8 +337,16 @@ class BrandglassTests(unittest.TestCase):
 
     def test_truncated(self):
         good = fx.bmp(50, 20, gradient_logo(50, 20))
-        for cut in (0, 1, 2, 13, 14, 30, 53, 54, len(good) // 2, len(good) - 1):
+        # 50 px at 24 bpp: 150 bytes of pixels per row, padded to 152
+        for cut in (0, 1, 2, 13, 14, 30, 53, 54, len(good) // 2, len(good) - 3):
             self.expect_fallback(good[:cut])
+
+    def test_missing_final_row_padding_is_accepted(self):
+        good = fx.bmp(50, 20, gradient_logo(50, 20))
+        for cut in (1, 2):  # only the padding of the last stored row is missing
+            c = self.run_fixture(good[:len(good) - cut])
+            self.assertEqual(c.brand["logo_source"], "bgrt", c.brand)
+            self.assertEqual(c.brand["bgrt"], "present")
 
     def test_wrong_magic_and_formats(self):
         self.expect_fallback(fx.bmp(20, 20, gradient_logo(20, 20), magic=b"PK"), reason="bmp-bad-magic")
@@ -336,7 +359,20 @@ class BrandglassTests(unittest.TestCase):
         self.expect_fallback(bytes(odd_depth), reason="bmp-unsupported-depth")
 
     def test_status_not_displayed(self):
-        self.expect_fallback(fx.bmp(40, 40, gradient_logo(40, 40)), status="0", reason="bgrt-not-displayed")
+        # status bit 0 clear: the picture is still the firmware's logo and is used (the kernel does not
+        # check the bit either), but faded in and not placed at the firmware's position
+        c = self.run_fixture(fx.bmp(40, 40, gradient_logo(40, 40)), status="0")
+        self.assertEqual(c.brand["logo_source"], "bgrt", c.brand)
+        self.assertEqual(c.brand["reason"], "firmware-logo-not-displayed")
+        self.assertFalse(c.brand["bgrt_info"]["displayed"])
+        self.assertFalse(os.path.exists(c.pic("source-bgrt.png")))
+        self.assertAlmostEqual(c.brand["card_center_y"], 0.382, places=3)
+        c = self.run_fixture(fx.bmp(40, 40, gradient_logo(40, 40)), status="6")  # ACPI 6.2 orientation bits
+        self.assertEqual(c.brand["logo_source"], "bgrt", c.brand)
+        self.assertFalse(c.brand["bgrt_info"]["displayed"])
+        c = self.run_fixture(fx.bmp(40, 40, gradient_logo(40, 40)), status="7")
+        self.assertTrue(c.brand["bgrt_info"]["displayed"])
+        self.assertEqual(c.brand["reason"], "firmware-logo")
         self.expect_fallback(fx.bmp(40, 40, gradient_logo(40, 40)), status="garbage")
 
     def test_not_a_bmp_type(self):
@@ -353,7 +389,14 @@ class BrandglassTests(unittest.TestCase):
         c.run(self.bin)
         self.assert_valid_output(c)
         self.assertEqual(c.brand["fallback_reason"], "no-bgrt")
-        self.assertEqual(c.brand["logo_source"], "fallback")
+        self.assertEqual(c.brand["logo_source"], "mark")
+        self.assertEqual(c.brand["bgrt"], "absent")
+        self.assertEqual(c.brand["firmware"], "uefi")
+        self.assertEqual(c.brand["reason"], "no-bgrt")
+        c.run(self.bin, efi=False)  # legacy BIOS / CSM boot: the usual reason for no firmware logo
+        self.assertEqual(c.brand["firmware"], "bios")
+        self.assertEqual(c.brand["reason"], "bios-mode")
+        self.assertEqual(c.brand["fallback_reason"], "no-bgrt")
 
     def test_no_fallback_image_still_renders(self):
         c = self.case(image=None, status=None)
@@ -466,11 +509,13 @@ class BrandglassTests(unittest.TestCase):
             raw = f.read()
         self.assertTrue(all(b < 0x80 for b in raw), "brand.json must be ASCII")
         self.assertNotIn(b"\x1b", raw)
-        self.assertEqual(c.brand["vendor_raw"], 'Evil "Vendor" \\ [31m')
+        self.assertEqual(c.brand["vendor_raw"], 'Evil "Vendor" \\ \u00e9[31m')
         self.assertEqual(c.brand["product_raw"], "A" * 255)
         with open(c.pic("label.txt"), "rb") as f:
             label = f.read()
-        self.assertTrue(all(0x20 <= b < 0x7f for b in label.rstrip(b"\n")))
+        # printable UTF-8 (1.1 keeps non-ASCII letters such as the e-acute here), no control bytes
+        text = label.rstrip(b"\n").decode("utf-8")
+        self.assertTrue(all(ord(ch) >= 0x20 and ord(ch) != 0x7f for ch in text), text)
 
     def test_brand_json_for_boot_test_case(self):
         """What a QEMU boot test with -smbios type=1,manufacturer=Example Maker,product=Example Laptop 14 reads."""
@@ -576,7 +621,7 @@ class BrandglassTests(unittest.TestCase):
         self.assertEqual(subprocess.run([self.bin, "--width"], capture_output=True).returncode, 2)
         self.assertEqual(subprocess.run([self.bin, "--bogus"], capture_output=True).returncode, 2)
         r = subprocess.run([self.bin, "--version"], capture_output=True, text=True)
-        self.assertEqual(r.stdout.strip(), "altura-brandglass 1.0")
+        self.assertEqual(r.stdout.strip(), "altura-brandglass 1.1")
 
     def test_time_budget_1920x1080(self):
         c = self.case(image=fx.bmp(400, 140, fx.bar_logo(400, 140, (0, 120, 220))))

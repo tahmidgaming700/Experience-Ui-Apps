@@ -1,0 +1,11 @@
+#!/usr/bin/python3 -I
+# Altura OS non-interactive installation (root):
+#   altura-autoinstall --plan FILE --yes      install from a plan file
+#   altura-autoinstall --from-cmdline         automated test install (altura.autoinstall=1)
+# See /usr/share/doc/altura-installer/README.md.
+import sys
+
+sys.path.insert(0, "@LIBDIR@")
+from altura_installer.cli import autoinstall_main  # noqa: E402
+
+sys.exit(autoinstall_main())

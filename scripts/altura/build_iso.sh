@@ -95,7 +95,7 @@ Write the ISO file to a USB stick (for example with "dd" or any USB image writer
 the PC from it. Secure Boot must be disabled in the PC's firmware settings: the Altura OS
 kernel is built from kernel.org source and is not signed for Secure Boot.
 
-Live session user: altura (password: altura). "Install Altura OS 1.0" in the boot menu or
+Live session user: altura (password: altura). "Install Altura OS ${VERSION}" in the boot menu or
 the "Install Altura OS" icon on the live desktop starts the installer.
 EOF
 

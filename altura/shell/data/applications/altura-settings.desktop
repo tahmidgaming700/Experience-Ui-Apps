@@ -2,10 +2,10 @@
 Type=Application
 Name=Altura OS Settings
 GenericName=Settings
-Comment=Personalise, display, tablet mode, app support and information about this PC
+Comment=Display, sound, network, Bluetooth, devices, personalization, apps, accounts, time, updates and more
 Icon=preferences-system
 Exec=altura-settings
 Terminal=false
 Categories=Settings;System;GTK;
-Keywords=settings;preferences;wallpaper;display;tablet;about;wine;waydroid;flathub;
+Keywords=settings;preferences;control;panel;system;display;screen;resolution;brightness;night;sound;volume;wifi;wi-fi;network;internet;bluetooth;printer;mouse;touchpad;keyboard;wallpaper;theme;boot;logo;apps;default;startup;wine;waydroid;flathub;account;password;user;time;timezone;language;accessibility;update;about;
 StartupWMClass=os.altura.Settings

@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Altura OS Settings privileged helper. Installed as /usr/libexec/altura/altura-settings-helper and run
+# only through pkexec (polkit action os.altura.settings.helper, data/polkit/os.altura.settings.policy).
+# The verbs and their validation are in altura_shell/sysconf/helper.py. Python runs isolated (-I: no
+# PYTHONPATH, no user site) and loads the package only from /usr/lib/altura-shell.
+exec /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/altura-shell"); from altura_shell.sysconf.helper import main; sys.exit(main(sys.argv))' "$@"

@@ -1,0 +1,21 @@
+# Altura OS: out-of-tree drivers built at image build time (read by scripts/altura/build_rootfs.sh
+# and scripts/altura/customize_rootfs.sh). key=value, '#' starts a comment.
+#
+# Broadcom "wl" (broadcom-sta): the only Linux driver for Broadcom Wi-Fi chips such as the
+# BCM43142 (PCI 14e4:4365) that no in-kernel driver supports. Proprietary but redistributable
+# unmodified with its licence (Debian non-free). Debian 13's own broadcom-sta (-26) does not
+# build on Linux 6.15+ (EXTRA_CFLAGS was removed from kbuild); the trixie-backports version
+# below builds on 6.18 unchanged (checked against linux-headers-6.18.70-altura).
+# Stage 1 downloads exactly this .deb (sha256 from the signed trixie-backports index at the
+# snapshot timestamp of snapshot.txt); stage 2 builds wl.ko from its source with gcc/make
+# against our kernel headers, installs it to /lib/modules/<kver>/updates/dkms/wl.ko and removes
+# the compiler again (see altura/rootfs/README.md, "Wi-Fi hardware").
+broadcom_sta_package=broadcom-sta-dkms
+broadcom_sta_suite=trixie-backports
+broadcom_sta_component=non-free
+broadcom_sta_version=6.30.223.271-30~bpo13+1
+broadcom_sta_sha256=9ec80b5bbd82dfa3bfc4babdeb5af99b1bbe29902a67547bbaf3c25b4b973a05
+broadcom_sta_source=https://snapshot.debian.org/package/broadcom-sta/6.30.223.271-30~bpo13+1/
+# Packages installed only to build the drivers above; stage 2 removes them (and whatever they
+# pulled in) again, so the finished image has no compiler.
+build_only_packages=gcc make libelf1t64

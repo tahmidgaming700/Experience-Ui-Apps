@@ -6,7 +6,8 @@
 #   ALTURA-BT <key> <value>
 #
 # keys: plymouth_running plymouth_unit (with --early) start kernel cmdline os_release
-#       brand_vendor brand_product brand_logo brand_frames plymouth_theme binderfs flatpak
+#       brand_vendor brand_product brand_logo brand_logo_source brand_firmware brand_reason
+#       brand_bgrt brand_frames plymouth_theme binderfs flatpak
 #       waydroid_installed systemd_ready failed_units shell_ready shell_alive wine wine32
 #       shell_alive_end done
 # "altura-boottest --early" runs as the unit's ExecStartPre, which the unit orders before
@@ -16,7 +17,9 @@ set -u
 TTY=${ALTURA_BT_TTY:-/dev/ttyS0}
 SHELL_TIMEOUT=${ALTURA_BT_SHELL_TIMEOUT:-1800}
 WINE_TIMEOUT=${ALTURA_BT_WINE_TIMEOUT:-1800}
+# the live session's user; on a system installed by the automated install test it is uid 1000
 LIVE_USER=altura
+if ! id "$LIVE_USER" >/dev/null 2>&1; then LIVE_USER=$(id -nu 1000 2>/dev/null || echo altura); fi
 
 bt() { # bt <key> <value...>: one line, printable characters only
 	k=$1; shift
@@ -57,11 +60,17 @@ if [ -s /run/altura/brand.json ]; then
 	bt brand_vendor "$(json_get /run/altura/brand.json vendor)"
 	bt brand_product "$(json_get /run/altura/brand.json product)"
 	bt brand_logo "$(json_get /run/altura/brand.json logo_source)"
+	bt brand_logo_source "$(json_get /run/altura/brand.json logo_source)"
+	bt brand_firmware "$(json_get /run/altura/brand.json firmware)"
+	bt brand_reason "$(json_get /run/altura/brand.json reason)"
+	bt brand_bgrt "$(json_get /run/altura/brand.json bgrt)"
 	bt brand_frames "$(json_get /run/altura/brand.json frames)"
 else
 	bt brand_vendor missing
 	bt brand_product missing
 	bt brand_logo missing
+	bt brand_logo_source missing
+	bt brand_firmware missing
 fi
 bt plymouth_theme "$(plymouth-set-default-theme 2>/dev/null || echo none)"
 

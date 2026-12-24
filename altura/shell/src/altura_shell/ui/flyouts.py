@@ -3,28 +3,46 @@ import time
 
 from gi.repository import GLib, Gtk, Pango
 
+from .. import btctl, netctl
 from .base import Flyout, icon_image, layer_window, symbolic
+from .wifi_list import BluetoothList, WifiList, ensure_css
 
 
 class QuickSettings(Flyout):
+    """Quick settings: tiles (Wi-Fi and Bluetooth with an arrow that opens their device list inside the
+    flyout, like a phone), volume, brightness, battery. Pages: 'main', 'wifi', 'bluetooth'."""
+
     def __init__(self, shell):
         super().__init__(shell, "altura-quick-settings", Gtk.Align.END, Gtk.Align.END)
-        self.card.set_spacing(14)
+        ensure_css()
         self.card.set_size_request(380, -1)
+        self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, vhomogeneous=False,
+                               hhomogeneous=True, interpolate_size=True, transition_duration=180)
+        self.card.append(self.pages)
+        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        self.pages.add_named(main, "main")
+
         grid = Gtk.Grid(column_spacing=10, row_spacing=10, column_homogeneous=True)
-        self.wifi = self._toggle("network-wireless-symbolic", "Wi-Fi", "")
+        wifi_tile, wifi_btn, wifi_sub, self.wifi_arrow = self._split_toggle(
+            "network-wireless-symbolic", "Wi-Fi", "Show Wi-Fi networks", lambda: self.show_page("wifi"))
+        bt_tile, bt_btn, bt_sub, self.bt_arrow = self._split_toggle(
+            "bluetooth-active-symbolic", "Bluetooth", "Show Bluetooth devices", lambda: self.show_page("bluetooth"))
+        self.wifi = (wifi_btn, wifi_sub)
+        self.bt = (bt_btn, bt_sub)
         self.dark = self._toggle("weather-clear-night-symbolic", "Dark mode", "")
         self.tablet = self._toggle("input-tablet-symbolic", "Tablet mode", "")
         self.dnd = self._toggle("notifications-disabled-symbolic", "Do not disturb", "")
-        grid.attach(self.wifi[0], 0, 0, 1, 1)
-        grid.attach(self.dark[0], 1, 0, 1, 1)
-        grid.attach(self.tablet[0], 0, 1, 1, 1)
-        grid.attach(self.dnd[0], 1, 1, 1, 1)
-        self.card.append(grid)
+        grid.attach(wifi_tile, 0, 0, 1, 1)
+        grid.attach(bt_tile, 1, 0, 1, 1)
+        grid.attach(self.dark[0], 0, 1, 1, 1)
+        grid.attach(self.tablet[0], 1, 1, 1, 1)
+        grid.attach(self.dnd[0], 0, 2, 1, 1)
+        main.append(grid)
         self._guard = False
-        for btn, _sub in (self.wifi, self.dark, self.tablet, self.dnd):
-            btn.connect("toggled", lambda b: b.add_css_class("on") if b.get_active() else b.remove_css_class("on"))
-        self.wifi[0].connect("toggled", lambda b: self._guard or shell.set_wifi(b.get_active()))
+        for btn, _sub in (self.wifi, self.bt, self.dark, self.tablet, self.dnd):
+            btn.connect("toggled", self._paint_toggle)
+        self.wifi[0].connect("toggled", lambda b: self._guard or self._set_wifi(b.get_active()))
+        self.bt[0].connect("toggled", lambda b: self._guard or self.bt_list.set_powered(b.get_active()))
         self.dark[0].connect("toggled", lambda b: self._guard or shell.update_cfg(
             color_scheme="dark" if b.get_active() else "light"))
         self.tablet[0].connect("toggled", lambda b: self._guard or shell.update_cfg(
@@ -36,10 +54,10 @@ class QuickSettings(Flyout):
         mute = Gtk.GestureClick()
         mute.connect("released", lambda *_a: shell.toggle_mute())
         self.vol_icon.add_controller(mute)
-        self.card.append(self.vol_row)
+        main.append(self.vol_row)
         self.bri_row, self.bri_scale, _ = self._slider("display-brightness-symbolic")
         self.bri_scale.connect("value-changed", lambda s: self._guard or shell.set_brightness(s.get_value()))
-        self.card.append(self.bri_row)
+        main.append(self.bri_row)
 
         foot = Gtk.Box(spacing=8)
         self.bat_label = Gtk.Label(xalign=0, hexpand=True)
@@ -50,7 +68,34 @@ class QuickSettings(Flyout):
         sb.set_child(symbolic("emblem-system-symbolic", 18))
         sb.connect("clicked", lambda *_a: (self.hide(), shell.open_settings()))
         foot.append(sb)
-        self.card.append(foot)
+        main.append(foot)
+
+        # Wi-Fi page
+        self.wifi_list = WifiList(mode="flyout", on_status=self._wifi_status, max_height=330)
+        self.wifi_switch, wifi_page = self._detail_page(
+            "Wi-Fi", self.wifi_list, lambda on: self._set_wifi(on), self.wifi_list.rescan,
+            "More Wi-Fi settings", "network", "Search again")
+        self.pages.add_named(wifi_page, "wifi")
+        # Bluetooth page
+        self.bt_list = BluetoothList(mode="flyout", on_status=self._bt_status, max_height=330)
+        self.bt_switch, bt_page = self._detail_page(
+            "Bluetooth", self.bt_list, lambda on: self.bt_list.set_powered(on), self.bt_list.scan,
+            "More Bluetooth settings", "bluetooth", "Search for devices")
+        self.pages.add_named(bt_page, "bluetooth")
+        self.pages.set_visible_child_name("main")
+
+    @staticmethod
+    def _paint_toggle(b):
+        if b.get_active():
+            b.add_css_class("on")
+        else:
+            b.remove_css_class("on")
+        arrow = getattr(b, "arrow", None)
+        if arrow is not None:
+            if b.get_active():
+                arrow.add_css_class("on")
+            else:
+                arrow.remove_css_class("on")
 
     def _toggle(self, icon, title, subtitle):
         b = Gtk.ToggleButton()
@@ -66,6 +111,23 @@ class QuickSettings(Flyout):
         b.set_child(box)
         return b, sub
 
+    def _split_toggle(self, icon, title, arrow_tip, on_arrow):
+        """A toggle tile with an arrow button on its right that opens the device list."""
+        b, sub = self._toggle(icon, title, "")
+        b.set_hexpand(True)
+        sub.set_max_width_chars(10)
+        arrow = Gtk.Button(tooltip_text=arrow_tip)
+        arrow.add_css_class("qs-toggle")
+        arrow.add_css_class("qs-arrow")
+        arrow.set_child(symbolic("go-next-symbolic", 14))
+        arrow.connect("clicked", lambda *_a: on_arrow())
+        b.arrow = arrow
+        tile = Gtk.Box(spacing=2)
+        tile.add_css_class("qs-split")
+        tile.append(b)
+        tile.append(arrow)
+        return tile, b, sub, arrow
+
     def _slider(self, icon):
         row = Gtk.Box(spacing=12)
         img = symbolic(icon, 18)
@@ -76,17 +138,103 @@ class QuickSettings(Flyout):
         row.append(scale)
         return row, scale, img
 
+    def _detail_page(self, title, lst, on_switch, on_search, more_label, settings_page, search_tip):
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        head = Gtk.Box(spacing=6)
+        back = Gtk.Button(tooltip_text="Back")
+        back.add_css_class("tray-button")
+        back.set_child(symbolic("go-previous-symbolic", 16))
+        back.connect("clicked", lambda *_a: self.show_page("main"))
+        head.append(back)
+        t = Gtk.Label(label=title, xalign=0, hexpand=True)
+        t.add_css_class("section-title")
+        head.append(t)
+        head.append(lst.spinner)
+        search = Gtk.Button(tooltip_text=search_tip)
+        search.add_css_class("tray-button")
+        search.set_child(symbolic("view-refresh-symbolic", 16))
+        search.connect("clicked", lambda *_a: on_search())
+        head.append(search)
+        sw = Gtk.Switch(valign=Gtk.Align.CENTER)
+        sw.connect("notify::active", lambda s, _p: self._guard or on_switch(s.get_active()))
+        head.append(sw)
+        page.append(head)
+        page.append(lst)
+        more = Gtk.Button(label=more_label, halign=Gtk.Align.END)
+        more.add_css_class("pill-button")
+        more.connect("clicked", lambda *_a: (self.hide(), self.shell.open_settings(settings_page)))
+        page.append(more)
+        return sw, page
+
+    def show_page(self, name):
+        """'main', 'wifi' or 'bluetooth'. Shows the flyout if it is hidden."""
+        if not self.visible:
+            self.show()
+        self.pages.set_visible_child_name(name)
+        if name == "bluetooth" and self.bt_list.snap and btctl.bt_state(self.bt_list.snap) == "list":
+            self.bt_list.scan()
+
+    def _set_wifi(self, on):
+        set_wifi = getattr(self.shell, "set_wifi", None)
+        if set_wifi is not None:
+            set_wifi(on)
+            GLib.timeout_add(1500, lambda: (self.wifi_list.refresh(), False)[1])
+        else:
+            self.wifi_list.set_wifi(on)
+
+    def _wifi_status(self, snap):
+        state = netctl.wifi_state(snap)
+        cur = snap.get("current")
+        self._guard = True
+        try:
+            on = state == "list"
+            self.wifi[0].set_active(on)
+            self.wifi_switch.set_active(on)
+            self.wifi_switch.set_sensitive(state in ("list", "off"))
+            self.wifi[0].set_sensitive(state in ("list", "off"))
+            self.wifi[1].set_label(cur["ssid"] if cur else {"list": "Not connected", "off": "Off",
+                                                            "nohw": "No hardware", "hardblock": "Blocked",
+                                                            "service": "Unavailable"}[state])
+        finally:
+            self._guard = False
+
+    def _bt_status(self, snap):
+        state = btctl.bt_state(snap)
+        connected = [d for d in snap.get("devices") or [] if d["connected"]]
+        self._guard = True
+        try:
+            self.bt[0].set_active(state == "list")
+            self.bt_switch.set_active(state == "list")
+            self.bt[0].set_sensitive(state in ("list", "off"))
+            self.bt_switch.set_sensitive(state in ("list", "off"))
+            self.bt[1].set_label(connected[0]["name"] if connected else {
+                "list": "On", "off": "Off", "nohw": "Unavailable", "hardblock": "Blocked",
+                "service": "Unavailable"}[state])
+        finally:
+            self._guard = False
+
     def on_show(self):
+        self.pages.set_visible_child_name("main")
         self.refresh()
+        self.wifi_list.refresh(periodic=True)
+        self.bt_list.refresh()
+
+    def on_hide(self):
+        self.wifi_list.hide_panel()
+        self.pages.set_visible_child_name("main")
 
     def refresh(self):
         s = self.shell
         st = s.status
         self._guard = True
         try:
-            self.wifi[0].set_active(bool(st.get("wifi_on")))
-            self.wifi[1].set_label(st.get("network_name") or ("On" if st.get("wifi_on") else "Off"))
-            self.wifi[0].set_sensitive(st.get("wifi_available", True))
+            if self.wifi_list.snap is None:   # until the first Wi-Fi snapshot, use the shell's poll
+                # (only a Wi-Fi connection's name: a wired connection must not look like Wi-Fi, and
+                # "radio enabled" does not mean there is a Wi-Fi card)
+                wifi_name = st.get("network_name") if st.get("network_kind") == "wifi" else ""
+                self.wifi[0].set_active(bool(st.get("wifi_on")))
+                self.wifi[1].set_label(wifi_name or ("Checking…" if st.get("wifi_on") else "Off"))
+                self.wifi[0].set_sensitive(st.get("wifi_available", True))
             self.dark[0].set_active(s.cfg["color_scheme"] == "dark")
             self.dark[1].set_label("On" if s.cfg["color_scheme"] == "dark" else "Off")
             self.tablet[0].set_active(s.tablet)

@@ -21,5 +21,7 @@ su - altura -c 'xdg-user-dirs-update' >/dev/null 2>&1 || true
 # "Install Altura OS" on the live desktop (the installer removes it with the live user)
 desk=$(su - altura -c 'xdg-user-dir DESKTOP' 2>/dev/null || echo /home/altura/Desktop)
 mkdir -p "$desk"
-cp /usr/share/applications/altura-installer.desktop "$desk/"
+if [ -f /usr/share/applications/altura-installer.desktop ]; then
+	cp /usr/share/applications/altura-installer.desktop "$desk/"
+fi
 chown -R altura:altura /home/altura

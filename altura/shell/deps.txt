@@ -62,3 +62,13 @@ nautilus
 wine
 wine64
 flatpak
+
+# Altura OS Settings (1.1): night light, screen power, updates, accounts, network/printer tools.
+# (bluez, rfkill, pciutils, locales, cups, upower, gnome-disk-utility are in altura/rootfs/packages.txt)
+wlsunset
+wlopm
+packagekit-tools
+accountsservice
+nm-connection-editor
+system-config-printer
+xkb-data

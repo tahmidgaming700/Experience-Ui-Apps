@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Install Altura OS
+GenericName=Installer
+Comment=Install Altura OS on this computer
+Exec=altura-installer
+Icon=altura
+Terminal=false
+Categories=System;
+Keywords=install;installer;setup;disk;
+StartupNotify=true
+X-GNOME-UsesNotifications=false

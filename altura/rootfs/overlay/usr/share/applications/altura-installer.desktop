@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Install Altura OS
-Comment=Install Altura OS on this PC
-Exec=altura-installer
-Icon=altura
-Terminal=false
-Categories=System;
-Keywords=install;installer;setup;calamares;

@@ -165,13 +165,32 @@ class Verdict(Base):
                                          "plymouth_running", "plymouth_unit", "systemd_ready",
                                          "shell_ready", "shell_alive")}
         m["grub"] = "pc"
-        m["brand_logo"] = "fallback"
+        m["brand_logo"] = "name"
+        m["brand_vendor"] = "Example Maker"
         v = self.verdict(m, "bios", full=False)
         self.assertEqual(v["result"], "pass", [c for c in v["checks"] if not c["ok"]])
         # splash frames are reported, not required, for BIOS
         self.assertEqual(self.verdict(m, "bios", full=False, splash=0)["result"], "pass")
-        m["brand_logo"] = "bgrt"
+        for bad in ("bgrt", "mark", "fallback"):
+            m["brand_logo"] = bad
+            self.assertEqual(self.verdict(m, "bios", full=False)["result"], "fail", bad)
+        m["brand_logo"] = "name"
+        m["brand_vendor"] = "QEMU"
         self.assertEqual(self.verdict(m, "bios", full=False)["result"], "fail")
+
+    def test_logo_source_and_firmware_markers(self):
+        # Altura OS 1.1 also reports brand_logo_source and brand_firmware; checked when present
+        m = dict(GOOD_UEFI, brand_logo_source="bgrt", brand_firmware="uefi")
+        self.assertEqual(self.verdict(m)["result"], "pass")
+        self.assertEqual(self.failed(self.verdict(dict(m, brand_firmware="bios"))), ["brand_firmware"])
+        self.assertEqual(self.failed(self.verdict(dict(m, brand_logo_source="mark"))), ["brand_logo_source"])
+        b = {k: GOOD_UEFI[k] for k in ("grub", "kernel", "cmdline", "os_release", "plymouth_theme",
+                                         "plymouth_running", "plymouth_unit", "systemd_ready",
+                                         "shell_ready", "shell_alive", "brand_vendor")}
+        b.update(grub="pc", brand_logo="name", brand_logo_source="name", brand_firmware="bios")
+        self.assertEqual(self.verdict(b, "bios", full=False)["result"], "pass")
+        self.assertEqual(self.failed(self.verdict(dict(b, brand_firmware="uefi"), "bios", full=False)),
+                         ["brand_firmware"])
 
     def test_deadlines(self):
         times = {k: 50.0 for k in GOOD_UEFI}

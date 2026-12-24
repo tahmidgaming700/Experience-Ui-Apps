@@ -9,8 +9,8 @@ LABEL_FILE="${ALTURA_LABEL_FILE:-/run/altura/plymouth/label.txt}"
 command -v plymouth >/dev/null 2>&1 || exit 0
 plymouth --ping >/dev/null 2>&1 || exit 0
 
-# plain shell only: the initramfs may not have head/tr/cut. altura-brandglass writes printable
-# ASCII of at most 64 characters.
+# plain shell only: the initramfs may not have head/tr/cut. altura-brandglass writes one line of
+# printable UTF-8 text (no control characters) of at most 64 bytes.
 LABEL=""
 IFS= read -r LABEL < "${LABEL_FILE}" || true
 [ -n "${LABEL}" ] || exit 0

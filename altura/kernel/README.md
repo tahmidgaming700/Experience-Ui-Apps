@@ -11,7 +11,7 @@ trixie-backports kernel 6.18.15-1~bpo13+1) plus a few Altura OS changes.
 | Debian's 6.18 config we start from (verbatim copy, sha256 pinned in the lock) | `base/config-6.18.15+deb13-amd64` |
 | Altura OS options (all enforced) | `config/altura.fragment`, `config/build.fragment` |
 | Debian options that may be dropped, each with its reason (everything else is enforced) | `config/base-dropped.allow` |
-| Patches | `patches/` (none) |
+| Patches | `patches/` (none; 1.1 checked the BGRT code, see `patches/README.md`) |
 | Build script | `scripts/altura/kernel/build.sh <outdir>` |
 | Config checker used by the build | `scripts/altura/kernel/check-config.py` |
 | QEMU boot smoke test | `scripts/altura/kernel/smoke-test.sh <image.deb>` |

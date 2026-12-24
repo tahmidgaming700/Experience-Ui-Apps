@@ -1,0 +1,16 @@
+[Unit]
+Description=Altura OS automated test installation (only with the kernel argument altura.autoinstall=1)
+Documentation=file:/usr/share/doc/altura-installer/README.md
+ConditionKernelCommandLine=altura.autoinstall=1
+After=local-fs.target systemd-udevd.service systemd-udev-trigger.service
+Wants=systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/altura-autoinstall --from-cmdline --serial /dev/ttyS0
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target

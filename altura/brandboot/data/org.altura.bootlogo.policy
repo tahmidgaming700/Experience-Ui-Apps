@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Altura OS: choose the boot splash picture (Settings). Installed to
+     /usr/share/polkit-1/actions/ by altura/brandboot/Makefile. -->
+<policyconfig>
+  <vendor>Altura OS</vendor>
+  <action id="org.altura.bootlogo.set">
+    <description>Change the boot splash picture</description>
+    <message>Authentication is required to change the picture shown while the computer starts</message>
+    <icon_name>preferences-desktop-wallpaper</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/altura/altura-set-boot-logo</annotate>
+  </action>
+</policyconfig>

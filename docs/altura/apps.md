@@ -1,4 +1,4 @@
-# Apps on Altura OS 1.0
+# Apps on Altura OS 1.1
 
 Altura OS is a Linux system built from Debian 13 packages. Linux apps run natively. Windows programs
 run through Wine, and Android apps through the Waydroid container; both are separate projects with
@@ -17,7 +17,7 @@ checked by unit tests with stand-in programs; real Wine and Waydroid were not ru
 ## Linux apps
 
 - The apps in the image come from Debian 13 "trixie". The exact list is in the release file
-  `AlturaOS-1.0-x86_64.packages.txt`.
+  `AlturaOS-1.1-x86_64.packages.txt`.
 - More from Debian's archive: `sudo apt install <package>` in the terminal (Super key, type "terminal").
 - **Flatpak** is installed. Flathub is a large catalogue of Linux desktop apps. If Settings → Apps says
   Flathub is not added yet, press *Add Flathub* there, or add it once in the terminal:

@@ -37,7 +37,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define BG_VERSION "1.0"
+#define BG_VERSION "1.1"
 #define MAX_DIM 4096                       /* absurd-size limit for firmware images */
 #define MAX_PIXELS ((uint64_t)3840 * 2400) /* largest logo decoded (a full-screen 4K BGRT fits) */
 #define BYTES_PER_PIXEL_PEAK 16            /* measured peak memory per decoded pixel (float RGBA) */
@@ -48,6 +48,7 @@
 #define DEFAULT_BUDGET_MS 1500 /* slow CPU: fewer sheen frames so that the whole run stays about this long */
 #define MIN_ADAPTED_FRAMES 4
 #define MAX_FRAMES 60
+#define CONVERT_MAX 1024 /* --convert: largest side of the written picture */
 
 /* ------------------------------------------------------------------------------------------ */
 /* small helpers                                                                              */
@@ -163,14 +164,80 @@ static uint8_t *read_file(const char *path, size_t max, size_t *len_out)
 	return buf;
 }
 
-/* First line of a small text file, printable ASCII only, trimmed, whitespace collapsed. */
+/* Length of a valid UTF-8 sequence at p (at most n bytes available), 0 if invalid. Rejects
+ * overlong forms, surrogates, code points above U+10FFFF and C1 control characters. */
+static size_t utf8_valid(const uint8_t *p, size_t n)
+{
+	uint32_t c;
+	size_t len, i;
+	if (p[0] < 0x80)
+		return 1;
+	if (p[0] >= 0xc2 && p[0] <= 0xdf)
+		len = 2, c = p[0] & 0x1f;
+	else if (p[0] >= 0xe0 && p[0] <= 0xef)
+		len = 3, c = p[0] & 0x0f;
+	else if (p[0] >= 0xf0 && p[0] <= 0xf4)
+		len = 4, c = p[0] & 0x07;
+	else
+		return 0;
+	if (len > n)
+		return 0;
+	for (i = 1; i < len; i++) {
+		if ((p[i] & 0xc0) != 0x80)
+			return 0;
+		c = c << 6 | (p[i] & 0x3f);
+	}
+	if ((len == 3 && c < 0x800) || (len == 4 && c < 0x10000) || c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff) ||
+	    (c >= 0x80 && c < 0xa0))
+		return 0;
+	return len;
+}
+
+/* First line, printable ASCII and valid UTF-8 only (control bytes and invalid sequences are
+ * dropped), trimmed, whitespace collapsed. */
+static void clean_text(const uint8_t *buf, size_t len, char *out, size_t outsz)
+{
+	size_t i, o = 0;
+	int space = 0;
+	for (i = 0; i < len && o + 1 < outsz;) {
+		uint8_t c = buf[i];
+		size_t n;
+		if (c == '\n' || c == '\r' || c == 0)
+			break;
+		if (c == ' ' || c == '\t') {
+			space = 1;
+			i++;
+			continue;
+		}
+		if (c < 0x20 || c == 0x7f) {
+			i++;
+			continue; /* drop control bytes */
+		}
+		n = utf8_valid(buf + i, len - i);
+		if (!n) {
+			i++;
+			continue; /* drop invalid UTF-8 */
+		}
+		if (o + (space && o > 0 ? 1 : 0) + n + 1 > outsz)
+			break; /* never cut a character in half */
+		if (space && o > 0)
+			out[o++] = ' ';
+		space = 0;
+		memcpy(out + o, buf + i, n);
+		o += n;
+		i += n;
+	}
+	out[o] = '\0';
+}
+
+/* First line of a small text file, cleaned with clean_text(). */
 static int read_text(const char *dir, const char *name, char *out, size_t outsz)
 {
 	char path[PATH_MAX];
 	uint8_t buf[4096];
-	size_t len = 0, i, o = 0;
+	size_t len = 0;
 	ssize_t n;
-	int space = 0, fd;
+	int fd;
 	out[0] = '\0';
 	if (snprintf(path, sizeof path, "%s/%s", dir, name) >= (int)sizeof path)
 		return -1;
@@ -188,22 +255,7 @@ static int read_text(const char *dir, const char *name, char *out, size_t outsz)
 		len += (size_t)n;
 	}
 	close(fd);
-	for (i = 0; i < len && o + 1 < outsz; i++) {
-		uint8_t c = buf[i];
-		if (c == '\n' || c == '\r' || c == 0)
-			break;
-		if (c == ' ' || c == '\t') {
-			space = 1;
-			continue;
-		}
-		if (c < 0x20 || c >= 0x7f)
-			continue; /* drop control and non-ASCII bytes */
-		if (space && o > 0 && o + 2 < outsz)
-			out[o++] = ' ';
-		space = 0;
-		out[o++] = (char)c;
-	}
-	out[o] = '\0';
+	clean_text(buf, len, out, outsz);
 	return 0;
 }
 
@@ -393,7 +445,9 @@ static const char *bmp_decode(const uint8_t *buf, size_t len, img_t *out, bmp_in
 		pal = buf + pstart;
 	}
 	stride = (((uint64_t)w * (uint64_t)bpp + 31) / 32) * 4;
-	need = (uint64_t)off + stride * (uint64_t)h;
+	/* The last row stored in the file only needs its pixel bytes: some firmware sizes the image
+	 * (and the kernel then exposes) without the final row's padding to 4 bytes. */
+	need = (uint64_t)off + stride * (uint64_t)(h - 1) + ((uint64_t)w * (uint64_t)bpp + 7) / 8;
 	if (off < 14 + (uint64_t)hsz || need > len)
 		return "bmp-truncated";
 	if (img_alloc(out, w, h) < 0)
@@ -1522,6 +1576,792 @@ static void blend_over(float *d, float r, float g, float b, float a) /* straight
 }
 
 /* ------------------------------------------------------------------------------------------ */
+/* maker-name wordmark: a small TrueType (glyf) outline rasteriser                            */
+/* ------------------------------------------------------------------------------------------ */
+/*
+ * When the firmware gives no logo but DMI names the PC maker, the maker's name is drawn as plain
+ * text (a free sans font, white with a soft shadow) in the glass card. It is ordinary text in a
+ * generic font, not any company's logo.
+ *
+ * The font is a TrueType file with quadratic outlines (DejaVu Sans Bold from fonts-dejavu-core;
+ * the initramfs hook copies it). Supported: cmap formats 4 and 12, simple and composite glyphs,
+ * hmtx advances; no hinting, no kerning, no shaping (left-to-right text). The font file comes
+ * from the system image, but every offset is still bounds checked. Coverage is computed with a
+ * signed-area accumulation rasteriser (exact area coverage of line segments; quadratic curves are
+ * flattened first), which gives clean anti-aliasing at any size.
+ */
+
+#define WM_MAX_CHARS 32   /* longest name drawn (code points), longer ones are cut with an ellipsis */
+#define WM_MAX_POINTS 4096 /* per glyph, after composite expansion */
+#define WM_MAX_DEPTH 4     /* composite glyph nesting */
+#define WM_MAX_COMPONENTS 64 /* composite components per glyph, all levels */
+
+typedef struct {
+	const uint8_t *d;
+	size_t len;
+	uint32_t glyf, glyf_len, loca, loca_len, hmtx, hmtx_len, cmap_sub, cmap_len;
+	int cmap_fmt, upem, loca_long, nglyphs, nhm, ascent, descent;
+} ttf_t;
+
+typedef struct {
+	float x, y;
+	int on;
+} wm_pt_t;
+
+typedef struct {
+	wm_pt_t *pt;
+	int *ends; /* index after the last point of each contour */
+	int npt, nct;
+	int ncomp; /* composite components loaded for this glyph (bounded: a damaged font may loop) */
+} wm_outline_t;
+
+static int ttf_u16(const ttf_t *f, size_t off, uint32_t *v)
+{
+	if (off + 2 > f->len)
+		return -1;
+	*v = (uint32_t)f->d[off] << 8 | f->d[off + 1];
+	return 0;
+}
+
+static int ttf_u32(const ttf_t *f, size_t off, uint32_t *v)
+{
+	if (off + 4 > f->len)
+		return -1;
+	*v = be32(f->d + off);
+	return 0;
+}
+
+static int16_t s16v(uint32_t v) { return (int16_t)(uint16_t)v; }
+
+static int ttf_table(const ttf_t *f, const char *tag, uint32_t *off, uint32_t *len)
+{
+	uint32_t n, i;
+	if (ttf_u16(f, 4, &n) < 0)
+		return -1;
+	for (i = 0; i < n; i++) {
+		size_t r = 12 + (size_t)i * 16;
+		if (r + 16 > f->len)
+			return -1;
+		if (!memcmp(f->d + r, tag, 4)) {
+			*off = be32(f->d + r + 8);
+			*len = be32(f->d + r + 12);
+			if (*off > f->len || *len > f->len - *off)
+				return -1;
+			return 0;
+		}
+	}
+	return -1;
+}
+
+/* returns NULL or a reason */
+static const char *ttf_open(ttf_t *f, const uint8_t *d, size_t len)
+{
+	uint32_t off, tl, v, n, i, best = 0, best_score = 0;
+	memset(f, 0, sizeof *f);
+	f->d = d;
+	f->len = len;
+	if (len < 12 || ttf_u32(f, 0, &v) < 0 || (v != 0x00010000u && v != 0x74727565u /* 'true' */))
+		return "font-not-truetype";
+	if (ttf_table(f, "head", &off, &tl) < 0 || tl < 54)
+		return "font-no-head";
+	ttf_u16(f, off + 18, &v);
+	f->upem = (int)v;
+	ttf_u16(f, off + 50, &v);
+	f->loca_long = s16v(v) != 0;
+	if (f->upem < 16 || f->upem > 16384)
+		return "font-bad-head";
+	if (ttf_table(f, "maxp", &off, &tl) < 0 || tl < 6)
+		return "font-no-maxp";
+	ttf_u16(f, off + 4, &v);
+	f->nglyphs = (int)v;
+	if (ttf_table(f, "hhea", &off, &tl) < 0 || tl < 36)
+		return "font-no-hhea";
+	ttf_u16(f, off + 4, &v);
+	f->ascent = s16v(v);
+	ttf_u16(f, off + 6, &v);
+	f->descent = s16v(v);
+	ttf_u16(f, off + 34, &v);
+	f->nhm = (int)v;
+	if (f->nhm < 1 || f->nhm > f->nglyphs || f->ascent <= f->descent)
+		return "font-bad-hhea";
+	if (ttf_table(f, "hmtx", &f->hmtx, &f->hmtx_len) < 0 || f->hmtx_len < (uint32_t)f->nhm * 4)
+		return "font-no-hmtx";
+	if (ttf_table(f, "loca", &f->loca, &f->loca_len) < 0 ||
+	    f->loca_len < (uint32_t)(f->nglyphs + 1) * (f->loca_long ? 4u : 2u))
+		return "font-no-loca";
+	if (ttf_table(f, "glyf", &f->glyf, &f->glyf_len) < 0)
+		return "font-no-glyf";
+	if (ttf_table(f, "cmap", &off, &tl) < 0 || ttf_u16(f, off + 2, &n) < 0)
+		return "font-no-cmap";
+	/* prefer Unicode full repertoire (format 12), then Unicode BMP (format 4) */
+	for (i = 0; i < n && 4 + (size_t)i * 8 + 8 <= tl; i++) {
+		uint32_t pid = 0, eid = 0, so = 0, fmt = 0, score = 0;
+		size_t r = off + 4 + (size_t)i * 8;
+		ttf_u16(f, r, &pid);
+		ttf_u16(f, r + 2, &eid);
+		ttf_u32(f, r + 4, &so);
+		if (so >= tl || ttf_u16(f, off + so, &fmt) < 0)
+			continue;
+		if (fmt == 12 && ((pid == 3 && eid == 10) || pid == 0))
+			score = 3;
+		else if (fmt == 4 && ((pid == 3 && (eid == 1 || eid == 0)) || pid == 0))
+			score = 2;
+		if (score > best_score) {
+			best_score = score;
+			best = off + so;
+			f->cmap_fmt = (int)fmt;
+		}
+	}
+	if (!best_score)
+		return "font-no-unicode-cmap";
+	f->cmap_sub = best;
+	f->cmap_len = off + tl - best;
+	return NULL;
+}
+
+/* glyph index for a code point, 0 (.notdef) if the font has none */
+static int ttf_glyph(const ttf_t *f, uint32_t cp)
+{
+	uint32_t s = f->cmap_sub, v;
+	if (f->cmap_fmt == 4) {
+		uint32_t segx2, i;
+		if (cp > 0xffff || ttf_u16(f, s + 6, &segx2) < 0 || segx2 > f->cmap_len)
+			return 0;
+		for (i = 0; i < segx2 / 2; i++) {
+			uint32_t end, start, delta = 0, ro;
+			size_t e = s + 14 + (size_t)i * 2;
+			if (ttf_u16(f, e, &end) < 0)
+				return 0;
+			if (end < cp)
+				continue;
+			if (ttf_u16(f, e + 2 + segx2, &start) < 0 || start > cp)
+				return 0;
+			ttf_u16(f, e + 2 + 2 * (size_t)segx2, &delta);
+			if (ttf_u16(f, e + 2 + 3 * (size_t)segx2, &ro) < 0)
+				return 0;
+			if (!ro)
+				return (int)((cp + delta) & 0xffff);
+			if (ttf_u16(f, e + 2 + 3 * (size_t)segx2 + ro + 2 * (size_t)(cp - start), &v) < 0 || !v)
+				return 0;
+			return (int)((v + delta) & 0xffff);
+		}
+		return 0;
+	}
+	if (f->cmap_fmt == 12) {
+		uint32_t ng, i;
+		if (ttf_u32(f, s + 12, &ng) < 0 || ng > f->cmap_len / 12)
+			return 0;
+		for (i = 0; i < ng; i++) {
+			uint32_t a, b, g;
+			size_t r = s + 16 + (size_t)i * 12;
+			if (ttf_u32(f, r, &a) < 0 || ttf_u32(f, r + 4, &b) < 0 || ttf_u32(f, r + 8, &g) < 0)
+				return 0;
+			if (cp >= a && cp <= b) {
+				uint64_t gi = (uint64_t)g + (cp - a);
+				return gi < (uint64_t)f->nglyphs ? (int)gi : 0;
+			}
+		}
+	}
+	return 0;
+}
+
+static int ttf_advance(const ttf_t *f, int g)
+{
+	uint32_t v = 0;
+	int i = g < f->nhm ? g : f->nhm - 1;
+	ttf_u16(f, f->hmtx + (size_t)i * 4, &v);
+	return (int)v;
+}
+
+static int ttf_glyph_range(const ttf_t *f, int g, uint32_t *off, uint32_t *len)
+{
+	uint32_t a, b;
+	if (g < 0 || g >= f->nglyphs)
+		return -1;
+	if (f->loca_long) {
+		if (ttf_u32(f, f->loca + (size_t)g * 4, &a) < 0 || ttf_u32(f, f->loca + (size_t)g * 4 + 4, &b) < 0)
+			return -1;
+	} else {
+		if (ttf_u16(f, f->loca + (size_t)g * 2, &a) < 0 || ttf_u16(f, f->loca + (size_t)g * 2 + 2, &b) < 0)
+			return -1;
+		a *= 2;
+		b *= 2;
+	}
+	if (b < a || b > f->glyf_len)
+		return -1;
+	*off = f->glyf + a;
+	*len = b - a;
+	return 0;
+}
+
+static int wm_add_contour_end(wm_outline_t *o)
+{
+	int *n = realloc(o->ends, sizeof(int) * (size_t)(o->nct + 1));
+	if (!n)
+		return -1;
+	o->ends = n;
+	o->ends[o->nct++] = o->npt;
+	return 0;
+}
+
+/* Append glyph g's points, transformed by (a b c d e f): x' = a*x + c*y + e, y' = b*x + d*y + f. */
+static int ttf_load(const ttf_t *f, int g, const float m[6], wm_outline_t *o, int depth)
+{
+	uint32_t off, len, v, ninst, i;
+	int nc, k;
+	size_t p;
+	if (depth > WM_MAX_DEPTH || ttf_glyph_range(f, g, &off, &len) < 0)
+		return -1;
+	if (len == 0)
+		return 0; /* empty glyph (space) */
+	if (len < 10 || ttf_u16(f, off, &v) < 0)
+		return -1;
+	nc = s16v(v);
+	if (nc >= 0) {
+		uint32_t npts, last = 0;
+		uint8_t *flags;
+		wm_pt_t *np;
+		int32_t x = 0, y = 0;
+		size_t end = (size_t)off + len;
+		if (nc == 0)
+			return 0;
+		if (ttf_u16(f, off + 10 + (size_t)(nc - 1) * 2, &last) < 0)
+			return -1;
+		npts = last + 1;
+		if (o->npt + npts > WM_MAX_POINTS)
+			return -1;
+		p = off + 10 + (size_t)nc * 2;
+		if (ttf_u16(f, p, &ninst) < 0)
+			return -1;
+		p += 2 + ninst;
+		if (p > end)
+			return -1;
+		flags = malloc(npts);
+		np = realloc(o->pt, sizeof(wm_pt_t) * (o->npt + npts));
+		if (!flags || !np) {
+			free(flags);
+			if (np)
+				o->pt = np;
+			return -1;
+		}
+		o->pt = np;
+		for (i = 0; i < npts;) {
+			uint8_t fl, rep = 0;
+			if (p >= end)
+				goto bad;
+			fl = f->d[p++];
+			if (fl & 8) {
+				if (p >= end)
+					goto bad;
+				rep = f->d[p++];
+			}
+			flags[i++] = fl;
+			while (rep-- && i < npts)
+				flags[i++] = fl;
+		}
+		for (i = 0; i < npts; i++) { /* x */
+			uint8_t fl = flags[i];
+			if (fl & 2) {
+				if (p >= end)
+					goto bad;
+				x += (fl & 16) ? f->d[p] : -(int32_t)f->d[p];
+				p++;
+			} else if (!(fl & 16)) {
+				if (p + 2 > end)
+					goto bad;
+				x += (int16_t)(f->d[p] << 8 | f->d[p + 1]);
+				p += 2;
+			}
+			o->pt[o->npt + i].x = (float)x;
+		}
+		for (i = 0; i < npts; i++) { /* y */
+			uint8_t fl = flags[i];
+			if (fl & 4) {
+				if (p >= end)
+					goto bad;
+				y += (fl & 32) ? f->d[p] : -(int32_t)f->d[p];
+				p++;
+			} else if (!(fl & 32)) {
+				if (p + 2 > end)
+					goto bad;
+				y += (int16_t)(f->d[p] << 8 | f->d[p + 1]);
+				p += 2;
+			}
+			{
+				wm_pt_t *q = &o->pt[o->npt + i];
+				float px = q->x, py = (float)y;
+				q->x = m[0] * px + m[2] * py + m[4];
+				q->y = m[1] * px + m[3] * py + m[5];
+				q->on = flags[i] & 1;
+			}
+		}
+		free(flags);
+		{
+			int base = o->npt;
+			uint32_t prev = 0;
+			for (k = 0; k < nc; k++) {
+				uint32_t e = 0;
+				ttf_u16(f, off + 10 + (size_t)k * 2, &e);
+				if (e + 1 < prev || e >= npts)
+					return -1;
+				prev = e + 1;
+				o->npt = base + (int)e + 1;
+				if (wm_add_contour_end(o) < 0)
+					return -1;
+			}
+			o->npt = base + (int)npts;
+		}
+		return 0;
+	bad:
+		free(flags);
+		return -1;
+	}
+	/* composite glyph */
+	p = off + 10;
+	for (;;) {
+		uint32_t fl, gi, a1, a2;
+		float dx = 0, dy = 0, sa = 1, sb = 0, sc = 0, sd = 1, cm[6];
+		if (++o->ncomp > WM_MAX_COMPONENTS || ttf_u16(f, p, &fl) < 0 || ttf_u16(f, p + 2, &gi) < 0)
+			return -1;
+		p += 4;
+		if (fl & 1) { /* ARG_1_AND_2_ARE_WORDS */
+			if (ttf_u16(f, p, &a1) < 0 || ttf_u16(f, p + 2, &a2) < 0)
+				return -1;
+			p += 4;
+			if (fl & 2) {
+				dx = s16v(a1);
+				dy = s16v(a2);
+			}
+		} else {
+			if (p + 2 > f->len)
+				return -1;
+			if (fl & 2) {
+				dx = (int8_t)f->d[p];
+				dy = (int8_t)f->d[p + 1];
+			}
+			p += 2;
+		}
+		/* without ARGS_ARE_XY_VALUES the arguments are point numbers to match; such glyphs are
+		 * rare in text fonts and are drawn without the offset */
+		if (fl & 8) { /* WE_HAVE_A_SCALE */
+			if (ttf_u16(f, p, &v) < 0)
+				return -1;
+			sa = sd = s16v(v) / 16384.0f;
+			p += 2;
+		} else if (fl & 0x40) { /* X_AND_Y_SCALE */
+			uint32_t v2;
+			if (ttf_u16(f, p, &v) < 0 || ttf_u16(f, p + 2, &v2) < 0)
+				return -1;
+			sa = s16v(v) / 16384.0f;
+			sd = s16v(v2) / 16384.0f;
+			p += 4;
+		} else if (fl & 0x80) { /* WE_HAVE_A_TWO_BY_TWO */
+			uint32_t v1, v2, v3;
+			if (ttf_u16(f, p, &v) < 0 || ttf_u16(f, p + 2, &v1) < 0 || ttf_u16(f, p + 4, &v2) < 0 ||
+			    ttf_u16(f, p + 6, &v3) < 0)
+				return -1;
+			sa = s16v(v) / 16384.0f;
+			sb = s16v(v1) / 16384.0f;
+			sc = s16v(v2) / 16384.0f;
+			sd = s16v(v3) / 16384.0f;
+			p += 8;
+		}
+		/* component transform followed by the parent transform */
+		cm[0] = m[0] * sa + m[2] * sb;
+		cm[1] = m[1] * sa + m[3] * sb;
+		cm[2] = m[0] * sc + m[2] * sd;
+		cm[3] = m[1] * sc + m[3] * sd;
+		cm[4] = m[0] * dx + m[2] * dy + m[4];
+		cm[5] = m[1] * dx + m[3] * dy + m[5];
+		if (ttf_load(f, (int)gi, cm, o, depth + 1) < 0)
+			return -1;
+		if (!(fl & 0x20)) /* MORE_COMPONENTS */
+			break;
+	}
+	return 0;
+}
+
+/* --- signed-area coverage accumulation ---------------------------------------------------- */
+
+typedef struct {
+	float *a; /* (w + 2) * h */
+	int w, h;
+} wm_acc_t;
+
+static void wm_line(wm_acc_t *A, float x0, float y0, float x1, float y1)
+{
+	float dir = 1.0f, dxdy, x;
+	int y, ystart, yend, stride = A->w + 2;
+	if (y0 == y1)
+		return;
+	if (y0 > y1) {
+		float t;
+		dir = -1.0f;
+		t = x0; x0 = x1; x1 = t;
+		t = y0; y0 = y1; y1 = t;
+	}
+	/* keep every x inside the buffer (the caller pads the glyph box, this is only a guard) */
+	x0 = clampf(x0, 0.0f, (float)A->w);
+	x1 = clampf(x1, 0.0f, (float)A->w);
+	dxdy = (x1 - x0) / (y1 - y0);
+	x = x0;
+	if (y0 < 0.0f) {
+		x -= y0 * dxdy;
+		y0 = 0.0f;
+	}
+	if (y1 > (float)A->h)
+		y1 = (float)A->h;
+	ystart = (int)y0;
+	yend = (int)ceilf(y1);
+	for (y = ystart; y < yend && y < A->h; y++) {
+		float *row = A->a + (size_t)y * stride;
+		float dy = fminf((float)(y + 1), y1) - fmaxf((float)y, y0);
+		float xn = x + dxdy * dy, d = dy * dir;
+		float xa = x < xn ? x : xn, xb = x < xn ? xn : x;
+		int xai, xbi;
+		xa = clampf(xa, 0.0f, (float)A->w);
+		xb = clampf(xb, 0.0f, (float)A->w);
+		xai = (int)floorf(xa);
+		xbi = (int)ceilf(xb);
+		if (xbi <= xai + 1) {
+			float xmf = 0.5f * (x + xn) - (float)xai;
+			row[xai] += d - d * xmf;
+			row[xai + 1] += d * xmf;
+		} else {
+			float s = 1.0f / (xb - xa), xaf = xa - (float)xai, a0 = 0.5f * s * (1.0f - xaf) * (1.0f - xaf);
+			float xbf = xb - (float)xbi + 1.0f, am = 0.5f * s * xbf * xbf;
+			int xi;
+			row[xai] += d * a0;
+			if (xbi == xai + 2) {
+				row[xai + 1] += d * (1.0f - a0 - am);
+			} else {
+				float a1 = s * (1.5f - xaf), a2;
+				row[xai + 1] += d * (a1 - a0);
+				for (xi = xai + 2; xi < xbi - 1; xi++)
+					row[xi] += d * s;
+				a2 = a1 + (float)(xbi - xai - 3) * s;
+				row[xbi - 1] += d * (1.0f - a2 - am);
+			}
+			row[xbi] += d * am;
+		}
+		x = xn;
+	}
+}
+
+static void wm_quad(wm_acc_t *A, float x0, float y0, float cx, float cy, float x1, float y1)
+{
+	float dd = fabsf(x0 - 2 * cx + x1) + fabsf(y0 - 2 * cy + y1);
+	int n = 1 + (int)sqrtf(dd * 3.0f), i;
+	float px = x0, py = y0;
+	if (n > 64)
+		n = 64;
+	for (i = 1; i <= n; i++) {
+		float t = (float)i / n, mt = 1 - t;
+		float qx = mt * mt * x0 + 2 * mt * t * cx + t * t * x1, qy = mt * mt * y0 + 2 * mt * t * cy + t * t * y1;
+		wm_line(A, px, py, qx, qy);
+		px = qx;
+		py = qy;
+	}
+}
+
+static void wm_fill(wm_acc_t *A, const wm_outline_t *o)
+{
+	int c, start = 0;
+	for (c = 0; c < o->nct; start = o->ends[c], c++) {
+		int end = o->ends[c], n = end - start, k, first = -1, pending = 0;
+		float sx, sy, cx = 0, cy = 0, px, py;
+		if (n < 2)
+			continue;
+		for (k = 0; k < n; k++)
+			if (o->pt[start + k].on) {
+				first = k;
+				break;
+			}
+		if (first < 0) { /* only off-curve points: start between the first two */
+			sx = 0.5f * (o->pt[start].x + o->pt[start + 1].x);
+			sy = 0.5f * (o->pt[start].y + o->pt[start + 1].y);
+			first = 0;
+		} else {
+			sx = o->pt[start + first].x;
+			sy = o->pt[start + first].y;
+		}
+		px = sx;
+		py = sy;
+		for (k = 1; k <= n; k++) {
+			const wm_pt_t *q = &o->pt[start + (first + k) % n];
+			if (q->on) {
+				if (pending)
+					wm_quad(A, px, py, cx, cy, q->x, q->y);
+				else
+					wm_line(A, px, py, q->x, q->y);
+				px = q->x;
+				py = q->y;
+				pending = 0;
+			} else if (pending) { /* two off-curve points: implied on-curve point between them */
+				float mx = 0.5f * (cx + q->x), my = 0.5f * (cy + q->y);
+				wm_quad(A, px, py, cx, cy, mx, my);
+				px = mx;
+				py = my;
+				cx = q->x;
+				cy = q->y;
+			} else {
+				cx = q->x;
+				cy = q->y;
+				pending = 1;
+			}
+		}
+		if (pending)
+			wm_quad(A, px, py, cx, cy, sx, sy);
+		else if (px != sx || py != sy)
+			wm_line(A, px, py, sx, sy);
+	}
+}
+
+/* Decode one UTF-8 code point (input already validated by read_text; invalid -> U+FFFD). */
+static uint32_t utf8_next(const char **ps)
+{
+	const unsigned char *s = (const unsigned char *)*ps;
+	uint32_t c = s[0];
+	int n = 0, i;
+	if (c < 0x80)
+		n = 0;
+	else if ((c & 0xe0) == 0xc0) { c &= 0x1f; n = 1; }
+	else if ((c & 0xf0) == 0xe0) { c &= 0x0f; n = 2; }
+	else if ((c & 0xf8) == 0xf0) { c &= 0x07; n = 3; }
+	else { *ps += 1; return 0xfffd; }
+	for (i = 1; i <= n; i++) {
+		if ((s[i] & 0xc0) != 0x80) {
+			*ps += i;
+			return 0xfffd;
+		}
+		c = c << 6 | (s[i] & 0x3f);
+	}
+	*ps += n + 1;
+	return c;
+}
+
+typedef struct {
+	char text[WM_MAX_CHARS * 4 + 8]; /* what was drawn (UTF-8) */
+	int truncated;
+	float px; /* font size in pixels (em) */
+} wm_info_t;
+
+/*
+ * Render name as a wordmark sized for a card of card_w x card_h pixels: the text fills about 60 %
+ * of the card width, its height is capped; long names get smaller (down to a minimum) and are
+ * then cut with an ellipsis. Returns NULL or a reason ("font-...", "name-no-glyphs", ...).
+ */
+static const char *render_wordmark(const char *font_path, const char *name, int card_w, int card_h, img_t *out,
+				   wm_info_t *info)
+{
+	uint32_t cps[WM_MAX_CHARS + 4];
+	int gl[WM_MAX_CHARS + 4], n = 0, i, total = 0, ell_g = 0, ell_n = 0, ell_adv = 0, missing = 0, visible = 0;
+	const char *s = name, *e;
+	size_t flen = 0;
+	uint8_t *fd;
+	ttf_t f;
+	float px, maxpx = 0.30f * card_h, minpx = 0.075f * card_h, target = 0.60f * card_w, limit = 0.78f * card_w;
+	float scale, pad, shadow_dy, blur;
+	int W, H, x, y;
+	wm_acc_t A = {NULL, 0, 0};
+	wm_outline_t o = {NULL, NULL, 0, 0, 0};
+	float *cov = NULL, *sh = NULL, pen, base;
+
+	memset(out, 0, sizeof *out);
+	memset(info, 0, sizeof *info);
+	fd = read_file(font_path, 32u << 20, &flen);
+	if (!fd)
+		return "font-missing";
+	if ((e = ttf_open(&f, fd, flen))) {
+		free(fd);
+		return e;
+	}
+	while (*s && n < WM_MAX_CHARS + 1) {
+		uint32_t c = utf8_next(&s);
+		int g = ttf_glyph(&f, c);
+		if (!g && c != ' ') { /* not in the font: left out (too many: no wordmark, see below) */
+			missing++;
+			continue;
+		}
+		if (c != ' ')
+			visible++;
+		cps[n] = c;
+		gl[n++] = g;
+	}
+	if (!visible || missing * 4 > visible) { /* most of the name cannot be drawn with this font */
+		free(fd);
+		return "name-no-glyphs";
+	}
+	/* ellipsis: U+2026 if the font has it, else three full stops */
+	if ((ell_g = ttf_glyph(&f, 0x2026))) {
+		ell_n = 1;
+		ell_adv = ttf_advance(&f, ell_g);
+	} else if ((ell_g = ttf_glyph(&f, '.'))) {
+		ell_n = 3;
+		ell_adv = 3 * ttf_advance(&f, ell_g);
+	}
+	for (i = 0; i < n && i < WM_MAX_CHARS; i++)
+		total += ttf_advance(&f, gl[i]);
+	if (total <= 0) {
+		free(fd);
+		return "name-no-glyphs";
+	}
+	px = fminf(maxpx, target * f.upem / total);
+	if (n > WM_MAX_CHARS || px < minpx) {
+		/* long name: use up to the full inner width before going below the minimum size, then cut
+		 * code points until the text and an ellipsis fit */
+		int keep = n > WM_MAX_CHARS ? WM_MAX_CHARS : n, t = 0;
+		px = fmaxf(minpx, fminf(maxpx, limit * f.upem / total));
+		for (i = 0; i < keep; i++)
+			t += ttf_advance(&f, gl[i]);
+		if (keep < n || (float)t * px / f.upem > limit) {
+			while (keep > 1 && (float)(t + ell_adv) * px / f.upem > limit)
+				t -= ttf_advance(&f, gl[--keep]);
+			while (keep > 1 && cps[keep - 1] == ' ')
+				keep--;
+			n = keep;
+			for (i = 0; i < ell_n; i++) {
+				cps[n] = ell_n == 1 ? 0x2026 : '.';
+				gl[n++] = ell_g;
+			}
+			info->truncated = 1;
+		}
+	}
+	scale = px / f.upem;
+	total = 0;
+	for (i = 0; i < n; i++)
+		total += ttf_advance(&f, gl[i]);
+	pad = ceilf(px * 0.12f) + 2;
+	shadow_dy = px * 0.035f;
+	blur = fmaxf(1.0f, px * 0.05f);
+	W = (int)ceilf(total * scale + 2 * pad);
+	H = (int)ceilf((f.ascent - f.descent) * scale + 2 * pad);
+	if (W < 8 || H < 8 || W > 4096 || H > 1024) {
+		free(fd);
+		return "wordmark-size";
+	}
+	A.w = W;
+	A.h = H;
+	A.a = calloc((size_t)(W + 2) * H, sizeof(float));
+	cov = calloc((size_t)W * H, sizeof(float));
+	sh = calloc((size_t)W * H, sizeof(float));
+	if (!A.a || !cov || !sh)
+		goto oom;
+	pen = pad;
+	base = pad + f.ascent * scale;
+	for (i = 0; i < n; i++) {
+		float m[6];
+		m[0] = scale;
+		m[1] = 0;
+		m[2] = 0;
+		m[3] = -scale;
+		m[4] = pen;
+		m[5] = base;
+		o.npt = o.nct = o.ncomp = 0;
+		if (ttf_load(&f, gl[i], m, &o, 0) == 0)
+			wm_fill(&A, &o);
+		pen += ttf_advance(&f, gl[i]) * scale;
+	}
+	for (y = 0; y < H; y++) { /* coverage = |running sum| */
+		float acc = 0;
+		const float *row = A.a + (size_t)y * (W + 2);
+		for (x = 0; x < W; x++) {
+			acc += row[x];
+			cov[(size_t)y * W + x] = fminf(1.0f, fabsf(acc));
+		}
+	}
+	{
+		/* soft shadow: the coverage moved down a little and box-blurred twice */
+		int r = (int)lroundf(blur), pass, dyi = (int)lroundf(shadow_dy);
+		float *tmp = calloc((size_t)W * H, sizeof(float));
+		if (!tmp)
+			goto oom;
+		for (y = 0; y < H; y++)
+			for (x = 0; x < W; x++)
+				sh[(size_t)y * W + x] = y - dyi >= 0 ? cov[(size_t)(y - dyi) * W + x] : 0.0f;
+		for (pass = 0; pass < 2; pass++) {
+			for (y = 0; y < H; y++)
+				for (x = 0; x < W; x++) {
+					float sum = 0;
+					int k, c = 0;
+					for (k = -r; k <= r; k++)
+						if (x + k >= 0 && x + k < W) {
+							sum += sh[(size_t)y * W + x + k];
+							c++;
+						}
+					tmp[(size_t)y * W + x] = sum / c;
+				}
+			for (y = 0; y < H; y++)
+				for (x = 0; x < W; x++) {
+					float sum = 0;
+					int k, c = 0;
+					for (k = -r; k <= r; k++)
+						if (y + k >= 0 && y + k < H) {
+							sum += tmp[(size_t)(y + k) * W + x];
+							c++;
+						}
+					sh[(size_t)y * W + x] = sum / c;
+				}
+		}
+		free(tmp);
+	}
+	if (img_alloc(out, W, H) < 0)
+		goto oom;
+	{
+		rgb_t text = hexrgb(PAL_SNOW);
+		for (y = 0; y < H; y++)
+			for (x = 0; x < W; x++) {
+				float *d = out->px + ((size_t)y * W + x) * 4;
+				blend_over(d, 0.0f, 0.0f, 0.04f, 0.42f * sh[(size_t)y * W + x]);
+				blend_over(d, text.r, text.g, text.b, cov[(size_t)y * W + x]);
+			}
+	}
+	{
+		size_t o2 = 0;
+		for (i = 0; i < n && o2 + 5 < sizeof info->text; i++) {
+			uint32_t c = cps[i];
+			if (c < 0x80) {
+				info->text[o2++] = (char)c;
+			} else if (c < 0x800) {
+				info->text[o2++] = (char)(0xc0 | c >> 6);
+				info->text[o2++] = (char)(0x80 | (c & 0x3f));
+			} else if (c < 0x10000) {
+				info->text[o2++] = (char)(0xe0 | c >> 12);
+				info->text[o2++] = (char)(0x80 | ((c >> 6) & 0x3f));
+				info->text[o2++] = (char)(0x80 | (c & 0x3f));
+			} else {
+				info->text[o2++] = (char)(0xf0 | c >> 18);
+				info->text[o2++] = (char)(0x80 | ((c >> 12) & 0x3f));
+				info->text[o2++] = (char)(0x80 | ((c >> 6) & 0x3f));
+				info->text[o2++] = (char)(0x80 | (c & 0x3f));
+			}
+		}
+		info->text[o2] = '\0';
+	}
+	info->px = px;
+	free(A.a);
+	free(cov);
+	free(sh);
+	free(o.pt);
+	free(o.ends);
+	free(fd);
+	if (crop_visible(out, 0) < 0) {
+		img_free(out);
+		return "name-blank";
+	}
+	return NULL;
+oom:
+	free(A.a);
+	free(cov);
+	free(sh);
+	free(o.pt);
+	free(o.ends);
+	free(fd);
+	img_free(out);
+	return "out-of-memory";
+}
+
+/* ------------------------------------------------------------------------------------------ */
 /* rendering                                                                                  */
 /* ------------------------------------------------------------------------------------------ */
 
@@ -1785,7 +2625,7 @@ static int is_placeholder(const char *s)
 		return 1;
 	len = strlen(low);
 	for (i = 0; i < len; i++)
-		if (isalnum((unsigned char)low[i]))
+		if (isalnum((unsigned char)low[i]) || (unsigned char)low[i] >= 0x80)
 			alnum = 1;
 	return !alnum;
 }
@@ -1968,14 +2808,27 @@ static int detect_screen(const char *drm_dir, const char *fb_dir, int *w, int *h
 static void json_str(FILE *f, const char *s)
 {
 	fputc('"', f);
-	for (; s && *s; s++) {
+	while (s && *s) {
 		unsigned char c = (unsigned char)*s;
-		if (c == '"' || c == '\\')
+		if (c == '"' || c == '\\') {
 			fprintf(f, "\\%c", c);
-		else if (c < 0x20 || c >= 0x7f)
+			s++;
+		} else if (c < 0x20 || c == 0x7f) {
 			fprintf(f, "\\u%04x", c);
-		else
+			s++;
+		} else if (c < 0x80) {
 			fputc(c, f);
+			s++;
+		} else {
+			/* strings were cleaned to valid UTF-8; brand.json stays ASCII with \\u escapes */
+			uint32_t cp = utf8_next(&s);
+			if (cp >= 0x10000) {
+				cp -= 0x10000;
+				fprintf(f, "\\u%04x\\u%04x", 0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+			} else {
+				fprintf(f, "\\u%04x", cp);
+			}
+		}
 	}
 	fputc('"', f);
 }
@@ -2003,8 +2856,10 @@ static void make_label(const char *vendor, const char *product, char *out, size_
 	else
 		snprintf(out, n, "%s %s", vendor, product);
 	if (strlen(out) > 64) {
-		out[61] = out[62] = out[63] = '.';
-		out[64] = '\0';
+		size_t cut = 61;
+		while (cut > 0 && ((unsigned char)out[cut] & 0xc0) == 0x80)
+			cut--; /* do not cut a UTF-8 character in half */
+		memcpy(out + cut, "...", 4);
 	}
 }
 
@@ -2029,11 +2884,84 @@ static void limit_pixels_by_memory(const char *meminfo)
 	fclose(f);
 }
 
+static int dir_exists(const char *path)
+{
+	struct stat st;
+	return path && stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+/* --convert IN OUT: for altura-set-boot-logo when Pillow is not installed. PNG (8 bit) or BMP in,
+ * RGBA PNG out, at most CONVERT_MAX pixels on the longer side. The input is untrusted. */
+static int convert_picture(const char *in, const char *outp)
+{
+	size_t len = 0;
+	uint8_t *buf;
+	const char *e;
+	img_t im = {0, 0, NULL}, sm = {0, 0, NULL};
+	bmp_info_t bi;
+	char dir[PATH_MAX], name[NAME_MAX + 1], *slash;
+	int r;
+	crc_init();
+	buf = read_file(in, 8u << 20, &len);
+	if (!buf) {
+		fprintf(stderr, "altura-brandglass: cannot read %s (missing, or 8 MB or larger)\n", in);
+		return 1;
+	}
+	if (len >= 8 && !memcmp(buf, "\x89PNG", 4))
+		e = png_decode(buf, len, &im);
+	else if (len >= 2 && buf[0] == 'B' && buf[1] == 'M')
+		e = bmp_decode(buf, len, &im, &bi);
+	else
+		e = "not-png-or-bmp";
+	free(buf);
+	if (!e && (im.w < 8 || im.h < 8))
+		e = "too-small";
+	if (e) {
+		img_free(&im);
+		fprintf(stderr, "altura-brandglass: %s: %s\n", in, e);
+		return 1;
+	}
+	if (im.w > CONVERT_MAX || im.h > CONVERT_MAX) {
+		float s = fminf((float)CONVERT_MAX / im.w, (float)CONVERT_MAX / im.h);
+		int nw = (int)lroundf(im.w * s), nh = (int)lroundf(im.h * s);
+		if (resample(&im, &sm, nw < 1 ? 1 : nw, nh < 1 ? 1 : nh) < 0) {
+			img_free(&im);
+			fprintf(stderr, "altura-brandglass: out of memory\n");
+			return 1;
+		}
+		img_free(&im);
+		im = sm;
+	}
+	if (snprintf(dir, sizeof dir, "%s", outp) >= (int)sizeof dir) {
+		img_free(&im);
+		return 1;
+	}
+	slash = strrchr(dir, '/');
+	if (snprintf(name, sizeof name, "%s", slash ? slash + 1 : dir) >= (int)sizeof name || !name[0] ||
+	    !strcmp(name, ".") || !strcmp(name, "..")) {
+		img_free(&im);
+		fprintf(stderr, "altura-brandglass: bad output name %s\n", outp);
+		return 2;
+	}
+	if (!slash)
+		snprintf(dir, sizeof dir, ".");
+	else if (slash == dir)
+		snprintf(dir, sizeof dir, "/");
+	else
+		*slash = '\0';
+	r = img_write(dir, name, &im);
+	if (r == 0)
+		printf("%dx%d\n", im.w, im.h);
+	img_free(&im);
+	return r < 0 ? 1 : 0;
+}
+
 static void usage(FILE *f)
 {
 	fprintf(f,
 		"Usage: altura-brandglass [options]\n"
-		"Renders the Altura OS glass boot splash from the firmware boot logo (ACPI BGRT).\n\n"
+		"Renders the Altura OS glass boot splash. Logo: the user's picture, else the firmware boot logo\n"
+		"(ACPI BGRT), else the PC maker's name from DMI as text, else the Altura OS mark.\n\n"
 		"  --bgrt-dir DIR    BGRT sysfs directory (default /sys/firmware/acpi/bgrt)\n"
 		"  --dmi-dir DIR     DMI sysfs directory (default /sys/class/dmi/id)\n"
 		"  --out-dir DIR     output directory (default /run/altura); images go to DIR/plymouth\n"
@@ -2043,12 +2971,18 @@ static void usage(FILE *f)
 		"  --meminfo FILE                MemAvailable source for the image size limit (/proc/meminfo)\n"
 		"  --budget-ms N     render fewer sheen frames (at least %d) when a run would take longer (%d)\n"
 		"  --frames N        sheen animation frames (1..%d, default %d)\n"
-		"  --no-bgrt         ignore the firmware logo (render the fallback)\n"
+		"  --no-bgrt         ignore the firmware logo\n"
+		"  --user-logo PNG   the user's own boot picture, used first (default /etc/altura/boot-logo.png)\n"
+		"  --no-user-logo    ignore the user's picture\n"
+		"  --font TTF        font for the maker-name text (default: wordmark.ttf, DejaVu Sans Bold)\n"
+		"  --no-name         never draw the maker name as text (Altura OS mark instead)\n"
+		"  --efi-dir DIR     present on UEFI boots (default /sys/firmware/efi)\n"
+		"  --convert IN OUT  decode a PNG or BMP picture, shrink it to at most %dx%d, write OUT as PNG, exit\n"
 		"  --quiet           no messages on stderr\n"
 		"  --normalize SYS_VENDOR [PRODUCT [BOARD_VENDOR [PRODUCT_VERSION]]]\n"
 		"                    print the normalised vendor and product (tab separated) and exit\n"
 		"  --version\n",
-		MIN_ADAPTED_FRAMES, DEFAULT_BUDGET_MS, MAX_FRAMES, DEFAULT_FRAMES);
+		MIN_ADAPTED_FRAMES, DEFAULT_BUDGET_MS, MAX_FRAMES, DEFAULT_FRAMES, CONVERT_MAX, CONVERT_MAX);
 }
 
 static double now_ms(void)
@@ -2093,17 +3027,23 @@ int main(int argc, char **argv)
 	int width = 0, height = 0, frames = DEFAULT_FRAMES, no_bgrt = 0, i, failures = 0;
 	char sys_vendor[256] = "", product[256] = "", product_version[256] = "", board_vendor[256] = "";
 	char vendor_disp[256], product_disp[256], label[256], plydir[PATH_MAX];
-	const char *logo_source = "fallback", *reason = NULL, *keyed = "none";
-	long status = -1, xoff = -1, yoff = -1, btype = -1;
+	const char *logo_source = "mark", *reason = "ok", *keyed = "none", *bkeyed = "none", *ukeyed = "none";
+	const char *user_logo = "/etc/altura/boot-logo.png", *font_path = NULL, *efi_dir = "/sys/firmware/efi";
+	const char *firmware, *user_state = "disabled", *name_state = "not-needed", *choice_reason;
+	char bgrt_state[96], user_state_buf[96];
+	long status = -1, xoff = -1, yoff = -1, btype = -1, bversion = -1;
 	bmp_info_t binfo;
-	img_t logo = {0, 0, NULL}, scaled = {0, 0, NULL}, mark = {0, 0, NULL};
+	wm_info_t wm;
+	img_t logo = {0, 0, NULL}, scaled = {0, 0, NULL}, mark = {0, 0, NULL}, blogo = {0, 0, NULL}, ulogo = {0, 0, NULL};
 	int have_logo = 0, have_mark = 0, chromatic = 0, logo_w = 0, logo_h = 0, src_w = 0, src_h = 0;
+	int have_bgrt = 0, have_user = 0, bgrt_displayed = 0, no_name = 0;
 	float mean_l = 1.0f, render_scale, center_y = 0.382f;
 	rgb_t dom = hexrgb(PAL_SKY);
 	layout_t L;
 	double t0 = now_ms();
 
 	memset(&binfo, 0, sizeof binfo);
+	memset(&wm, 0, sizeof wm);
 	alarm(10); /* never hold up the boot: a hang ends the process (SIGALRM) */
 	for (i = 1; i < argc; i++) {
 		const char *a = argv[i];
@@ -2126,6 +3066,18 @@ int main(int argc, char **argv)
 		else if (!strcmp(a, "--height")) { NEED_ARG(); height = atoi(argv[++i]); }
 		else if (!strcmp(a, "--frames")) { NEED_ARG(); frames = atoi(argv[++i]); }
 		else if (!strcmp(a, "--no-bgrt")) no_bgrt = 1;
+		else if (!strcmp(a, "--user-logo")) { NEED_ARG(); user_logo = argv[++i]; }
+		else if (!strcmp(a, "--no-user-logo")) user_logo = NULL;
+		else if (!strcmp(a, "--font")) { NEED_ARG(); font_path = argv[++i]; }
+		else if (!strcmp(a, "--no-name")) no_name = 1;
+		else if (!strcmp(a, "--efi-dir")) { NEED_ARG(); efi_dir = argv[++i]; }
+		else if (!strcmp(a, "--convert")) {
+			if (i + 2 >= argc) {
+				fprintf(stderr, "altura-brandglass: --convert needs IN and OUT\n");
+				return 2;
+			}
+			return convert_picture(argv[i + 1], argv[i + 2]);
+		}
 		else if (!strcmp(a, "--quiet")) g_quiet = 1;
 		else if (!strcmp(a, "--version")) { printf("altura-brandglass %s\n", BG_VERSION); return 0; }
 		else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(stdout); return 0; }
@@ -2136,20 +3088,10 @@ int main(int argc, char **argv)
 			int k;
 			for (k = 0; k < 4 && i + 1 < argc; k++)
 				in[k] = argv[++i];
-			/* same cleaning as read_text(): printable ASCII, trimmed, whitespace collapsed */
+			/* same cleaning as read_text() */
 			for (k = 0; k < 4; k++) {
-				const char *s = in[k] ? in[k] : "";
-				size_t o = 0;
-				int sp = 0;
-				for (; *s && o + 2 < 256; s++) {
-					unsigned char c = (unsigned char)*s;
-					if (c == ' ' || c == '\t' || c == '\n') { sp = 1; continue; }
-					if (c < 0x20 || c >= 0x7f) continue;
-					if (sp && o) dst[k][o++] = ' ';
-					sp = 0;
-					dst[k][o++] = (char)c;
-				}
-				dst[k][o] = '\0';
+				const char *t = in[k] ? in[k] : "";
+				clean_text((const uint8_t *)t, strlen(t), dst[k], 256);
 			}
 			normalise_identity(sv, pr, pv, bv, vendor_disp, sizeof vendor_disp, product_disp, sizeof product_disp);
 			make_label(vendor_disp, product_disp, label, sizeof label);
@@ -2200,13 +3142,14 @@ int main(int argc, char **argv)
 			   product_disp, sizeof product_disp);
 	make_label(vendor_disp, product_disp, label, sizeof label);
 
-	/* firmware logo */
+	firmware = dir_exists(efi_dir) ? "uefi" : "bios";
+
+	/* firmware logo: always examined (unless disabled), also when a user picture wins, so that
+	 * brand.json tells what the firmware offers */
 	if (no_bgrt) {
 		reason = "disabled";
 	} else if (read_long(bgrt_dir, "status", &status) < 0) {
 		reason = "no-bgrt";
-	} else if (!(status & 1)) {
-		reason = "bgrt-not-displayed";
 	} else if (read_long(bgrt_dir, "type", &btype) == 0 && btype != 0) {
 		reason = "bgrt-not-bmp";
 	} else {
@@ -2215,34 +3158,137 @@ int main(int argc, char **argv)
 		uint8_t *buf;
 		read_long(bgrt_dir, "xoffset", &xoff);
 		read_long(bgrt_dir, "yoffset", &yoff);
+		read_long(bgrt_dir, "version", &bversion);
+		/* Status bit 0 ("displayed") is not required: some firmware leaves it clear although the
+		 * image is the maker's logo (for example with quiet boot off, when the logo was replaced by
+		 * text). The kernel does not check it either. Such a logo is shown, but faded in like a
+		 * picture that is not on screen yet, and the firmware's position is not used. */
+		bgrt_displayed = (status & 1) != 0;
 		snprintf(path, sizeof path, "%s/image", bgrt_dir);
 		buf = read_file(path, MAX_FILE, &len);
 		if (!buf) {
 			reason = "bgrt-unreadable";
 		} else {
-			const char *e = bmp_decode(buf, len, &logo, &binfo);
+			const char *e = bmp_decode(buf, len, &blogo, &binfo);
 			free(buf);
 			if (e) {
 				reason = e;
-			} else if (logo.w < 8 || logo.h < 8) {
+			} else if (blogo.w < 8 || blogo.h < 8) {
 				reason = "bgrt-too-small";
-				img_free(&logo);
+				img_free(&blogo);
 			} else {
-				src_w = logo.w;
-				src_h = logo.h;
-				keyed = key_background(&logo);
-				if (crop_visible(&logo, 1) < 0) {
+				src_w = blogo.w;
+				src_h = blogo.h;
+				bkeyed = key_background(&blogo);
+				if (crop_visible(&blogo, 1) < 0) {
 					reason = "bgrt-blank";
-					img_free(&logo);
+					img_free(&blogo);
 				} else {
-					have_logo = 1;
-					logo_source = "bgrt";
+					have_bgrt = 1;
 				}
 			}
 		}
 	}
+	if (have_bgrt)
+		snprintf(bgrt_state, sizeof bgrt_state, "present");
+	else if (!strcmp(reason, "no-bgrt"))
+		snprintf(bgrt_state, sizeof bgrt_state, "absent");
+	else
+		snprintf(bgrt_state, sizeof bgrt_state, "rejected:%s", reason);
+
+	/* 1. the user's own picture (Settings, altura-set-boot-logo), copied into the initramfs */
+	if (user_logo && *user_logo) {
+		struct stat st;
+		if (stat(user_logo, &st) < 0) {
+			user_state = "absent";
+		} else {
+			size_t len = 0;
+			uint8_t *buf = read_file(user_logo, 16u << 20, &len);
+			const char *e = buf ? png_decode(buf, len, &ulogo) : "unreadable";
+			img_t plain = {0, 0, NULL};
+			if (!e && (ulogo.w < 8 || ulogo.h < 8))
+				e = "too-small";
+			if (!e && img_alloc(&plain, ulogo.w, ulogo.h) == 0)
+				memcpy(plain.px, ulogo.px, (size_t)ulogo.w * ulogo.h * 4 * sizeof(float));
+			if (!e) {
+				/* a plain background around the picture is removed like around a firmware logo;
+				 * if that leaves nothing (a picture of one colour), the picture is used as it is */
+				ukeyed = key_background(&ulogo);
+				if (crop_visible(&ulogo, 0) < 0) {
+					img_free(&ulogo);
+					ukeyed = "none";
+					if (plain.px && crop_visible(&plain, 0) == 0) {
+						ulogo = plain;
+						plain.px = NULL;
+					} else {
+						e = "blank";
+					}
+				}
+			}
+			img_free(&plain);
+			free(buf);
+			if (e) {
+				img_free(&ulogo);
+				snprintf(user_state_buf, sizeof user_state_buf, "rejected:%s", e);
+				user_state = user_state_buf;
+				logmsg("user boot logo %s: %s", user_logo, e);
+			} else {
+				user_state = "used";
+				have_user = 1;
+			}
+		}
+	}
+
+	if (have_user) {
+		logo = ulogo;
+		ulogo.px = NULL;
+		keyed = ukeyed;
+		logo_source = "user";
+		have_logo = 1;
+	} else if (have_bgrt) {
+		logo = blogo;
+		blogo.px = NULL;
+		keyed = bkeyed;
+		logo_source = "bgrt";
+		have_logo = 1;
+	}
+	img_free(&ulogo);
+	img_free(&blogo);
+
+	/* 3. no picture: the maker's name from DMI as plain text */
+	if (!have_logo) {
+		if (no_name) {
+			name_state = "disabled";
+		} else if (!vendor_disp[0]) {
+			name_state = "no-maker-name";
+		} else {
+			static const char *const fonts[] = {"/usr/share/altura/brandboot/wordmark.ttf",
+							    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+							    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", NULL};
+			const char *e = "font-missing";
+			int k;
+			for (k = 0; font_path ? k == 0 : fonts[k] != NULL; k++) {
+				const char *fp = font_path ? font_path : fonts[k];
+				if (access(fp, R_OK) < 0)
+					continue;
+				e = render_wordmark(fp, vendor_disp, L.cw, L.ch, &logo, &wm);
+				if (!e || strcmp(e, "font-missing"))
+					break;
+			}
+			if (e) {
+				name_state = e;
+				logmsg("maker name wordmark: %s", e);
+			} else {
+				name_state = "used";
+				logo_source = "name";
+				have_logo = 1;
+			}
+		}
+	} else {
+		name_state = "not-needed";
+	}
 	{
-		/* the Altura OS mark: the logo when there is no firmware logo, and the small mark next to the name */
+		/* the Altura OS mark: the logo when nothing else is there, and the small mark next to the name */
 		size_t len = 0;
 		uint8_t *buf = read_file(fallback, 16u << 20, &len);
 		if (buf) {
@@ -2258,17 +3304,31 @@ int main(int argc, char **argv)
 	}
 	if (!have_logo) {
 		keyed = "none";
+		logo_source = "mark";
 		if (have_mark && img_alloc(&logo, mark.w, mark.h) == 0) {
 			memcpy(logo.px, mark.px, (size_t)mark.w * mark.h * 4 * sizeof(float));
 			have_logo = 1;
 		}
 	}
+	/* why this logo (short machine word) */
+	if (!strcmp(logo_source, "user"))
+		choice_reason = "user-logo";
+	else if (!strcmp(logo_source, "bgrt"))
+		choice_reason = bgrt_displayed ? "firmware-logo" : "firmware-logo-not-displayed";
+	else if (!strcmp(reason, "no-bgrt") && !strcmp(firmware, "bios"))
+		choice_reason = "bios-mode"; /* legacy BIOS/CSM boot: firmware gives no BGRT */
+	else
+		choice_reason = reason;
 	if (have_logo) {
 		float bw = L.cw - 2 * 64 * L.u, bh = L.ch - 2 * 60 * L.u, s;
 		dom = dominant_color(&logo, &chromatic, &mean_l);
 		if (!strcmp(logo_source, "bgrt")) {
 			/* keep the firmware's own size (it was drawn for this screen), only shrink to fit */
 			s = fminf(render_scale, fminf(bw / logo.w, bh / logo.h));
+		} else if (!strcmp(logo_source, "user")) {
+			s = fminf(2.0f, fminf(bw / logo.w, bh / logo.h)); /* fit the card, enlarge at most 2x */
+		} else if (!strcmp(logo_source, "name")) {
+			s = fminf(1.0f, fminf(bw / logo.w, bh / logo.h)); /* rendered at its size already */
 		} else {
 			float target = 196 * L.u; /* the Altura OS mark */
 			s = fminf(target / logo.w, target / logo.h);
@@ -2285,13 +3345,13 @@ int main(int argc, char **argv)
 		}
 		img_free(&logo);
 	}
-	L.light = have_logo && !strcmp(logo_source, "bgrt") && mean_l < 0.30f;
+	L.light = have_logo && (!strcmp(logo_source, "bgrt") || !strcmp(logo_source, "user")) && mean_l < 0.30f;
 	/*
 	 * Where the card goes: firmware that follows the usual guidance centres its logo at 38.2 % of the
 	 * height, others (OVMF, for one) at 50 %. When the BGRT offsets fit the detected screen, keep the
 	 * logo exactly where the firmware drew it so it does not jump when the splash starts.
 	 */
-	if (!strcmp(logo_source, "bgrt") && strcmp(screen_how, "default") && yoff >= 0 && xoff >= 0 &&
+	if (!strcmp(logo_source, "bgrt") && bgrt_displayed && strcmp(screen_how, "default") && yoff >= 0 && xoff >= 0 &&
 	    yoff + src_h <= L.sh && xoff + src_w <= L.sw) {
 		float r = (yoff + src_h * 0.5f) / (float)L.sh;
 		if (r >= 0.30f && r <= 0.60f)
@@ -2338,7 +3398,7 @@ int main(int argc, char **argv)
 	}
 	img_free(&mark);
 	/* marker for the theme: the logo is the firmware's own, already on screen, so do not fade it in */
-	if (!strcmp(logo_source, "bgrt")) {
+	if (!strcmp(logo_source, "bgrt") && bgrt_displayed) {
 		img_t dot;
 		if (img_alloc(&dot, 1, 1) == 0) {
 			if (img_write(plydir, "source-bgrt.png", &dot) < 0)
@@ -2419,16 +3479,34 @@ int main(int argc, char **argv)
 		json_str(f, product_version);
 		fprintf(f, ",\n  \"board_vendor_raw\": ");
 		json_str(f, board_vendor);
-		fprintf(f, ",\n  \"logo_source\": \"%s\",\n  \"fallback_reason\": ", logo_source);
+		fprintf(f, ",\n  \"logo_source\": \"%s\",\n  \"reason\": ", logo_source);
+		json_str(f, choice_reason);
+		fprintf(f, ",\n  \"firmware\": \"%s\",\n  \"bgrt\": ", firmware);
+		json_str(f, bgrt_state);
+		fprintf(f, ",\n  \"fallback_reason\": ");
 		if (!strcmp(logo_source, "bgrt"))
 			fputs("null", f);
+		else if (!strcmp(logo_source, "user"))
+			json_str(f, "user-logo");
 		else
-			json_str(f, reason ? reason : "unknown");
+			json_str(f, reason);
+		fprintf(f, ",\n  \"user_logo\": {\"path\": ");
+		json_str(f, user_logo ? user_logo : "");
+		fprintf(f, ", \"state\": ");
+		json_str(f, user_state);
+		fprintf(f, "},\n  \"wordmark\": {\"state\": ");
+		json_str(f, name_state);
+		fprintf(f, ", \"text\": ");
+		json_str(f, wm.text);
+		fprintf(f, ", \"truncated\": %s, \"font_px\": %.1f}", wm.truncated ? "true" : "false", wm.px);
 		fprintf(f, ",\n  \"logo\": %s,\n", have_logo ? "true" : "false");
 		fprintf(f, "  \"logo_width\": %d,\n  \"logo_height\": %d,\n", have_logo ? logo_w : 0, have_logo ? logo_h : 0);
-		fprintf(f, "  \"bgrt\": {\"status\": %ld, \"xoffset\": %ld, \"yoffset\": %ld, \"width\": %d, \"height\": %d, "
+		fprintf(f, "  \"bgrt_info\": {\"status\": %ld, \"displayed\": %s, \"version\": %ld, \"type\": %ld, "
+			   "\"xoffset\": %ld, \"yoffset\": %ld, \"width\": %d, \"height\": %d, "
 			   "\"bpp\": %d, \"top_down\": %s, \"keyed\": \"%s\"},\n",
-			status, xoff, yoff, src_w, src_h, binfo.bpp, binfo.top_down ? "true" : "false", keyed);
+			status, bgrt_displayed ? "true" : "false", bversion, btype, xoff, yoff, src_w, src_h, binfo.bpp,
+			binfo.top_down ? "true" : "false", bkeyed);
+		fprintf(f, "  \"keyed\": \"%s\",\n", keyed);
 		fprintf(f, "  \"dominant_color\": \"#%02x%02x%02x\",\n  \"logo_is_colourful\": %s,\n",
 			to8(dom.r, 0), to8(dom.g, 0), to8(dom.b, 0), chromatic ? "true" : "false");
 		fprintf(f, "  \"card_style\": \"%s\",\n  \"card_center_y\": %.3f,\n", L.light ? "light" : "dark", center_y);
@@ -2452,7 +3530,7 @@ int main(int argc, char **argv)
 			}
 		}
 	}
-	logmsg("%s logo (%s), vendor \"%s\", %dx%d, %.0f ms", logo_source, reason ? reason : "ok", vendor_disp, L.rw, L.rh,
+	logmsg("%s logo (%s), vendor \"%s\", %dx%d, %.0f ms", logo_source, choice_reason, vendor_disp, L.rw, L.rh,
 	       now_ms() - t0);
 	return failures ? 1 : 0;
 }

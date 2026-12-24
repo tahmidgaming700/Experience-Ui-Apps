@@ -214,6 +214,10 @@ class Shell:
             self.start.hide()
         elif cmd == "toggle-quick-settings":
             self.quick.toggle()
+        elif cmd == "show-wifi":
+            self.quick.show_page("wifi")
+        elif cmd == "show-bluetooth":
+            self.quick.show_page("bluetooth")
         elif cmd == "toggle-calendar":
             self.calendar.toggle()
         elif cmd == "toggle-notifications":

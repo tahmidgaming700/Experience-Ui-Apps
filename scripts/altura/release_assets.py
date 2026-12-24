@@ -2,15 +2,17 @@
 """Assemble the Altura OS release assets and notes (publish job of .github/workflows/altura-os.yml).
 
     release_assets.py --repo . --iso-dir <image job output> --kernel-dir <kernel job output>
-        --boot-test-dir <boot test output> --kernel-tarball <linux-x.y.z.tar.xz>
-        --out <asset dir> --notes-out <notes.md>
+        --boot-test-dir <boot test output> [--install-test-dir <install test output>]
+        --kernel-tarball <linux-x.y.z.tar.xz> --out <asset dir> --notes-out <notes.md>
 
-- refuses to run unless boot-test.json says "pass"
+- refuses to run unless boot-test.json says "pass" (and install-test.json, when given, "passed")
 - ISO: copied as is if it is smaller than 2 GiB (GitHub's asset limit), otherwise split into
   AlturaOS-<v>-x86_64.iso.part00, .part01, ... with JOIN-ISO.txt (how to join and check it)
 - package manifest, sources note, kernel config, kernel-build.json, kernel-source.txt, the
   pristine kernel.org tarball (GPL source), the linux-headers .deb (for DKMS modules) when the
   kernel dir has one, boot-test.json/.md, the boot test screenshots and serial logs
+- with --install-test-dir: install-test.json/.md, its screenshots and serial logs (prefixed
+  "install-test-")
 - with --debian-src-dir: the Debian source packages of the image (debian_sources.sh output:
   AlturaOS-<v>-x86_64.debian-sources.partNN.tar and .debian-sources.txt), moved, not copied
 - with --waydroid-src-dir: the Waydroid upstream source tarballs
@@ -20,7 +22,9 @@
 - NOTICE.txt (altura/iso/NOTICE.txt)
 - SHA256SUMS over every asset
 - notes: docs/releases/altura-os-<v>.md with its "> BOOT_TEST_RESULT" line replaced by
-  "> " + the boot test's one-sentence result, plus the boot test summary
+  "> " + the boot test's one-sentence result, plus the boot test summary; with
+  --install-test-dir its "> INSTALL_TEST_RESULT" line (required then) is replaced by the install
+  test's sentence and the install test summary is appended
 """
 import argparse
 import hashlib
@@ -120,12 +124,67 @@ def replace_result(notes, sentence):
     return "\n".join(lines) + "\n"
 
 
+def replace_line(notes, placeholder, sentence):
+    lines = notes.splitlines()
+    hit = [i for i, l in enumerate(lines) if l.strip() == placeholder]
+    if len(hit) != 1:
+        raise SystemExit(f"release notes must contain exactly one line '{placeholder}'")
+    lines[hit[0]] = "> " + sentence
+    return "\n".join(lines) + "\n"
+
+
+THEME_CHECK = "boot menu screen shows the Altura theme"
+COUNTDOWN_CHECK = "boot menu countdown runs"
+DESKTOP_CHECK = "desktop shell started"
+FALLBACK_CHECK = "UEFI fallback path"
+
+
+def _passed_everywhere(runs, prefix):
+    """True if every run has a check whose name starts with prefix and it passed."""
+    found = [[c for c in r.get("checks", []) if c.get("name", "").startswith(prefix)] for r in runs]
+    return bool(runs) and all(f and all(c.get("ok") for c in f) for f in found)
+
+
+def install_sentence(it):
+    """One sentence for the release notes from installtest.py's install-test.json. It only claims
+    what the recorded checks show (a check missing from the file is not claimed) and names the
+    checks that only warned."""
+    runs = it.get("runs", [])
+    fw = " and ".join(sorted({r.get("firmware", "?").upper() for r in runs}))
+    accel = "KVM" if it.get("accel") == "kvm" else "TCG software emulation"
+    if not it.get("passed"):
+        failed = [r.get("name", "?") for r in runs if not r.get("passed")]
+        return f"Install test FAILED in QEMU ({accel}): " + ", ".join(failed) + "."
+    dual = any(r.get("name", "").endswith("-dual") for r in runs)
+    where = "onto a blank virtual disk" + (" and next to an existing system" if dual else "")
+    countdown = _passed_everywhere(runs, COUNTDOWN_CHECK)
+    claims = []
+    if _passed_everywhere(runs, THEME_CHECK):
+        claims.append("showed the Altura boot menu" + (" with its countdown" if countdown else ""))
+    elif countdown:
+        claims.append("showed a boot menu countdown")
+    if _passed_everywhere(runs, DESKTOP_CHECK):
+        claims.append("started the desktop")
+    s = f"Install test passed in QEMU ({accel}, {fw}): Altura OS's own installer installed the ISO {where}"
+    if claims:
+        s += ", and the installed system then " + " and ".join(claims)
+    uefi = [r for r in runs if r.get("firmware") == "uefi"]
+    if uefi and _passed_everywhere(uefi, FALLBACK_CHECK):
+        s += "; the UEFI disk also started without a firmware boot entry (EFI/BOOT/BOOTX64.EFI)"
+    warns = sorted({c.get("name", "?") for r in runs for c in r.get("checks", [])
+                    if not c.get("ok") and not c.get("required", True)})
+    if warns:
+        s += " (warnings: " + "; ".join(warns) + ")"
+    return s + "; it has not been tested on real hardware."
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repo", required=True)
     ap.add_argument("--iso-dir", required=True)
     ap.add_argument("--kernel-dir", required=True)
     ap.add_argument("--boot-test-dir", required=True)
+    ap.add_argument("--install-test-dir", default=None)
     ap.add_argument("--kernel-tarball", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--notes-out", required=True)
@@ -141,6 +200,11 @@ def main(argv=None):
     bt = json.loads(rd(os.path.join(a.boot_test_dir, "boot-test.json")))
     if bt.get("result") != "pass":
         raise SystemExit("boot test did not pass; refusing to assemble a release")
+    it = None
+    if a.install_test_dir:
+        it = json.loads(rd(os.path.join(a.install_test_dir, "install-test.json")))
+        if not it.get("passed"):
+            raise SystemExit("install test did not pass; refusing to assemble a release")
 
     iso = os.path.join(a.iso_dir, f"{name}.iso")
     if os.path.getsize(iso) > LIMIT:
@@ -185,6 +249,13 @@ def main(argv=None):
         if log and os.path.exists(os.path.join(a.boot_test_dir, log)):
             shutil.copy(os.path.join(a.boot_test_dir, log), os.path.join(a.out, "boot-test-" + log))
 
+    if it is not None:
+        for f in ("install-test.json", "install-test.md"):
+            shutil.copy(os.path.join(a.install_test_dir, f), a.out)
+        for f in sorted(os.listdir(a.install_test_dir)):
+            if f.endswith((".png", ".log")):
+                shutil.copy(os.path.join(a.install_test_dir, f), os.path.join(a.out, "install-test-" + f))
+
     mtime = int(os.environ.get("SOURCE_DATE_EPOCH", "0") or 0)
     n = sources_tarball(a.repo, os.path.join(a.out, f"AlturaOS-{version}-sources.tar.xz"), mtime)
     print(f"sources tarball: {n} files")
@@ -198,7 +269,11 @@ def main(argv=None):
     notes_src = os.path.join(a.repo, f"docs/releases/altura-os-{version}.md")
     sentence = bt["sentence"] + (f" Run: {a.run_url}" if a.run_url else "")
     text = replace_result(rd(notes_src), sentence)
+    if it is not None:
+        text = replace_line(text, "> INSTALL_TEST_RESULT", install_sentence(it))
     text += "\n## Boot test of this build (QEMU)\n\n" + rd(os.path.join(a.boot_test_dir, "boot-test.md"))
+    if it is not None:
+        text += "\n## Install test of this build (QEMU)\n\n" + rd(os.path.join(a.install_test_dir, "install-test.md"))
     with open(a.notes_out, "w") as f:
         f.write(text)
 

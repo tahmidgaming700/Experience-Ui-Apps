@@ -1,0 +1,42 @@
+#!/bin/sh
+# Altura OS: altura-installer, the "Install Altura OS" window (GTK 4 + libadwaita). It runs as the
+# normal (live) user and asks for admin rights only for the disk work (pkexec
+# /usr/libexec/altura/altura-install-helper). See /usr/share/doc/altura-installer/README.md.
+#
+#   altura-installer                        start on the current desktop (desktop icon, Start menu)
+#   altura-installer --wayland-socket PATH  start on that Wayland display; when called as root (the
+#                                           1.0 boot entry helper altura-live-installer passes
+#                                           --as-root too) the window is started as the owner of
+#                                           the socket, never as root
+#   ALTURA_INSTALLER_FAKE=1 altura-installer   sample disks and a fake helper: nothing is changed
+set -eu
+sock=
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--as-root) shift ;;
+		--wayland-socket)
+			[ $# -ge 2 ] || { echo "altura-installer: --wayland-socket needs a path" >&2; exit 2; }
+			sock=$2
+			shift 2
+			;;
+		--version | --help | -h) break ;;
+		*) echo "altura-installer: unknown option $1" >&2; exit 2 ;;
+	esac
+done
+if [ -n "$sock" ]; then
+	[ -S "$sock" ] || { echo "altura-installer: no Wayland socket at '$sock'" >&2; exit 1; }
+	owner=$(stat -c %U "$sock")
+	if [ "$(id -u)" = 0 ] && [ "$owner" != root ]; then
+		rundir=$(dirname "$sock")
+		home=$(getent passwd "$owner" | cut -d: -f6)
+		exec runuser -u "$owner" -- env -i HOME="${home:-/home/$owner}" USER="$owner" LOGNAME="$owner" \
+			PATH=/usr/local/bin:/usr/bin:/bin LANG="${LANG:-C.UTF-8}" WAYLAND_DISPLAY="$sock" \
+			XDG_RUNTIME_DIR="$rundir" DBUS_SESSION_BUS_ADDRESS="unix:path=$rundir/bus" \
+			XDG_CURRENT_DESKTOP="Altura:labwc:wlroots" "$0"
+	fi
+	WAYLAND_DISPLAY=$sock
+	export WAYLAND_DISPLAY
+fi
+PYTHONPATH="${ALTURA_INSTALLER_LIB:-/usr/lib/altura-installer}${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec "${ALTURA_PYTHON:-python3}" -m altura_installer.ui "$@"

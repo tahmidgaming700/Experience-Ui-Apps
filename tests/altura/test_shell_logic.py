@@ -47,6 +47,27 @@ APPS = [
 ]
 
 
+class VersionTests(unittest.TestCase):
+    """The shell reports the Altura OS version (boot test: shell_ready = altura/VERSION)."""
+    def test_version_matches_altura_version(self):
+        import altura_shell
+        with open(os.path.join(REPO, "altura", "VERSION"), encoding="utf-8") as fh:
+            want = fh.read().strip()
+        self.assertEqual(altura_shell.VERSION_FALLBACK, want)
+        if not os.path.exists("/usr/share/altura/VERSION"):
+            self.assertEqual(VERSION, want)
+        self.assertEqual(notifications.SERVER_INFO[2], VERSION)
+
+    def test_read_version(self):
+        import altura_shell
+        with tempfile.TemporaryDirectory() as tmp:
+            good, bad = os.path.join(tmp, "good"), os.path.join(tmp, "bad")
+            put(good, "2.3\n")
+            put(bad, "x y; rm\n")
+            self.assertEqual(altura_shell._read_version([os.path.join(tmp, "missing"), good]), "2.3")
+            self.assertEqual(altura_shell._read_version([bad]), altura_shell.VERSION_FALLBACK)
+
+
 class SearchTests(unittest.TestCase):
     def ids(self, q, **kw):
         return [e.id for e in search.rank(APPS, q, **kw)]

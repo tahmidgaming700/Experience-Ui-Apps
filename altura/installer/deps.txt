@@ -1,0 +1,46 @@
+# Runtime packages (Debian 13 "trixie") needed by the Altura OS installer (UI + backend).
+# Every name was checked against the trixie amd64 Packages index (main); all of them are in the
+# Altura OS 1.0 image already (checked in its dpkg status), so 1.1 adds no new package for this.
+
+# UI (GTK 4 + libadwaita, Python) and admin rights for the backend
+python3
+python3-gi
+gir1.2-gtk-4.0
+gir1.2-adw-1
+pkexec
+polkitd
+
+# probe: lsblk/findmnt/blkid/partx/wipefs (util-linux, mount), sfdisk (fdisk), os-prober, udevadm
+util-linux
+mount
+fdisk
+os-prober
+udev
+
+# formatting and copying
+e2fsprogs
+dosfstools
+squashfs-tools
+rsync
+mtools
+
+# configuration inside the new system (the installer copies the image, so these must be in the
+# image itself): locale-gen, setupcon, useradd/chpasswd, systemd-machine-id-setup, update-initramfs
+locales
+keyboard-configuration
+console-setup
+passwd
+systemd
+initramfs-tools
+
+# boot loader: grub-install/update-grub (grub2-common, grub-common), the boot images
+# (grub-pc-bin, grub-efi-amd64-bin), efibootmgr for the UEFI boot entry, ucf for the maintainer
+# scripts of grub-pc / grub-efi-amd64; those two conflict, so they are NOT installed in the image:
+# their .debs are kept in /usr/share/altura/installer/debs (downloaded at build time) and the one
+# that matches the firmware is installed offline into the new system
+grub-common
+grub2-common
+grub-pc-bin
+grub-efi-amd64-bin
+efibootmgr
+ucf

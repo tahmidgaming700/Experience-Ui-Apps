@@ -1,0 +1,11 @@
+[Unit]
+Description=Load the Broadcom wl Wi-Fi driver for a chip no in-kernel driver handles
+Documentation=file:/usr/share/altura/drivers/broadcom-wl.txt
+# started by /usr/lib/udev/rules.d/70-altura-broadcom-wl.rules; only when the image has wl.ko
+ConditionPathExists=/usr/share/altura/drivers/broadcom-wl.ids
+After=systemd-udev-trigger.service systemd-modules-load.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/altura/altura-broadcom-wl

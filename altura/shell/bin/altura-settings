@@ -1,5 +1,10 @@
 #!/bin/sh
 # Altura OS: altura-settings (see /usr/share/doc/altura-shell/README.md)
+#   altura-settings [--page=NAME]     open Settings (or raise it and switch to page NAME)
+#   altura-settings --session-helpers start swayidle/wlsunset and apply display modes (at sign-in)
 PYTHONPATH="${ALTURA_SHELL_LIB:-/usr/lib/altura-shell}${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONPATH
+if [ "${1:-}" = "--session-helpers" ]; then
+  exec "${ALTURA_PYTHON:-python3}" -c 'import sys; from altura_shell.sysconf.sessionhelpers import main; sys.exit(main())'
+fi
 exec "${ALTURA_PYTHON:-python3}" -c 'import sys; from altura_shell.settings_app import main; sys.exit(main())' "$@"

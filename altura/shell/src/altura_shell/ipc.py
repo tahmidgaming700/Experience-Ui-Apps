@@ -5,7 +5,8 @@ import socket
 import stat
 
 COMMANDS = ("ping", "toggle-start", "show-start", "hide-start", "toggle-quick-settings",
-            "toggle-calendar", "toggle-notifications", "show-desktop", "reload", "version", "quit")
+            "show-wifi", "show-bluetooth", "toggle-calendar", "toggle-notifications", "show-desktop",
+            "reload", "version", "quit")
 
 
 def runtime_dir(env=None, tmp="/tmp"):

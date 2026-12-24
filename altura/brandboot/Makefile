@@ -20,6 +20,7 @@ THEME_DIR := /usr/share/plymouth/themes/altura-glass
 LIBEXEC := /usr/libexec/altura
 SHARE := /usr/share/altura/brandboot
 UNIT_DIR := /usr/lib/systemd/system
+POLKIT_DIR := /usr/share/polkit-1/actions
 IRFS := /usr/share/initramfs-tools
 
 WARN := -std=c11 -Wall -Wextra -Werror
@@ -44,7 +45,7 @@ $(BIN): src/altura-brandglass.c
 $(STATIC_STAMP): $(BIN) $(MARK)
 	rm -rf $(BUILD)/static $(BUILD)/static-out
 	mkdir -p $(BUILD)/static-out
-	$(BIN) --quiet --no-bgrt --bgrt-dir /nonexistent --dmi-dir /nonexistent --drm-dir /nonexistent \
+	$(BIN) --quiet --no-bgrt --no-user-logo --no-name --bgrt-dir /nonexistent --dmi-dir /nonexistent --drm-dir /nonexistent \
 		--fb-dir /nonexistent --fallback $(MARK) --width 1280 --height 720 --frames 12 \
 		--out-dir $(BUILD)/static-out
 	mv $(BUILD)/static-out/plymouth $(BUILD)/static
@@ -55,9 +56,11 @@ $(STATIC_STAMP): $(BIN) $(MARK)
 install: all
 	install -d $(DESTDIR)$(LIBEXEC) $(DESTDIR)$(SHARE) $(DESTDIR)$(THEME_DIR)/static \
 		$(DESTDIR)$(UNIT_DIR) $(DESTDIR)$(IRFS)/hooks $(DESTDIR)$(IRFS)/scripts/init-top \
-		$(DESTDIR)$(IRFS)/scripts/init-premount $(DESTDIR)/usr/share/doc/altura-brandboot
+		$(DESTDIR)$(IRFS)/scripts/init-premount $(DESTDIR)/usr/share/doc/altura-brandboot $(DESTDIR)$(POLKIT_DIR)
 	install -m 0755 $(BIN) $(DESTDIR)$(LIBEXEC)/altura-brandglass
 	install -m 0755 libexec/altura-splash-label $(DESTDIR)$(LIBEXEC)/altura-splash-label
+	install -m 0755 libexec/altura-set-boot-logo $(DESTDIR)$(LIBEXEC)/altura-set-boot-logo
+	install -m 0644 data/org.altura.bootlogo.policy $(DESTDIR)$(POLKIT_DIR)/org.altura.bootlogo.policy
 	install -m 0644 $(MARK) $(DESTDIR)$(SHARE)/altura-mark.png
 	install -m 0755 install-hook.sh $(DESTDIR)$(SHARE)/install-hook.sh
 	install -m 0644 plymouth/altura-glass.plymouth plymouth/altura-glass.script $(DESTDIR)$(THEME_DIR)/

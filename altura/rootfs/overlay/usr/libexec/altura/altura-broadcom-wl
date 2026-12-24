@@ -1,0 +1,105 @@
+#!/bin/sh
+# Altura OS: load the Broadcom "wl" Wi-Fi driver, as a fallback, for a Broadcom Wi-Fi chip that no
+# in-kernel driver handles (for example the BCM43142, PCI 14e4:4365, which only wl supports).
+#
+# Started by altura-broadcom-wl.service (udev rule 70-altura-broadcom-wl.rules). For every PCI
+# device with vendor 0x14e4, class 0x0280xx and an ID listed in broadcom-wl.ids it waits up to
+# ALTURA_WL_WAIT seconds (default 20) for an in-kernel driver (b43, brcmsmac, brcmfmac) to create
+# a Wi-Fi interface (an ieee80211 phy below the device). Only if none appears does it unbind the
+# device from the driver holding it without a Wi-Fi interface (usually bcma-pci-bridge: bcma
+# claims the chip but no core driver supports it) and load wl. Other devices are not touched,
+# and no module is blacklisted or unloaded.
+# Kernel arguments: altura.wl=off (never load wl), altura.wl=force (use wl for every listed chip,
+# even one that an in-kernel driver handles).
+# Result: one line per device in /run/altura/broadcom-wl and in the journal.
+# Test hooks: ALTURA_SYSFS, ALTURA_CMDLINE, ALTURA_RUN_DIR, ALTURA_WL_IDS, ALTURA_MODPROBE.
+set -u
+SYS=${ALTURA_SYSFS:-/sys}
+CMDLINE=${ALTURA_CMDLINE:-/proc/cmdline}
+RUN=${ALTURA_RUN_DIR:-/run/altura}
+IDS=${ALTURA_WL_IDS:-/usr/share/altura/drivers/broadcom-wl.ids}
+MODPROBE=${ALTURA_MODPROBE:-modprobe}
+WAIT=${ALTURA_WL_WAIT:-20}
+
+log() { echo "altura-broadcom-wl: $*"; }
+
+mode=auto
+case " $(cat "$CMDLINE" 2>/dev/null) " in
+	*" altura.wl=off "*) mode=off ;;
+	*" altura.wl=force "*) mode=force ;;
+esac
+if [ "$mode" = off ]; then
+	log "disabled by the kernel argument altura.wl=off"
+	exit 0
+fi
+[ -r "$IDS" ] || { log "no device list $IDS"; exit 0; }
+
+listed() { # listed <vendor:device>
+	grep -v '^#' "$IDS" | grep -qix "$1"
+}
+has_wifi() { # has_wifi <sysfs device dir>: an ieee80211 phy somewhere below the device
+	[ -n "$(find "$1/" -maxdepth 4 -type d -path '*/ieee80211/phy*' 2>/dev/null | head -n1)" ]
+}
+driver_of() {
+	if [ -e "$1/driver" ]; then basename "$(readlink "$1/driver")"; fi
+}
+
+# the listed Broadcom Wi-Fi devices
+devs=
+for d in "$SYS"/bus/pci/devices/*; do
+	[ -r "$d/vendor" ] || continue
+	[ "$(cat "$d/vendor")" = 0x14e4 ] || continue
+	case "$(cat "$d/class")" in 0x0280*) ;; *) continue ;; esac
+	id="14e4:$(sed 's/^0x//' "$d/device")"
+	if listed "$id"; then
+		devs="$devs $d"
+	else
+		log "$(basename "$d") ($id): not in the wl list, left to the in-kernel drivers"
+	fi
+done
+[ -n "$devs" ] || exit 0
+
+# give the in-kernel drivers time to create their Wi-Fi interface
+if [ "$mode" = auto ]; then
+	t=0
+	while [ "$t" -lt "$WAIT" ]; do
+		pending=0
+		for d in $devs; do has_wifi "$d" || pending=1; done
+		[ "$pending" = 1 ] || break
+		sleep 1
+		t=$((t + 1))
+	done
+fi
+
+mkdir -p "$RUN"
+: > "$RUN/broadcom-wl.tmp"
+loaded=0
+for d in $devs; do
+	addr=$(basename "$d")
+	id="14e4:$(sed 's/^0x//' "$d/device")"
+	drv=$(driver_of "$d")
+	if [ "$drv" = wl ]; then
+		msg="device=$addr id=$id driver=wl action=none"
+	elif [ "$mode" = auto ] && has_wifi "$d"; then
+		msg="device=$addr id=$id driver=${drv:-none} action=none reason=in-kernel-driver-works"
+	else
+		if [ -n "$drv" ]; then
+			echo "$addr" > "$d/driver/unbind" || log "$addr: could not unbind from $drv"
+		fi
+		if [ "$loaded" = 0 ]; then
+			if "$MODPROBE" wl; then loaded=1; else loaded=failed; fi
+		fi
+		if [ "$loaded" = 1 ] && [ ! -e "$d/driver" ] && [ -e "$SYS/bus/pci/drivers/wl/bind" ]; then
+			echo "$addr" > "$SYS/bus/pci/drivers/wl/bind" 2>/dev/null || true
+		fi
+		if [ "$loaded" = 1 ]; then
+			msg="device=$addr id=$id previous_driver=${drv:-none} action=wl-loaded"
+		else
+			msg="device=$addr id=$id previous_driver=${drv:-none} action=wl-failed"
+		fi
+	fi
+	log "$msg"
+	echo "$msg" >> "$RUN/broadcom-wl.tmp"
+done
+mv -f "$RUN/broadcom-wl.tmp" "$RUN/broadcom-wl"
+exit 0

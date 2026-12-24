@@ -254,7 +254,9 @@ class ScriptsAndModulesTests(unittest.TestCase):
         env = dict(os.environ, ALTURA_SHELL_LIB=os.path.join(SHELL, "src"), ALTURA_PYTHON=sys.executable)
         p = subprocess.run([os.path.join(SHELL, "bin", "altura-shellctl"), "--version"], env=env,
                            capture_output=True, text=True, timeout=30)
-        self.assertEqual((p.returncode, p.stdout.strip()), (0, "1.0"))
+        with open(os.path.join(REPO, "altura", "VERSION"), encoding="utf-8") as fh:
+            version = fh.read().strip()
+        self.assertEqual((p.returncode, p.stdout.strip()), (0, version))
         p = subprocess.run([os.path.join(SHELL, "bin", "altura-shellctl"), "power", "dance"], env=env,
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(p.returncode, 2)

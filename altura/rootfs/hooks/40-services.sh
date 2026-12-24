@@ -5,7 +5,21 @@ systemctl set-default graphical.target
 systemctl enable greetd.service
 # greetd owns tty7 via its own config; no getty is needed on tty1 for the desktop
 systemctl enable NetworkManager.service bluetooth.service cups.service cups-browsed.service avahi-daemon.service
-systemctl enable altura-boottest.service altura-live-installer.service
+systemctl enable altura-boottest.service altura-live-installer.service altura-rfkill-check.service
+# Wi-Fi on in NetworkManager's saved state (live session and the first boot of installed
+# systems); the user's later choice is kept in the same file. No rfkill state is saved in the
+# image (hooks/90-cleanup.sh), so systemd-rfkill restores no block on the first boot.
+mkdir -p /var/lib/NetworkManager
+cat > /var/lib/NetworkManager/NetworkManager.state <<'NMSTATE'
+[main]
+NetworkingEnabled=true
+WirelessEnabled=true
+WWANEnabled=true
+NMSTATE
+# The Broadcom wl fallback (altura-broadcom-wl.service) is started by its udev rule only.
+if [ -f /usr/share/altura/drivers/broadcom-wl.ids ]; then
+	test -f /lib/udev/rules.d/70-altura-broadcom-wl.rules || test -f /usr/lib/udev/rules.d/70-altura-broadcom-wl.rules
+fi
 # The brand boot splash: theme, units (the initramfs is rebuilt once at the end of the build)
 sh /usr/share/altura/brandboot/install-hook.sh --no-initramfs
 test "$(plymouth-set-default-theme)" = altura-glass

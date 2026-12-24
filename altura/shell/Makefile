@@ -57,6 +57,10 @@ install:
 	  $(INSTALL) -D -m 0644 $(BRANDING)/altura-mark-$$s.png $(SHARE)/icons/hicolor/$${s}x$${s}/apps/altura.png; done
 	$(INSTALL) -D -m 0644 $(BRANDING)/altura-mark.svg $(ALTSHARE)/branding/altura-mark.svg
 	$(INSTALL) -D -m 0644 $(BRANDING)/palette.json $(ALTSHARE)/branding/palette.json
+	# Settings: privileged helper (run through pkexec only) and its polkit action
+	$(INSTALL) -D -m 0755 $(TOP)/bin/altura-settings-helper $(DESTDIR)$(PREFIX)/libexec/altura/altura-settings-helper
+	$(INSTALL) -D -m 0644 $(TOP)/data/polkit/os.altura.settings.policy \
+	  $(SHARE)/polkit-1/actions/os.altura.settings.policy
 	$(INSTALL) -D -m 0644 $(TOP)/README.md $(SHARE)/doc/altura-shell/README.md
 
 check:

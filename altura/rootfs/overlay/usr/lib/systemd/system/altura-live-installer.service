@@ -1,7 +1,7 @@
 [Unit]
 Description=Start the Altura OS installer in the live session (only with the kernel argument altura.install=1)
 ConditionKernelCommandLine=altura.install=1
-ConditionPathExists=/usr/bin/calamares
+ConditionPathExists=/usr/bin/altura-installer
 After=greetd.service
 
 [Service]

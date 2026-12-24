@@ -22,6 +22,8 @@ if grep -rqs 'Check-Valid-Until' /etc/apt/apt.conf /etc/apt/apt.conf.d; then
 fi
 rm -rf /var/log/journal/* /var/tmp/* /root/.cache
 find /var/log -type f -exec truncate -s 0 {} +
+# no saved radio (rfkill) state: Wi-Fi and Bluetooth start unblocked on the first boot
+rm -rf /var/lib/systemd/rfkill
 rm -f /var/lib/dbus/machine-id
 : > /etc/machine-id
 rm -f /etc/ssh/ssh_host_*
