@@ -1,0 +1,92 @@
+#!/bin/bash
+# Altura OS Mobile (Y9): altura-y9-boot-ok.service.
+# Normal mode: waits until altura-mobile-session.service has been active for 90 s without a
+# restart (gives up after 15 min: the boot counter then stays and the next boot is safe mode).
+# Safe mode: runs right after multi-user.
+# Then: <store>/altura/state/boot-count = 0, and, if /dev/hw_bfm exists, sends the boot-success
+# stage like Android does (ioctl BFMR_SET_BOOT_STAGE 0x40044207, value 0x7FFFFFFF). That ioctl
+# is UNVERIFIED on this phone: the result is logged, and a failure is not fatal.
+set -uo pipefail
+export AY_PROG=boot-ok
+LIBEXEC=${ALTURA_Y9_LIBEXEC:-/usr/libexec/altura-y9}
+# shellcheck source=/dev/null
+. "$LIBEXEC/common.sh"
+SYSTEMCTL=${ALTURA_Y9_SYSTEMCTL:-systemctl}
+UP_SECONDS=${ALTURA_Y9_BOOTOK_UP:-90}
+GIVE_UP=${ALTURA_Y9_BOOTOK_GIVEUP:-900}
+STEP=${ALTURA_Y9_BOOTOK_STEP:-5}
+BFM=${ALTURA_Y9_BFM_DEV:-/dev/hw_bfm}
+PYTHON=${ALTURA_Y9_PYTHON:-python3}
+
+ay_load_bootenv || { ay_log "no boot.env: nothing to do"; exit 0; }
+logf=""
+if [ -n "${ALTURA_LOGDIR:-}" ] && [ -d "$AY_ROOT$ALTURA_LOGDIR" ]; then
+	logf=$AY_ROOT$ALTURA_LOGDIR/boot-ok.txt
+fi
+note() {
+	ay_log "$*"
+	if [ -n "$logf" ]; then
+		printf '%s %s\n' "$(date -u +%Y%m%dT%H%M%SZ)" "$*" >> "$logf" 2>/dev/null || true
+	fi
+}
+
+if [ "${ALTURA_BOOT_MODE:-normal}" != safe ]; then
+	waited=0
+	up=0
+	last_pid=""
+	while :; do
+		if [ "$($SYSTEMCTL is-active altura-mobile-session.service 2>/dev/null)" = active ]; then
+			pid=$($SYSTEMCTL show -p MainPID --value altura-mobile-session.service 2>/dev/null)
+			if [ -n "$last_pid" ] && [ "$pid" != "$last_pid" ]; then
+				up=0
+			fi
+			last_pid=$pid
+			up=$((up + STEP))
+		else
+			up=0
+			last_pid=""
+		fi
+		[ "$up" -ge "$UP_SECONDS" ] && break
+		if [ "$waited" -ge "$GIVE_UP" ]; then
+			note "the session did not stay up for ${UP_SECONDS} s within ${GIVE_UP} s: boot-count kept"
+			exit 0
+		fi
+		sleep "$STEP"
+		waited=$((waited + STEP))
+	done
+	note "session up for ${UP_SECONDS} s"
+fi
+
+if [ -n "${ALTURA_STORE:-}" ] && [ -d "$AY_ROOT$ALTURA_STORE/altura/state" ]; then
+	f=$AY_ROOT$ALTURA_STORE/altura/state/boot-count
+	if printf '0\n' > "$f.tmp" && mv -f "$f.tmp" "$f"; then
+		sync -f "$f" 2>/dev/null || sync
+		note "boot-count reset to 0"
+	else
+		note "could not reset boot-count"
+	fi
+else
+	note "no writable store state dir: boot-count not reset"
+fi
+
+if [ -e "$BFM" ]; then
+	if out=$("$PYTHON" - "$BFM" 2>&1 <<'PY'
+import fcntl, os, struct, sys
+BFMR_SET_BOOT_STAGE = 0x40044207
+STAGE_BOOT_SUCCESS = 0x7FFFFFFF
+fd = os.open(sys.argv[1], os.O_RDWR)
+try:
+    fcntl.ioctl(fd, BFMR_SET_BOOT_STAGE, struct.pack("<I", STAGE_BOOT_SUCCESS))
+finally:
+    os.close(fd)
+print("ok")
+PY
+	); then
+		note "BFM boot-success stage sent ($out) [UNVERIFIED effect]"
+	else
+		note "BFM boot-success ioctl failed (not fatal): $(printf '%s' "$out" | tail -n1)"
+	fi
+else
+	note "$BFM not present: BFM stage not sent"
+fi
+exit 0

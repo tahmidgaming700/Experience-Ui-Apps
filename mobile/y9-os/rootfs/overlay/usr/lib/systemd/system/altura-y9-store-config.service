@@ -1,0 +1,16 @@
+[Unit]
+Description=Altura OS Mobile: copy store config (session, usb) and the wipe banner to /run/altura
+Documentation=file:///usr/share/doc/altura-y9/README
+DefaultDependencies=no
+ConditionPathExists=/run/altura/boot.env
+After=systemd-remount-fs.service
+Before=sysinit.target shutdown.target altura-mobile-session.service altura-y9-usbnet.service
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/altura-y9/store-config
+
+[Install]
+WantedBy=sysinit.target

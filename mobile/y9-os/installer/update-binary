@@ -1,0 +1,911 @@
+#!/sbin/sh
+# shellcheck shell=sh
+#
+# Altura OS Mobile for the Huawei Y9 2019 (JKM), version 1.0, experimental.
+# TWRP installer. Args: $1 = recovery API version, $2 = command pipe fd, $3 = zip path.
+# One script for four zips; the file altura/mode inside the zip says what it does:
+#
+#   install     checks; full backup of the kernel partition; rootfs.img, home.img (only if it
+#               is not there yet), the Altura OS kernel, the restore kit and an initial password
+#               into /data/altura/; then, LAST, the Altura OS kernel into the kernel partition.
+#   to-android  writes the saved Android kernel (a full 25,165,824-byte dump) back.
+#   to-altura   writes the saved Altura OS kernel.
+#   remove      writes the Android kernel back, then deletes the Altura files (keeps backups).
+#
+# It writes ONLY: the partition named exactly "kernel" (or "kernel_a"), files below
+# /data/altura/ and, if a microSD card is mounted, backup files below
+# <microSD>/Download/ExperienceUpdates/ (never over an existing file). Every other partition is
+# only read, and only these: vendor (read-only mount, for the VNDK check) and the recovery
+# partitions named in recovery_table() (first bytes hashed). It never formats, wipes, repartitions,
+# resizes, reboots or changes a property, and it never opens Android's own files in /data.
+# Nobody has run it on a phone.
+#
+# The EXP_TEST_* variables exist only for the off-device tests (tests/y9os/test_installer.py),
+# which run this script against files instead of block devices. TWRP never sets them.
+# ALTURA_PC_INSTALL=1 is set only by the PC script (pc/altura-y9-pc.sh, which runs this file
+# through adb in TWRP): manifest.json then says "installer": "pc", and with
+# ALTURA_PC_DEFER_KERNEL=1 the kernel partition is left for the PC script to write.
+OUTFD="$2"
+ZIP="$3"
+
+BYNAME_DIRS="${EXP_TEST_BYNAME_DIRS:-/dev/block/by-name /dev/block/bootdevice/by-name}"
+VENDOR_DIR="${EXP_TEST_VENDOR_DIR:-/vendor}"
+TMP_DIR="${EXP_TEST_TMP_DIR:-/tmp}"
+DT_DIR="${EXP_TEST_DT_DIR:-/proc/device-tree}"
+SD_DIR="${EXP_TEST_SD_DIR:-/external_sd}"
+MOUNTS="${EXP_TEST_MOUNTS:-/proc/mounts}"
+DROP_CACHES="${EXP_TEST_DROP_CACHES:-/proc/sys/vm/drop_caches}"
+BATTERY="${EXP_TEST_BATTERY:-/sys/class/power_supply/Battery/capacity}"
+DATA_DIR="${EXP_TEST_DATA_DIR:-/data}"
+STORE="$DATA_DIR/altura"
+INCOMING="$STORE/.incoming"
+BK_DIR="$SD_DIR/Download/ExperienceUpdates"
+KERN_PART_BYTES=25165824
+GIB=1073741824
+# The whole kernel partition as shipped in JKM-LGRP2-OVS 9.1.0.373 (update-binary-pixelos14).
+STOCK_KERNEL_SHA256="${EXP_TEST_STOCK_KERNEL_SHA256:-67af454fe8402a9bed93adde38a8e60cdfda3020170cb2121655e8449f55bac7}"
+
+ui_print() { echo "ui_print $1" >> "/proc/self/fd/$OUTFD"; echo "ui_print" >> "/proc/self/fd/$OUTFD"; }
+progress()     { echo "progress $1 0" >> "/proc/self/fd/$OUTFD"; }
+set_progress() { echo "set_progress $1" >> "/proc/self/fd/$OUTFD"; }
+
+# The installer's temporary folder goes on every exit, success or failure. Only this exact
+# path is ever removed with rm -rf.
+cleanup_incoming() {
+    case "$INCOMING" in
+        /*/altura/.incoming) rm -rf "$INCOMING" ;;
+    esac
+}
+trap cleanup_incoming EXIT
+abort() {
+    cleanup_incoming
+    ui_print " "
+    ui_print "ERROR: $1"
+    exit 1
+}
+
+# --- helpers -----------------------------------------------------------------------------------
+part() {
+    for d in $BYNAME_DIRS; do
+        [ -e "$d/$1" ] && { readlink -f "$d/$1"; return 0; }
+    done
+    return 0
+}
+size_of() {
+    s="$(blockdev --getsize64 "$1" 2>/dev/null)"
+    case "$s" in ''|*[!0-9]*) echo "" ;; *) echo "$s" ;; esac
+}
+file_size() { wc -c < "$1" 2>/dev/null | tr -d ' '; }
+sha_of() { head -c "$2" "$1" | sha256sum | cut -d' ' -f1; }
+file_sha() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+bytes_ge() { awk -v a="$1" -v b="$2" 'BEGIN { exit !(a + 0 >= b + 0) }'; }
+prop_of() { grep -m1 "^$1=" "$2" 2>/dev/null | cut -d= -f2 | tr -d ' \r'; }
+drop_caches() { { echo 3 > "$DROP_CACHES"; } 2>/dev/null || ui_print "(could not drop the page cache)"; }
+short() { echo "$1" | cut -c1-12; }
+zip_size() { unzip -l "$1" "$2" 2>/dev/null | awk -v n="$2" '$NF==n{print $1; exit}'; }
+
+# Fields of build.json (make-zips.py writes one entry per line).
+BUILD_JSON="$TMP_DIR/altura-build.json"
+bj_num() { grep -m1 "\"$1\":" "$BUILD_JSON" | sed -n "s/.*\"$2\": *\([0-9][0-9]*\).*/\1/p"; }
+bj_str() { grep -m1 "\"$1\":" "$BUILD_JSON" | sed -n "s/.*\"$2\": *\"\([^\"]*\)\".*/\1/p"; }
+# The sha256 of a manifest.json entry (this installer writes one entry per line).
+man_sha() { grep -m1 "\"$1\":" "$STORE/manifest.json" 2>/dev/null | sed -n 's/.*"sha256": *"\([0-9a-f]\{64\}\)".*/\1/p'; }
+
+# Boot-image length from the header at offset $2 (0 or 4096) of $1, design section 4.1:
+# page * (1 + pages(kernel) + pages(ramdisk) + pages(second) [+ pages(recovery_dtbo), v1]),
+# plus the offset. Empty if there is no v0/v1 header there.
+hdr_len() {
+    [ "$(head -c $(($2 + 8)) "$1" 2>/dev/null | tail -c 8)" = "ANDROID!" ] || return 0
+    # shellcheck disable=SC2046
+    set -- "$1" "$2" $(od -v -A n -t u4 -j $(($2 + 8)) -N 36 "$1" 2>/dev/null)
+    [ "$#" = 11 ] || return 0
+    hl_k="$3"; hl_r="$5"; hl_s="$7"; hl_p="${10}"; hl_v="${11}"
+    hl_d=0
+    if [ "$hl_v" = 1 ]; then
+        hl_d="$(od -v -A n -t u4 -j $(($2 + 1632)) -N 4 "$1" 2>/dev/null | tr -d ' ')"
+    elif [ "$hl_v" != 0 ]; then
+        return 0
+    fi
+    case "$hl_p" in 2048|4096|8192|16384) ;; *) return 0 ;; esac
+    case "$hl_d" in ''|*[!0-9]*) return 0 ;; esac
+    awk -v o="$2" -v p="$hl_p" -v k="$hl_k" -v r="$hl_r" -v s="$hl_s" -v d="$hl_d" '
+        function pg(x) { return int((x + p - 1) / p) }
+        BEGIN { printf "%d\n", o + p * (1 + pg(k) + pg(r) + pg(s) + pg(d)) }'
+}
+img_len() {
+    n="$(hdr_len "$1" 0)"
+    [ -n "$n" ] || n="$(hdr_len "$1" 4096)"
+    echo "$n"
+}
+
+# Known kernels (section 4.1): kind, bytes hashed from the start, sha256. stock = the whole
+# partition; the others = the boot-image length from their own header.
+kernel_table() {
+    if [ -n "${EXP_TEST_KERNEL_TABLE:-}" ]; then cat "$EXP_TEST_KERNEL_TABLE"; return 0; fi
+    cat <<'EOF'
+iceows-pm 13094912 9179d72694d314530bfe73adeac4cfecfe0f578d90fa73fb931d1369ef1feccb
+iceows 13094912 06b102be7b3a0fa9458e566d0239e1368f53acdaaa94747ea3338503374b9238
+altura-1.0 13094912 3dca29b2d7c08d68c70c5943b52afd80613dec4fd09c598128f55188e1924a56
+EOF
+}
+
+# Known recovery images: name, bytes hashed from the start of the partition, sha256. Every
+# Internet Recovery image ever published in the release jkm-lx2-internet-recovery (the asset
+# was replaced six times between 2026-12-16 and 2026-12-20; the sizes and sha256 are those the
+# publishing runs printed), the two published ExperienceTWRP images (release twrp-jkm-lx2), the
+# ExperienceRecovery of jkm-lx2-personal-pe12.1, and the stock images of JKM 9.1.0.373.
+recovery_table() {
+    if [ -n "${EXP_TEST_RECOVERY_TABLE:-}" ]; then cat "$EXP_TEST_RECOVERY_TABLE"; return 0; fi
+    cat <<'EOF'
+internet-recovery 24436736 c57b8214ece1094e881b149a37edbc201c962429ca50be34999348188e5567b2
+internet-recovery 24408064 89342ac79736bc846eeb524b6a99f52b203b440e40a91787afacd691446342f9
+internet-recovery 24399872 4c83d6348983b3da95a9da76f3fc840f9c4e66bfe2c92d28b63630f0f6cb43e6
+internet-recovery 24393728 07b7c660f3d72003383c77b148e226ab6c542c299afd4418d86fedab415040ad
+internet-recovery 24172544 f719868ab63a08103b3c8f74a2500758eb27519003660df7f74b6ef5c4df2551
+internet-recovery 24168448 d3dba9e9cd88e27e360dd8b2f8560976c36722a79b305fa9fdab54e72e500647
+experience-twrp 16238592 d5784d562e001e79dd484a0a3d5f783d1ecbdd940d2eb0839fd2e38538d7967b
+experience-twrp 16209920 c6822cc9747b733812faddd199a045251ea324c3c4fbd5fbcde5ca38b18c95ce
+experience-recovery-pe12.1 16392192 5d80ae6bceb7fd70f58436d5d641387772a5b404446c9f260e568c9af0de883c
+stock 33554432 0d50aafaab5272b9970fcd6458a5459e03528e479905d8a179cdbec97fd92cc9
+stock 16777216 90026949fc7bef8ef661888ce0513071b891c8fbcf1d91836e457ad55d501733
+EOF
+}
+# The name of what a recovery partition holds (read only), "missing" or "unknown".
+recovery_name() {
+    rn_p="$(part "$1")"
+    [ -n "$rn_p" ] || rn_p="$(part "$1_a")"
+    [ -n "$rn_p" ] || { echo missing; return 0; }
+    rn_sz="$(size_of "$rn_p")"
+    [ -n "$rn_sz" ] || { echo unknown; return 0; }
+    recovery_table > "$TMP_DIR/altura-recovery-table"
+    rn_found=unknown
+    while read -r rn_name rn_n rn_sha; do
+        [ -n "$rn_sha" ] || continue
+        [ "$rn_n" -le "$rn_sz" ] || continue
+        if [ "$(sha_of "$rn_p" "$rn_n")" = "$rn_sha" ]; then rn_found="$rn_name"; break; fi
+    done < "$TMP_DIR/altura-recovery-table"
+    echo "$rn_found"
+}
+
+# Shown when eRecovery is not Internet Recovery.
+ir_install_help() {
+    ui_print " "
+    ui_print "How to install Internet Recovery first:"
+    ui_print " 1. On a computer, open the release"
+    ui_print "    jkm-lx2-internet-recovery of"
+    ui_print "    github.com/tahmidgaming700/Experience-Ui-Apps"
+    ui_print "    and download InternetRecovery-jkm-lx2.img"
+    ui_print "    and SHA256SUMS. Check: sha256sum -c SHA256SUMS"
+    ui_print " 2. Save your current eRecovery first: in TWRP,"
+    ui_print "    Backup, tick eRecovery ramdisk, to the microSD."
+    ui_print " 3. Phone off; hold Volume Down and plug in USB"
+    ui_print "    (fastboot mode). On the computer run exactly:"
+    ui_print "    fastboot flash erecovery_ramdisk InternetRecovery-jkm-lx2.img"
+    ui_print "    fastboot reboot"
+    ui_print " 4. Its release notes have the full steps and"
+    ui_print "    how to go back. Then run this zip again."
+}
+
+# The kernel partition: named exactly kernel (or kernel_a), exactly 25,165,824 bytes, holding a
+# boot image (ANDROID! at 0, or at 4096 after the maker's header). Sets KERN.
+find_kernel() {
+    k1="$(part kernel)"
+    k2="$(part kernel_a)"
+    if [ -n "$k1" ] && [ -n "$k2" ]; then
+        abort "both kernel and kernel_a exist; this is not the expected phone layout. Nothing was written."
+    fi
+    KERN="$k1"
+    [ -n "$KERN" ] || KERN="$k2"
+    [ -n "$KERN" ] || abort "no partition named kernel (by-name/kernel). Nothing was written."
+    case "$KERN" in *recovery*) abort "the kernel name points at $KERN. Nothing was written." ;; esac
+    KB="$(size_of "$KERN")"
+    [ "$KB" = "$KERN_PART_BYTES" ] \
+        || abort "the kernel partition is '${KB:-unreadable}' bytes, not exactly $KERN_PART_BYTES. Never repartition or resize it. Nothing was written."
+    if [ "$(head -c 8 "$KERN" 2>/dev/null)" != "ANDROID!" ] && [ "$(head -c 4104 "$KERN" 2>/dev/null | tail -c 8)" != "ANDROID!" ]; then
+        abort "$KERN does not hold an Android boot image (no ANDROID! at offset 0 or 4096). Nothing was written."
+    fi
+    ui_print "Kernel partition: $KERN ($KB bytes)"
+}
+
+# What the kernel partition holds now. Sets KKIND, CUR_FULL (sha256 of the whole partition),
+# CUR_N (boot-image length) and CUR_NSHA. $1 = the sha256 of the Altura OS kernel image in this
+# zip or in the store (may be empty), $2 = its size.
+identify_kernel() {
+    CUR_FULL="$(sha_of "$KERN" "$KERN_PART_BYTES")"
+    CUR_N="$(img_len "$KERN")"
+    CUR_NSHA=""
+    [ -n "$CUR_N" ] && CUR_NSHA="$(sha_of "$KERN" "$CUR_N")"
+    KKIND=unknown
+    if [ "$CUR_FULL" = "$STOCK_KERNEL_SHA256" ]; then KKIND=stock; return 0; fi
+    if [ -n "$1" ] && [ -n "$2" ] && [ "$(sha_of "$KERN" "$2")" = "$1" ]; then KKIND=altura-os; return 0; fi
+    kernel_table > "$TMP_DIR/altura-kernel-table"
+    while read -r ik_kind ik_n ik_sha; do
+        [ -n "$ik_sha" ] || continue
+        if [ "$ik_n" = "$CUR_N" ] && [ "$CUR_NSHA" = "$ik_sha" ]; then KKIND="$ik_kind"; return 0; fi
+    done < "$TMP_DIR/altura-kernel-table"
+    # Another Altura OS build: its kernel release string is in the (gzip) kernel payload.
+    if [ -n "$CUR_N" ]; then
+        ik_off=0
+        [ "$(head -c 8 "$KERN" 2>/dev/null)" = "ANDROID!" ] || ik_off=4096
+        ik_page="$(od -v -A n -t u4 -j $((ik_off + 36)) -N 4 "$KERN" 2>/dev/null | tr -d ' ')"
+        ik_ksz="$(od -v -A n -t u4 -j $((ik_off + 8)) -N 4 "$KERN" 2>/dev/null | tr -d ' ')"
+        if [ -n "$ik_page" ] && [ -n "$ik_ksz" ]; then
+            if head -c $((ik_off + ik_page + ik_ksz)) "$KERN" | tail -c "$ik_ksz" | gunzip -c 2>/dev/null | grep -a -q -- '-altura-os'; then
+                KKIND=altura-os
+            fi
+        fi
+    fi
+    return 0
+}
+
+# A full kernel dump in the store is usable if it is 25,165,824 bytes and matches its .sha256
+# (and manifest.json when that names it). Prints its sha256, or nothing.
+android_img_sha() {
+    a="$STORE/kernels/android.img"
+    if [ ! -f "$a" ] || [ ! -f "$a.sha256" ]; then return 0; fi
+    [ "$(file_size "$a")" = "$KERN_PART_BYTES" ] || return 0
+    want="$(cut -d' ' -f1 < "$a.sha256")"
+    m="$(man_sha kernels/android.img)"
+    [ -z "$m" ] || [ "$m" = "$want" ] || return 0
+    [ "$(file_sha "$a")" = "$want" ] && echo "$want"
+    return 0
+}
+altura_img_sha() {
+    a="$STORE/kernels/altura.img"
+    if [ ! -f "$a" ] || [ ! -f "$a.sha256" ]; then return 0; fi
+    want="$(cut -d' ' -f1 < "$a.sha256")"
+    m="$(man_sha kernels/altura.img)"
+    [ -z "$m" ] || [ "$m" = "$want" ] || return 0
+    [ "$(file_sha "$a")" = "$want" ] && echo "$want"
+    return 0
+}
+
+# Writes $1 ($2 bytes, sha256 $3) to the kernel partition and reads it back after dropping the
+# page cache. Returns 0 only if the read-back matches.
+write_kernel() {
+    dd if="$1" of="$KERN" bs=1048576 conv=notrunc,fsync 2>/dev/null
+    sync
+    blockdev --flushbufs "$KERN" 2>/dev/null
+    drop_caches
+    [ "$(sha_of "$KERN" "$2")" = "$3" ]
+}
+# Write, one rewrite on a mismatch, then put the previous image ($4, $5 bytes, sha256 $6) back.
+switch_kernel() {
+    if write_kernel "$1" "$2" "$3"; then return 0; fi
+    ui_print "The kernel write did not verify; writing it once more..."
+    if write_kernel "$1" "$2" "$3"; then return 0; fi
+    ui_print " "
+    ui_print "ERROR: the kernel partition does not verify."
+    ui_print "Writing the previous kernel back..."
+    if write_kernel "$4" "$5" "$6"; then
+        abort "the new kernel could not be written; the previous kernel is back (verified). Do not reboot until you have read this. Try the zip again."
+    fi
+    ui_print "!! The previous kernel could not be written back."
+    ui_print "!! Do NOT reboot. Try this zip again now."
+    restore_help
+    abort "the kernel partition holds neither kernel."
+}
+restore_help() {
+    ui_print "To go back to Android:"
+    ui_print " - TWRP: Install > /data/altura/to-android.zip"
+    ui_print " - or a computer with fastboot (phone off, hold"
+    ui_print "   Volume Down, plug in USB):"
+    ui_print "   fastboot flash kernel <your kernel backup .img>"
+    ui_print "   (backup/ in /data/altura, or Download/"
+    ui_print "   ExperienceUpdates on the microSD card)."
+    ui_print "Never repartition or resize the kernel partition."
+}
+
+# Full, verified dump of the kernel partition into the store (and to the microSD card when one
+# is mounted with room). Never over an existing file. Sets BACKUP (the store copy) and SD_COPY.
+SD_COPY=""
+backup_kernel() {
+    STAMP="$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null)"
+    [ -n "$STAMP" ] || STAMP=nodate
+    mkdir -p "$STORE/backup" || abort "cannot create $STORE/backup. Nothing was written to the phone."
+    base="kernel-$KKIND-$STAMP"
+    [ -e "$STORE/backup/$base.img" ] && base="$base-$(short "$CUR_FULL")"
+    BACKUP="$STORE/backup/$base.img"
+    for f in "$BACKUP" "$BACKUP.sha256" "$STORE/backup/$base.txt"; do
+        [ -e "$f" ] && abort "$f already exists; backups are never written over. Nothing was written to the phone."
+    done
+    ui_print "Saving the whole kernel partition:"
+    ui_print "  /data/altura/backup/$base.img"
+    dd if="$KERN" of="$STORE/backup/$base.img" bs=1048576 2>/dev/null || abort "copying the kernel partition to $BACKUP failed. Nothing was written to the phone."
+    sync
+    drop_caches
+    if [ "$(file_size "$BACKUP")" != "$KERN_PART_BYTES" ] || [ "$(file_sha "$BACKUP")" != "$CUR_FULL" ]; then
+        abort "the kernel backup in /data/altura does not match the partition. Nothing was written to the phone."
+    fi
+    echo "$CUR_FULL  $base.img" > "$STORE/backup/$base.img.sha256"
+    {
+        echo "Full kernel partition of this Huawei Y9 2019 (JKM), saved by the Altura OS Mobile installer."
+        echo "It held: $KKIND. $KERN_PART_BYTES bytes, SHA-256 $CUR_FULL."
+        echo "Restore with a computer (phone off, hold Volume Down, plug in USB):"
+        echo "  fastboot flash kernel $base.img"
+        echo "Never repartition or resize the kernel partition."
+    } > "$STORE/backup/$base.txt"
+    sync
+    ui_print "Backup verified (SHA-256 $(short "$CUR_FULL")...)."
+    # A second copy on the microSD card (Internet Recovery's Repair kernel knows these names).
+    grep -q " $SD_DIR " "$MOUNTS" 2>/dev/null || { ui_print "(no microSD card mounted: no copy there)"; return 0; }
+    mkdir -p "$BK_DIR" 2>/dev/null
+    [ -d "$BK_DIR" ] || { ui_print "(cannot create $BK_DIR: no copy there)"; return 0; }
+    free="$(df -Pk "$BK_DIR" 2>/dev/null | awk 'NR==2{print $4}')"
+    case "$free" in ''|*[!0-9]*) ui_print "(cannot read the microSD free space: no copy there)"; return 0 ;; esac
+    [ "$free" -ge $((KERN_PART_BYTES / 1024 + 4096)) ] || { ui_print "(microSD card full: no copy there)"; return 0; }
+    sdstamp="$(date -u +%Y%m%d-%H%M%S 2>/dev/null)"
+    sdbase="backup-kernel-$KKIND-$sdstamp"
+    [ -e "$BK_DIR/$sdbase.img" ] && sdbase="$sdbase-$(short "$CUR_FULL")"
+    for f in "$BK_DIR/$sdbase.img" "$BK_DIR/$sdbase.img.sha256" "$BK_DIR/$sdbase.txt"; do
+        [ -e "$f" ] && { ui_print "($f exists: no copy on the card)"; return 0; }
+    done
+    if dd if="$BACKUP" of="$BK_DIR/$sdbase.img" bs=1048576 2>/dev/null; then
+        sync
+        drop_caches
+        if [ "$(file_sha "$BK_DIR/$sdbase.img")" = "$CUR_FULL" ]; then
+            echo "$CUR_FULL  $sdbase.img" > "$BK_DIR/$sdbase.img.sha256"
+            cp "$STORE/backup/$base.txt" "$BK_DIR/$sdbase.txt" 2>/dev/null
+            sync
+            SD_COPY="$sdbase.img"
+            ui_print "Copy on the microSD card verified:"
+            ui_print "  Download/ExperienceUpdates/$sdbase.img"
+            return 0
+        fi
+    fi
+    ui_print "!! The copy on the microSD card did not verify;"
+    ui_print "!! the copy in /data/altura/backup is the backup."
+    return 0
+}
+
+# The same device and vendor checks as update-binary-pixelos14 (read_ident, other_model,
+# read_vndk): jkm/JKM-LX*/Jackman, or only kirin710 with no other model named anywhere; VNDK 28.
+other_model() {
+    set -f
+    for w in $1; do
+        case "$w" in
+            *[Jj][Kk][Mm]*|*[Jj][Aa][Cc][Kk][Mm][Aa][Nn]*) ;;
+            [A-Z][A-Z][A-Z]-[A-Z]*[0-9]*|HW[A-Z][A-Z][A-Z]|HW[A-Z][A-Z][A-Z]-[A-Z]*) set +f; echo "$w"; return 0 ;;
+        esac
+    done
+    set +f
+    return 0
+}
+VNDK=""
+VSDK=""
+VIDENT=""
+read_vndk() {
+    for f in "$1/default.prop" "$1/build.prop"; do
+        [ -f "$f" ] || continue
+        v="$(prop_of 'ro\.vndk\.version' "$f")"
+        [ -n "$v" ] && VNDK="$v"
+    done
+}
+read_vsdk() {
+    for f in "$1/default.prop" "$1/build.prop"; do
+        [ -f "$f" ] || continue
+        v="$(prop_of 'ro\.vendor\.build\.version\.sdk' "$f")"
+        [ -n "$v" ] && VSDK="$v"
+    done
+    if [ -z "$VSDK" ] && [ -f "$1/build.prop" ]; then
+        v="$(prop_of 'ro\.build\.version\.sdk' "$1/build.prop")"
+        [ -n "$v" ] && VSDK="$v"
+    fi
+}
+read_ident() {
+    for f in "$1/default.prop" "$1/build.prop" "$1/odm/etc/build.prop"; do
+        [ -f "$f" ] || continue
+        for k in 'ro\.product\.vendor\.model' 'ro\.product\.vendor\.device' 'ro\.product\.vendor\.name' \
+                 'ro\.product\.vendor\.board' 'ro\.product\.odm\.model' 'ro\.product\.odm\.device' 'ro\.product\.board'; do
+            v="$(prop_of "$k" "$f")"
+            [ -n "$v" ] && VIDENT="$VIDENT $v"
+        done
+    done
+}
+check_device() {
+    DEV="$(getprop ro.product.device 2>/dev/null) $(getprop ro.build.product 2>/dev/null) $(getprop ro.product.model 2>/dev/null)"
+    SOC_ONLY=0
+    case "$DEV" in
+        *jkm*|*JKM*|*Jackman*|*jackman*|*JACKMAN*) ui_print "Device: $DEV" ;;
+        *kirin710*|*Kirin710*|*KIRIN710*)
+            SOC_ONLY=1
+            ui_print "Device: $DEV"
+            ui_print "!! The recovery reports only the Kirin 710 chip." ;;
+        *) abort "this zip is only for the Huawei Y9 2019 (JKM-LX*); the recovery reports '$DEV'. Nothing was written." ;;
+    esac
+    VMNT="$TMP_DIR/altura-vendor"
+    VMOUNTED=0
+    VDEV="$(part vendor)"
+    if [ -n "$VDEV" ]; then
+        mkdir -p "$VMNT"
+        # ext4 "noload": an ro mount would still replay a dirty journal (a write); never untyped
+        if mount -o ro,noload -t ext4 "$VDEV" "$VMNT" 2>/dev/null || mount -o ro -t erofs "$VDEV" "$VMNT" 2>/dev/null; then
+            VMOUNTED=1
+            read_vndk "$VMNT"
+            read_vsdk "$VMNT"
+            read_ident "$VMNT"
+        fi
+    fi
+    [ -n "$VNDK" ] || read_vndk "$VENDOR_DIR"
+    [ -n "$VSDK" ] || read_vsdk "$VENDOR_DIR"
+    [ -n "$VIDENT" ] || read_ident "$VENDOR_DIR"
+    [ "$VMOUNTED" = 1 ] && umount "$VMNT" 2>/dev/null
+    if [ -z "$VNDK" ]; then
+        v="$(getprop ro.vndk.version 2>/dev/null | tr -d ' \r')"
+        [ -n "$v" ] && VNDK="$v"
+    fi
+    if [ -z "$VNDK" ] && [ "$VSDK" = "28" ]; then VNDK=28; fi
+    ui_print "Vendor VNDK version: ${VNDK:-not set}"
+    if [ "$VNDK" != "28" ]; then
+        abort "Altura OS Mobile needs the stock EMUI 9.1 vendor (VNDK 28); this phone's vendor reports VNDK '${VNDK:-nothing}', SDK '${VSDK:-nothing}'. Nothing was written."
+    fi
+    JKM_SEEN=0
+    if [ "$SOC_ONLY" = 1 ]; then
+        DTIDENT=""
+        for n in hisi,product_name hisi,boardname model; do
+            v="$(head -c 256 "$DT_DIR/$n" 2>/dev/null | tr '\000' ' ' | tr -cd 'A-Za-z0-9 ,._-')"
+            [ -n "$(echo "$v" | tr -d ' ')" ] && DTIDENT="$DTIDENT $n=$v"
+        done
+        OTHER="$(other_model "$DEV")"
+        [ -n "$OTHER" ] || OTHER="$(other_model "$VIDENT")"
+        case "$VIDENT $DTIDENT" in *[Jj][Kk][Mm]*|*[Jj][Aa][Cc][Kk][Mm][Aa][Nn]*) JKM_SEEN=1 ;; esac
+        if [ -n "$OTHER" ]; then
+            abort "the recovery reports only 'kirin710' and this phone names another model, '$OTHER', not the Huawei Y9 2019 (JKM-LX2). Nothing was written."
+        fi
+    fi
+}
+# With only kirin710 reported and no JKM name anywhere, the kernel must be a known JKM kernel.
+check_soc_only_kernel() {
+    if [ "$SOC_ONLY" = 1 ] && [ "$JKM_SEEN" = 0 ] && [ "$KKIND" = unknown ]; then
+        abort "the recovery reports only 'kirin710', nothing names the JKM and the kernel partition holds no known JKM kernel; writing would be too risky. Nothing was written."
+    fi
+}
+
+# --- start -------------------------------------------------------------------------------------
+MODE="$(unzip -p "$ZIP" altura/mode 2>/dev/null | tr -d ' \r\n')"
+ui_print " "
+ui_print "============================================"
+ui_print " Altura OS Mobile 1.0 for Huawei Y9 2019"
+ui_print " experimental - mode: ${MODE:-unknown}"
+ui_print "============================================"
+ui_print "Nobody has run this on a phone yet."
+ui_print " "
+progress 0.05
+case "$MODE" in
+    install|to-android|to-altura|remove) ;;
+    *) abort "this zip has no valid altura/mode ('$MODE'). Nothing was written." ;;
+esac
+mkdir -p "$TMP_DIR"
+check_device
+find_kernel
+
+# --- mode to-android / remove: write the saved Android kernel back -----------------------------
+# The Android kernel: kernels/android.img (verified against .sha256 and manifest.json), else the
+# newest backup on the microSD card whose sha256 equals the one in manifest.json. Sets ANDROID_SRC
+# and ANDROID_SHA (both empty when there is none).
+find_android_kernel() {
+    ANDROID_SRC=""
+    ANDROID_SHA="$(android_img_sha)"
+    if [ -n "$ANDROID_SHA" ]; then ANDROID_SRC="$STORE/kernels/android.img"; return 0; fi
+    want="$(man_sha kernels/android.img)"
+    [ -n "$want" ] || return 0
+    for f in "$BK_DIR"/backup-kernel-*.img; do
+        [ -f "$f" ] || continue
+        [ "$(file_size "$f")" = "$KERN_PART_BYTES" ] || continue
+        if [ "$(file_sha "$f")" = "$want" ]; then ANDROID_SRC="$f"; ANDROID_SHA="$want"; return 0; fi
+    done
+    return 0
+}
+SAVED_OTHER=0
+to_android() {
+    find_android_kernel
+    [ -n "$ANDROID_SRC" ] || abort "no verified Android kernel: /data/altura/kernels/android.img is missing or does not match its .sha256 and manifest.json, and no matching backup is on the microSD card. Use fastboot with your PC copy of the kernel backup. Nothing was written."
+    ui_print "Android kernel: $ANDROID_SRC"
+    ALT_SHA="$(altura_img_sha)"
+    ALT_SIZE=""
+    [ -n "$ALT_SHA" ] && ALT_SIZE="$(file_size "$STORE/kernels/altura.img")"
+    identify_kernel "$ALT_SHA" "$ALT_SIZE"
+    if [ "$CUR_FULL" = "$ANDROID_SHA" ]; then
+        ui_print "The kernel partition already holds the Android kernel."
+        return 0
+    fi
+    if [ "$KKIND" = altura-os ] && [ -n "$ALT_SHA" ]; then
+        PREV="$STORE/kernels/altura.img"; PREV_SIZE="$ALT_SIZE"; PREV_SHA="$ALT_SHA"
+    else
+        # Not the saved Altura OS kernel: keep a verified copy of it before writing.
+        ui_print "!! The kernel partition holds a kernel that is not"
+        ui_print "!! the saved Altura OS kernel ($KKIND); saving it first."
+        backup_kernel
+        SAVED_OTHER=1
+        PREV="$BACKUP"; PREV_SIZE="$KERN_PART_BYTES"; PREV_SHA="$CUR_FULL"
+    fi
+    ui_print "Writing the Android kernel (25165824 bytes)..."
+    switch_kernel "$ANDROID_SRC" "$KERN_PART_BYTES" "$ANDROID_SHA" "$PREV" "$PREV_SIZE" "$PREV_SHA"
+    ui_print "Android kernel written and verified."
+}
+
+if [ "$MODE" = to-android ]; then
+    to_android
+    set_progress 1
+    ui_print " "
+    ui_print "Done. Tap Reboot system now: Android starts."
+    ui_print "Altura OS stays in /data/altura; the to-altura"
+    ui_print "zip switches back."
+    exit 0
+fi
+
+if [ "$MODE" = to-altura ]; then
+    ALT_SHA="$(altura_img_sha)"
+    [ -n "$ALT_SHA" ] || abort "/data/altura/kernels/altura.img is missing or does not match its .sha256 and manifest.json. Install Altura OS again. Nothing was written."
+    ALT_SIZE="$(file_size "$STORE/kernels/altura.img")"
+    bytes_ge "$KERN_PART_BYTES" "$ALT_SIZE" || abort "the Altura OS kernel is larger than the kernel partition. Nothing was written."
+    ANDROID_SHA="$(android_img_sha)"
+    [ -n "$ANDROID_SHA" ] || abort "/data/altura/kernels/android.img is missing or does not verify, so there would be no way back. Nothing was written."
+    identify_kernel "$ALT_SHA" "$ALT_SIZE"
+    if [ "$KKIND" = altura-os ] && [ "$(sha_of "$KERN" "$ALT_SIZE")" = "$ALT_SHA" ]; then
+        ui_print "The kernel partition already holds the Altura OS kernel."
+        exit 0
+    fi
+    [ "$CUR_FULL" = "$ANDROID_SHA" ] \
+        || abort "the kernel partition holds a kernel that is not the saved Android kernel ($KKIND). Run the install zip again (it saves the current kernel first). Nothing was written."
+    ui_print "Writing the Altura OS kernel ($ALT_SIZE bytes)..."
+    switch_kernel "$STORE/kernels/altura.img" "$ALT_SIZE" "$ALT_SHA" "$STORE/kernels/android.img" "$KERN_PART_BYTES" "$ANDROID_SHA"
+    ui_print "Altura OS kernel written and verified."
+    set_progress 1
+    ui_print " "
+    ui_print "Done. Tap Reboot system now: Altura OS starts."
+    ui_print "The to-android zip (also /data/altura/to-android.zip)"
+    ui_print "switches back."
+    exit 0
+fi
+
+if [ "$MODE" = remove ]; then
+    grep -q " $DATA_DIR " "$MOUNTS" 2>/dev/null || abort "/data is not mounted. Nothing was written."
+    [ -d "$STORE" ] || abort "there is no /data/altura folder: nothing to remove. Nothing was written."
+    find_android_kernel
+    [ -n "$ANDROID_SRC" ] || abort "no verified Android kernel is available (kernels/android.img or a matching microSD backup), so nothing is removed. Use fastboot with your PC copy of the kernel backup first. Nothing was written."
+    to_android
+    progress 0.5
+    ui_print "Removing the Altura OS files..."
+    for f in rootfs.img kernels/altura.img kernels/altura.img.sha256 VERSION; do
+        rm -f "$STORE/$f"
+    done
+    rm -rf "$STORE/state" "$STORE/logs" "$STORE/config" "$STORE/.incoming"
+    # home.img: to the microSD card if there is room and the copy verifies, else kept.
+    if [ -f "$STORE/home.img" ]; then
+        HSIZE="$(file_size "$STORE/home.img")"
+        HFREE=""
+        if grep -q " $SD_DIR " "$MOUNTS" 2>/dev/null && mkdir -p "$BK_DIR" 2>/dev/null; then
+            HFREE="$(df -Pk "$BK_DIR" 2>/dev/null | awk 'NR==2{print $4}')"
+        fi
+        HSTAMP="$(date -u +%Y%m%d-%H%M%S 2>/dev/null)"
+        HDST="$BK_DIR/altura-home-$HSTAMP.img"
+        case "$HFREE" in ''|*[!0-9]*) HFREE=0 ;; esac
+        if bytes_ge "$HFREE" "$(awk -v h="$HSIZE" 'BEGIN { printf "%d\n", h / 1024 + 65536 }')" && [ ! -e "$HDST" ]; then
+            HSHA="$(file_sha "$STORE/home.img")"
+            ui_print "Copying home.img to the microSD card..."
+            if dd if="$STORE/home.img" of="$BK_DIR/altura-home-$HSTAMP.img" bs=1048576 2>/dev/null && sync && drop_caches \
+                && [ "$(file_sha "$HDST")" = "$HSHA" ]; then
+                echo "$HSHA  altura-home-$HSTAMP.img" > "$BK_DIR/altura-home-$HSTAMP.img.sha256"
+                rm -f "$STORE/home.img"
+                ui_print "home.img copied (verified) to"
+                ui_print "  Download/ExperienceUpdates/altura-home-$HSTAMP.img"
+            else
+                rm -f "$HDST"
+                ui_print "!! The copy of home.img did not verify; home.img is"
+                ui_print "!! kept in /data/altura. Delete it by hand if you"
+                ui_print "!! do not need it."
+            fi
+        else
+            ui_print "!! No room on a microSD card for home.img; it is kept"
+            ui_print "!! in /data/altura. Delete /data/altura by hand if"
+            ui_print "!! you do not need it."
+        fi
+    fi
+    # The restore kit goes only if a verified copy of the Android kernel is on the microSD card
+    # (and this run did not have to save an unknown kernel), with the Altura OS kernel backups.
+    # Backups of any other kernel are kept.
+    SD_HAS=0
+    SD_FILE=""
+    if [ "$SAVED_OTHER" = 0 ]; then
+        for f in "$BK_DIR"/backup-kernel-*.img; do
+            [ -f "$f" ] || continue
+            if [ "$(cut -d' ' -f1 < "$f.sha256" 2>/dev/null)" = "$ANDROID_SHA" ] && [ "$(file_sha "$f")" = "$ANDROID_SHA" ]; then
+                SD_HAS=1
+                SD_FILE="$f"
+                break
+            fi
+        done
+    fi
+    if [ "$SD_HAS" = 1 ]; then
+        ui_print "A verified copy of the Android kernel is on the"
+        ui_print "microSD card (${SD_FILE##*/}),"
+        ui_print "so the restore kit in /data/altura goes too."
+        for f in "$STORE"/backup/*.img; do
+            [ -f "$f" ] || continue
+            case "${f##*/}" in
+                kernel-altura-os-*) ;;
+                *) [ "$(file_sha "$f")" = "$ANDROID_SHA" ] || continue ;;
+            esac
+            rm -f "$f" "$f.sha256" "${f%.img}.txt"
+        done
+        for f in kernels/android.img kernels/android.img.sha256 to-android.zip RESTORE.txt manifest.json; do
+            rm -f "$STORE/$f"
+        done
+        rmdir "$STORE/backup" "$STORE/kernels" "$STORE" 2>/dev/null
+        [ -d "$STORE/backup" ] && ui_print "Other kernel backups are kept in /data/altura/backup."
+    else
+        ui_print "Kept in /data/altura: backup/, kernels/android.img,"
+        ui_print "to-android.zip, RESTORE.txt (no verified copy of"
+        ui_print "the Android kernel is on a microSD card)."
+    fi
+    sync
+    set_progress 1
+    ui_print " "
+    ui_print "Done. Nothing was wiped. Tap Reboot system now."
+    exit 0
+fi
+
+# --- mode install: 1. checks (nothing is written until all pass) --------------------------------
+ui_print "Checking eRecovery and the recovery..."
+EREC="$(recovery_name erecovery_ramdisk)"
+REC="$(recovery_name recovery_ramdisk)"
+RVEND="$(recovery_name recovery_vendor)"
+ui_print "eRecovery: $EREC; recovery: $REC; recovery_vendor: $RVEND"
+if [ "$EREC" != internet-recovery ]; then
+    if [ "${EXP_TEST_SKIP_ERECOVERY_CHECK:-0}" = 1 ]; then
+        ui_print "(test run: eRecovery check skipped)"
+        EREC=unchecked-test
+    else
+        ir_install_help
+        abort "Your eRecovery is not Internet Recovery. Install Internet Recovery first (see its release notes). If a stock eRecovery screen ever appears, choose nothing; hold Power to turn off, then Volume Down + USB for fastboot."
+    fi
+fi
+case "$REC" in experience-twrp|experience-recovery-pe12.1|stock|internet-recovery) ;; *) REC=unknown ;; esac
+
+BAT="$(head -c 8 "$BATTERY" 2>/dev/null | tr -cd '0-9')"
+[ -n "$BAT" ] || abort "cannot read the battery level ($BATTERY). Nothing was written."
+[ "$BAT" -ge 50 ] || abort "the battery is at $BAT %; charge it to at least 50 % first. Nothing was written."
+ui_print "Battery: $BAT %"
+
+DATA_FS="$(awk -v d="$DATA_DIR" '$2 == d { t = $3 } END { print t }' "$MOUNTS" 2>/dev/null)"
+case "$DATA_FS" in
+    f2fs|ext4) ui_print "/data: $DATA_FS" ;;
+    *) abort "/data is not mounted as f2fs or ext4 (found '${DATA_FS:-not mounted}'). Mount Data in TWRP first. Nothing was written." ;;
+esac
+
+# The zip: build.json, the kernel image and every piece present with the expected size.
+unzip -p "$ZIP" altura/build.json > "$BUILD_JSON" 2>/dev/null || abort "cannot read altura/build.json from the zip. Nothing was written."
+PIECE_BYTES="$(bj_num piece_bytes value)"
+K_SIZE="$(bj_num kernel.img size)"; K_SHA="$(bj_str kernel.img sha256)"
+R_SIZE="$(bj_num rootfs.img size)"; R_SHA="$(bj_str rootfs.img sha256)"; R_PIECES="$(bj_num rootfs.img pieces)"
+H_SIZE="$(bj_num home.img size)"; H_SHA="$(bj_str home.img sha256)"; H_PIECES="$(bj_num home.img pieces)"
+TA_SIZE="$(bj_num to-android.zip size)"; TA_SHA="$(bj_str to-android.zip sha256)"
+RT_SHA="$(bj_str RESTORE.txt sha256)"
+K_RELEASE="$(bj_str kernel_release value)"
+for v in "$PIECE_BYTES" "$K_SIZE" "$K_SHA" "$R_SIZE" "$R_SHA" "$R_PIECES" "$H_SIZE" "$H_SHA" "$H_PIECES" "$TA_SIZE" "$TA_SHA" "$RT_SHA"; do
+    [ -n "$v" ] || abort "altura/build.json in the zip is incomplete. Re-download the zip. Nothing was written."
+done
+PIECE_MIB=$((PIECE_BYTES / 1048576))
+if [ "$PIECE_MIB" -lt 1 ] || [ $((PIECE_MIB * 1048576)) != "$PIECE_BYTES" ]; then abort "bad piece size in build.json. Nothing was written."; fi
+bytes_ge "$KERN_PART_BYTES" "$K_SIZE" || abort "the kernel image ($K_SIZE bytes) is larger than the kernel partition. Nothing was written."
+[ "$(zip_size "$ZIP" altura/kernel.img)" = "$K_SIZE" ] || abort "altura/kernel.img in the zip has the wrong size. Re-download the zip. Nothing was written."
+[ "$(unzip -p "$ZIP" altura/kernel.img | head -c 8)" = "ANDROID!" ] || abort "altura/kernel.img is not an Android boot image. Nothing was written."
+head -c "$R_SIZE" /dev/null 2>/dev/null || abort "this recovery's head cannot count $R_SIZE bytes, which the checks need. Nothing was written."
+ZIPDIR="$(dirname "$ZIP")"
+# The zip that holds piece $1: "self" = this zip, else a part zip next to this zip.
+piece_zip() {
+    pz="$(bj_str "$1" zip)"
+    case "$pz" in
+        self) echo "$ZIP" ;;
+        ''|*/*|..*) echo "" ;;
+        *) echo "$ZIPDIR/$pz" ;;
+    esac
+}
+# Every piece: in the zip that build.json names, with the size build.json gives.
+pieces_present() {
+    pp_name="$1"; pp_n="$2"; i=0
+    while [ "$i" -lt "$pp_n" ]; do
+        e="$pp_name.$(printf '%03d' "$i")"
+        z="$(piece_zip "$e")"
+        [ -n "$z" ] || { echo "$e (not in build.json)"; return 1; }
+        [ -f "$z" ] || { echo "${z##*/} (missing next to this zip)"; return 1; }
+        [ "$(zip_size "$z" "altura/$e")" = "$(bj_num "$e" size)" ] || { echo "$e in ${z##*/} (missing or wrong size)"; return 1; }
+        i=$((i + 1))
+    done
+    return 0
+}
+MISS="$(pieces_present rootfs.img "$R_PIECES")" || abort "rootfs piece problem: $MISS. Put every AlturaOS-Mobile-Y9-1.0-rootfs-part*.zip next to this zip. Nothing was written."
+HOME_NEEDED=1
+[ -f "$STORE/home.img" ] && HOME_NEEDED=0
+if [ "$HOME_NEEDED" = 1 ]; then
+    MISS="$(pieces_present home.img "$H_PIECES")" || abort "home piece problem: $MISS. Re-download the zip. Nothing was written."
+fi
+
+# The kernel partition now.
+identify_kernel "$K_SHA" "$K_SIZE"
+if [ "$KKIND" != altura-os ]; then
+    ALT_OLD="$(altura_img_sha)"
+    if [ -n "$ALT_OLD" ] && [ "$(sha_of "$KERN" "$(file_size "$STORE/kernels/altura.img")")" = "$ALT_OLD" ]; then KKIND=altura-os; fi
+fi
+ui_print "Kernel now: $KKIND (SHA-256 $(short "$CUR_FULL")...)"
+check_soc_only_kernel
+ANDROID_SHA="$(android_img_sha)"
+if [ "$KKIND" = altura-os ] && [ -z "$ANDROID_SHA" ]; then
+    abort "the kernel partition already holds an Altura OS kernel, and /data/altura/kernels/android.img is missing or does not verify. Restore your Android kernel first (fastboot flash kernel <backup>), then run this zip again. Nothing was written."
+fi
+
+# Free space on /data: rootfs + home (if absent) + 4 GiB.
+NEED=$(awk -v r="$R_SIZE" -v h="$H_SIZE" -v hn="$HOME_NEEDED" -v g="$GIB" 'BEGIN { printf "%d\n", (r + hn * h + 4 * g) / 1024 + 65536 }')
+FREE="$(df -Pk "$DATA_DIR" 2>/dev/null | awk 'NR==2{print $4}')"
+case "$FREE" in ''|*[!0-9]*) abort "cannot read the free space on /data. Nothing was written." ;; esac
+bytes_ge "$FREE" "$NEED" || abort "not enough free space on /data: $FREE KiB free, $NEED KiB needed (rootfs, home if new, 4 GiB to spare). Nothing was written."
+ui_print "Free on /data: $FREE KiB (needs $NEED KiB)"
+
+# Dry run of the small files (the pieces are checked one by one before each is written).
+[ "$(unzip -p "$ZIP" altura/kernel.img | sha256sum | cut -d' ' -f1)" = "$K_SHA" ] || abort "altura/kernel.img does not match its SHA-256. Re-download the zip. Nothing was written."
+[ "$(unzip -p "$ZIP" altura/to-android.zip | sha256sum | cut -d' ' -f1)" = "$TA_SHA" ] || abort "altura/to-android.zip does not match its SHA-256. Re-download the zip. Nothing was written."
+[ "$(unzip -p "$ZIP" altura/RESTORE.txt | sha256sum | cut -d' ' -f1)" = "$RT_SHA" ] || abort "altura/RESTORE.txt does not match its SHA-256. Re-download the zip. Nothing was written."
+set_progress 1
+progress 0.05
+
+# --- 2. backups (full partition, verified, never over an existing file) -------------------------
+mkdir -p "$STORE" "$STORE/kernels" || abort "cannot create $STORE. Nothing was written."
+if [ "$KKIND" = altura-os ]; then
+    ui_print "Kernel partition holds Altura OS; kernels/android.img"
+    ui_print "(verified) stays the Android kernel."
+fi
+backup_kernel
+if [ "$KKIND" != altura-os ]; then
+    A="$STORE/kernels/android.img"
+    if [ -n "$ANDROID_SHA" ] && [ "$ANDROID_SHA" = "$CUR_FULL" ]; then
+        ui_print "kernels/android.img already holds this kernel."
+    else
+        if [ -e "$A" ]; then
+            # An older Android kernel: kept in backup/, never written over.
+            mv "$A" "$STORE/backup/android-previous-$STAMP.img" || abort "cannot move the old kernels/android.img. Nothing was written to the phone."
+            mv "$A.sha256" "$STORE/backup/android-previous-$STAMP.img.sha256" 2>/dev/null
+            ui_print "Older kernels/android.img kept as backup/android-previous-$STAMP.img"
+        fi
+        dd if="$BACKUP" of="$STORE/kernels/android.img" bs=1048576 2>/dev/null || abort "cannot write kernels/android.img. Nothing was written to the phone."
+        sync
+        drop_caches
+        [ "$(file_sha "$A")" = "$CUR_FULL" ] || abort "kernels/android.img does not verify. Nothing was written to the phone."
+        echo "$CUR_FULL  android.img" > "$STORE/kernels/android.img.sha256"
+        ANDROID_SHA="$CUR_FULL"
+        ANDROID_KIND="$KKIND"
+        ui_print "kernels/android.img saved and verified."
+    fi
+fi
+[ -n "${ANDROID_KIND:-}" ] || ANDROID_KIND="$(sed -n 's/.*"kernels\/android.img":.*"kind": *"\([a-z0-9.-]*\)".*/\1/p' "$STORE/manifest.json" 2>/dev/null | head -1)"
+[ -n "$ANDROID_KIND" ] || ANDROID_KIND="$KKIND"
+set_progress 1
+progress 0.75
+
+# --- 3. files in /data/altura (through .incoming, each verified, then renamed) ------------------
+cleanup_incoming
+mkdir -p "$INCOMING" || abort "cannot create $INCOMING. Nothing was written to the phone."
+# $1 = rootfs.img or home.img, $2 = pieces, $3 = total size, $4 = sha256, $5 = progress share.
+write_pieces() {
+    wp_out="$INCOMING/$1"
+    : > "$INCOMING/$1" || abort "cannot create $wp_out."
+    i=0
+    while [ "$i" -lt "$2" ]; do
+        e="$1.$(printf '%03d' "$i")"
+        z="$(piece_zip "$e")"
+        unzip -p "$z" "altura/$e" > "$INCOMING/piece" 2>/dev/null || abort "cannot read $e from $z. The phone was not changed."
+        [ "$(file_sha "$INCOMING/piece")" = "$(bj_str "$e" sha256)" ] || abort "$e does not match its SHA-256 (damaged download?). The phone was not changed."
+        dd if="$INCOMING/piece" of="$INCOMING/$1" bs=1048576 seek=$((i * PIECE_MIB)) conv=notrunc 2>/dev/null || abort "writing $e failed (/data full?). The phone was not changed."
+        rm -f "$INCOMING/piece"
+        i=$((i + 1))
+        set_progress "$(awk -v a="$i" -v b="$2" 'BEGIN { printf "%.3f\n", a / b }')"
+    done
+    sync
+    drop_caches
+    [ "$(file_size "$wp_out")" = "$3" ] || abort "$1 has the wrong size after writing. The phone was not changed."
+    ui_print "Verifying $1 (a few minutes)..."
+    [ "$(file_sha "$wp_out")" = "$4" ] || abort "$1 does not match its SHA-256 after writing. The phone was not changed."
+}
+ui_print "Writing rootfs.img ($R_SIZE bytes, $R_PIECES pieces)..."
+ui_print "Do not turn the phone off."
+progress 0.6
+write_pieces rootfs.img "$R_PIECES" "$R_SIZE" "$R_SHA"
+mv "$INCOMING/rootfs.img" "$STORE/rootfs.img" || abort "cannot move rootfs.img into place. The phone was not changed."
+ui_print "rootfs.img verified."
+HOME_NEW=false
+if [ "$HOME_NEEDED" = 1 ]; then
+    progress 0.05
+    ui_print "Writing home.img ($H_SIZE bytes)..."
+    write_pieces home.img "$H_PIECES" "$H_SIZE" "$H_SHA"
+    mv "$INCOMING/home.img" "$STORE/home.img" || abort "cannot move home.img into place. The phone was not changed."
+    HOME_NEW=true
+    ui_print "home.img verified."
+else
+    ui_print "home.img exists: kept as it is (your files)."
+fi
+progress 0.05
+# The Altura OS kernel image, the restore kit, the version.
+small_file() {
+    unzip -p "$ZIP" "altura/$1" > "$INCOMING/$1" 2>/dev/null || abort "cannot read altura/$1. The phone was not changed."
+    [ "$(file_sha "$INCOMING/$1")" = "$2" ] || abort "altura/$1 does not verify. The phone was not changed."
+}
+small_file kernel.img "$K_SHA"
+mv "$INCOMING/kernel.img" "$STORE/kernels/altura.img" || abort "cannot move the kernel image into place. The phone was not changed."
+echo "$K_SHA  altura.img" > "$STORE/kernels/altura.img.sha256"
+small_file to-android.zip "$TA_SHA"
+mv "$INCOMING/to-android.zip" "$STORE/to-android.zip" || abort "cannot move to-android.zip into place. The phone was not changed."
+small_file RESTORE.txt "$RT_SHA"
+mv "$INCOMING/RESTORE.txt" "$STORE/RESTORE.txt" || abort "cannot move RESTORE.txt into place. The phone was not changed."
+unzip -p "$ZIP" altura/VERSION > "$INCOMING/VERSION" 2>/dev/null || abort "cannot read altura/VERSION. The phone was not changed."
+
+# The first login password (shown here once, stored only in config/initial-password, 0600).
+mkdir -p "$STORE/config" || abort "cannot create $STORE/config. The phone was not changed."
+PW="$(tr -dc 'a-km-z2-9' < /dev/urandom 2>/dev/null | head -c 10)"
+[ "${#PW}" = 10 ] || abort "cannot generate a password. The phone was not changed."
+( umask 077; printf '%s\n' "$PW" > "$INCOMING/initial-password" ) || abort "cannot write the password file. The phone was not changed."
+chmod 600 "$INCOMING/initial-password"
+mv "$INCOMING/initial-password" "$STORE/config/initial-password" || abort "cannot move the password file. The phone was not changed."
+
+# manifest.json (section 4.2) and VERSION.
+UTC="$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null)"
+INSTALLER_KIND=zip
+[ "${ALTURA_PC_INSTALL:-0}" = 1 ] && INSTALLER_KIND=pc
+HSIZE_NOW="$(file_size "$STORE/home.img")"
+if [ "$HOME_NEW" = true ]; then HSHA_JSON="\"$H_SHA\""; else HSHA_JSON=null; fi
+BACKUPS=""
+for f in "$STORE"/backup/*.img; do
+    [ -f "$f" ] || continue
+    BACKUPS="$BACKUPS${BACKUPS:+, }\"backup/${f##*/}\""
+done
+{
+    echo "{\"format\": 1, \"product\": \"Altura OS Mobile\", \"device\": \"jkm\", \"version\": \"1.0\","
+    echo " \"installed_utc\": \"$UTC\", \"installer\": \"$INSTALLER_KIND\", \"layout\": \"kernel-swap\","
+    echo " \"erecovery\": \"$EREC\", \"recovery\": \"$REC\","
+    echo " \"files\": {"
+    echo "  \"rootfs.img\": {\"size\": $R_SIZE, \"sha256\": \"$R_SHA\"},"
+    echo "  \"home.img\": {\"size\": ${HSIZE_NOW:-0}, \"sha256\": $HSHA_JSON, \"created_by_this_install\": $HOME_NEW},"
+    echo "  \"kernels/android.img\": {\"size\": $KERN_PART_BYTES, \"sha256\": \"$ANDROID_SHA\", \"kind\": \"$ANDROID_KIND\"},"
+    echo "  \"kernels/altura.img\": {\"size\": $K_SIZE, \"sha256\": \"$K_SHA\", \"release\": \"${K_RELEASE:-4.9.148-altura-os}\"},"
+    echo "  \"to-android.zip\": {\"size\": $TA_SIZE, \"sha256\": \"$TA_SHA\"}"
+    echo " },"
+    echo " \"backups\": [$BACKUPS]}"
+} > "$INCOMING/manifest.json" || abort "cannot write manifest.json. The phone was not changed."
+mv "$INCOMING/manifest.json" "$STORE/manifest.json" || abort "cannot move manifest.json. The phone was not changed."
+mv "$INCOMING/VERSION" "$STORE/VERSION" || abort "cannot move VERSION. The phone was not changed."
+sync
+cleanup_incoming
+ui_print "Files in /data/altura written and verified."
+set_progress 1
+progress 0.04
+
+# --- 4. the kernel partition, LAST ----------------------------------------------------------------
+if [ "$KKIND" = altura-os ] && [ "$(sha_of "$KERN" "$K_SIZE")" = "$K_SHA" ]; then
+    ui_print "Kernel: already this Altura OS kernel, not written again."
+elif [ "${ALTURA_PC_INSTALL:-0}" = 1 ] && [ "${ALTURA_PC_DEFER_KERNEL:-0}" = 1 ]; then
+    ui_print "Kernel: NOT written here; the PC script writes it next."
+else
+    ui_print "Writing the Altura OS kernel to $KERN..."
+    switch_kernel "$STORE/kernels/altura.img" "$K_SIZE" "$K_SHA" "$BACKUP" "$KERN_PART_BYTES" "$CUR_FULL"
+    ui_print "Kernel written and verified."
+fi
+set_progress 1
+
+# --- 5. done: no reboot from here -----------------------------------------------------------------
+ui_print " "
+ui_print "Done. Nothing was wiped."
+ui_print "First login: user altura, password:"
+ui_print "    $PW"
+ui_print "(also in /data/altura/config/initial-password)"
+ui_print " "
+ui_print "BEFORE the first boot: copy the kernel backup"
+ui_print "/data/altura/backup/ (or the microSD copy) to"
+ui_print "your computer."
+if [ -n "$SD_COPY" ]; then ui_print "(microSD copy: Download/ExperienceUpdates/$SD_COPY)"; fi
+ui_print "Then tap Reboot system now: Altura OS starts."
+ui_print "Altura mounts the data partition read-write"
+ui_print "at every Altura boot."
+ui_print "If a stock eRecovery screen appears, choose"
+ui_print "nothing: hold Power to turn off, then Volume"
+ui_print "Down + USB for fastboot."
+restore_help
+exit 0

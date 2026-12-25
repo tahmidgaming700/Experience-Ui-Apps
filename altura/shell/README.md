@@ -23,6 +23,34 @@ Super+A quick settings, Super+N notifications, Super+I settings, Super+L lock, S
 Super+Up maximise, Super+Down restore/minimise, Alt+Tab / Alt+Shift+Tab switch windows, Print / Shift+Print
 screenshots to `~/Pictures`, media and brightness keys.
 
+## Phone layout
+
+`altura-shell --layout=phone` (or `ALTURA_SHELL_LAYOUT=phone`, or `"layout": "phone"` in shell.json; the
+command line wins over the environment, the environment over the setting, and `"auto"`, the default, means
+desktop) turns the shell into a touch layout for small portrait screens. The desktop layout is unchanged.
+The code is generic (`layout.py`, `ui/phone.py`, `boottargets.py`); nothing in it is specific to one device.
+
+| Part | What it does |
+|------|--------------|
+| Status bar | Top layer surface, 32 logical pixels, exclusive zone: time, notification count, network, volume, battery. A tap or a swipe down opens the quick sheet. If `/run/altura/banner` exists (another component may write it; `ALTURA_BANNER_FILE` overrides the path), its first line is shown under the bar on an amber strip. |
+| Quick sheet | The quick settings (Wi-Fi and Bluetooth lists, dark mode, do not disturb, volume, brightness, battery) full width, with the notification list under them. |
+| Home | The Start menu in tablet mode with 4 columns on the background layer (below app windows), with the wallpaper drawn by the shell itself (no swaybg needed). |
+| Navigation bar | Bottom layer surface, 48 logical pixels, exclusive zone: open apps (switcher), Home (minimises every app window through foreign-toplevel and shows the home grid), keyboard. |
+| Switcher | Full-screen cards for the open windows (foreign-toplevel): tap to switch, close button to close, "Close all". |
+| Keyboard | `"osk": "auto"` uses squeekboard when it is installed (it shows itself when a text field gets focus; the keyboard button calls its `sm.puri.OSK0` D-Bus `SetVisible`; the shell starts it only if nobody owns that name), otherwise wvkbd as in the desktop's tablet layout. `"squeekboard"` or `"wvkbd"` choose one (the other is used if the chosen one is missing). |
+| Power sheet | The power button on the home screen: Power off, Restart, and one entry per `/usr/share/altura/boot-targets.d/*.json` file (`{"id", "label", "command": [...], "confirm"}`; `command[0]` must be an absolute path; the command runs without a shell; a non-zero exit shows the last line of its stderr). Every entry asks first. There is no "restart into recovery" entry, and boot targets whose id or label mention recovery are refused. |
+
+Audio in both layouts: `controls.audio_backend()` picks `wpctl` when wpctl is installed and a PipeWire socket
+exists, else `pactl` (PulseAudio or pipewire-pulse), else none; the tray, quick settings and Settings > Sound
+work with either. Brightness: when there is no backlight-class device, the first LED-class device whose name
+contains `backlight` is used (`brightnessctl --class=leds --device=NAME`). Settings > About names the compositor
+from `ALTURA_COMPOSITOR`, else from `XDG_CURRENT_DESKTOP`.
+
+When the status bar is mapped, the shell writes `$XDG_RUNTIME_DIR/altura-shell.ready` (as the desktop taskbar
+does) and `$XDG_RUNTIME_DIR/altura-shell.layout` containing `phone` (`desktop` in the desktop layout).
+`altura-shellctl toggle-start`, `show-start` and `show-desktop` go to the home screen in the phone layout,
+`toggle-notifications` opens the quick sheet.
+
 ## Altura OS Settings
 
 `altura-settings` (`settings_app.py`) is one window: a searchable sidebar (sections System, Connections,
@@ -157,6 +185,10 @@ trixie's packages it accepts `ALTURA_PYTHON`, `ALTURA_LAYER_SHELL_LIB` and `GI_T
   real pkexec/polkit, greetd, logind, locale-gen or accountsservice. Power button and lid changes take
   effect after a restart (logind is not reloaded). Keyboard layout and language apply at the next sign-in.
 * Waydroid is not a Debian package; it has to come from the Waydroid repository.
+* The phone layout ran only under a headless labwc 0.7.1 at 1080x2340, scale 3, with a virtual pointer:
+  no touch screen, no phone compositor, no squeekboard, no pactl, no LED backlight, no real boot targets.
+  Swipe gestures, minimising through the phone compositor and squeekboard's D-Bus interface are untested.
+  There is no lock screen in the phone layout.
 
 ## Licence
 

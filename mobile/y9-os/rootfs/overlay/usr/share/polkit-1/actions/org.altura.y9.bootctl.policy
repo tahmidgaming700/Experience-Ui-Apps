@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Altura OS Mobile (Y9): "Restart into Android" runs bootctl as root through pkexec.
+     Only an active local session may ask, and it must authenticate as an administrator, except
+     for "bootctl android" from the phone session (no polkit agent there; the shell asks first):
+     /etc/polkit-1/rules.d/10-altura-y9-bootctl.rules. -->
+<policyconfig>
+  <vendor>Altura OS</vendor>
+  <action id="org.altura.y9.bootctl">
+    <description>Switch the kernel partition between Android and Altura OS and restart</description>
+    <message>Authentication is needed to write the saved kernel to the kernel partition and restart</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/altura-y9/bootctl</annotate>
+    <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
+  </action>
+</policyconfig>

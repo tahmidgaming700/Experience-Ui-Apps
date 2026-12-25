@@ -1,0 +1,23 @@
+# Altura OS Mobile (Y9) 1.0 initramfs inputs: arm64 Debian 13 (trixie) packages, pinned.
+# Read by scripts/y9-os/build-initramfs.sh and scripts/y9-os/build-test-modules.sh.
+# Every file is downloaded from the snapshot below and its sha256 is checked before use.
+# The snapshot timestamp is the one of altura/rootfs/snapshot.txt, so the matching source
+# packages stay downloadable from the same place (GPL source availability).
+#
+# Format of a pin line (whitespace separated):
+#   <use> <package> <version> <pool path below SNAPSHOT> <sha256> <size>
+# <use> is "release" (contents go into the initramfs cpio) or "test-only" (QEMU tests only,
+# never embedded in the kernel and never a release asset).
+#
+# busybox has the blockdev applet (BLKROSET/BLKROGET), so util-linux is not needed.
+# e2fsck needs libext2fs.so.2, libe2p.so.2 (both from libext2fs2t64), libcom_err.so.2,
+# libblkid.so.1, libuuid.so.1, libc.so.6 and the loader (checked with readelf).
+SNAPSHOT=https://snapshot.debian.org/archive/debian/20261222T000000Z
+release busybox-static 1:1.37.0-6+b9 pool/main/b/busybox/busybox-static_1.37.0-6+b9_arm64.deb c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c 847552
+release e2fsprogs 1.47.2-3+b12 pool/main/e/e2fsprogs/e2fsprogs_1.47.2-3+b12_arm64.deb ebd315c483853fafe877e39c1f49bf725834d7af7249a98b727f2ef4fe01a5c4 565128
+release libext2fs2t64 1.47.2-3+b12 pool/main/e/e2fsprogs/libext2fs2t64_1.47.2-3+b12_arm64.deb 303433a742ff98337ad93e58b7e92cef224a062f4cffcaf5f0e0cb657b732081 204888
+release libcom-err2 1.47.2-3+b12 pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_arm64.deb 1acba7e14a17a3f4b8008454e1a75840a5cdff4259d3c1d369092d82089ea0d8 24932
+release libblkid1 2.41.5-0+deb13u1 pool/main/u/util-linux/libblkid1_2.41.5-0+deb13u1_arm64.deb d7d122b4c7a0a8ae6135a1687c9c4ce80a88f9e498c01998f634dd32caab9016 166472
+release libuuid1 2.41.5-0+deb13u1 pool/main/u/util-linux/libuuid1_2.41.5-0+deb13u1_arm64.deb 448ad6b190184dbff24508ef2eda88bd737a5ffc0f9750eb779fcf9885292bea 37648
+release libc6 2.41-12+deb13u5 pool/main/g/glibc/libc6_2.41-12+deb13u5_arm64.deb 0966fc3da1a26cc57647c68b5736f791b6e7eb498173a7993f63b6c89b4ed4f5 2488872
+test-only linux-image-6.12.117+deb13-arm64 6.12.117-1 pool/main/l/linux-signed-arm64/linux-image-6.12.117+deb13-arm64_6.12.117-1_arm64.deb 73805585385c78e048e63fdfba66da36bab724c2cdebd96a3055a8a4f1ae287a 93443312

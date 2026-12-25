@@ -1,0 +1,146 @@
+#!/bin/bash
+# Altura OS Mobile (Y9), layer L7: ExecCondition of lxc@android.service. The Android container
+# (privileged) starts only if EVERY check passes; otherwise this prints the failing check, writes
+# /run/altura/container-guard.state and exits 1 (systemd then skips the unit). Fail closed.
+# Checks:
+#   bootenv      /run/altura/boot.env readable
+#   mode         not safe mode
+#   selinux      ALTURA_SELINUX=disabled
+#   ro_parts     ALTURA_RO_PARTS=ok, and /sys/class/block/<p>/ro = 1 for every partition and
+#                whole-disk node of internal storage except the kernel-written BFM/log partitions
+#                (bootfail_info, rrecord, dfx) and the userdata store partition
+#   mount_unit   android-mount.service masked (symlink to /dev/null)
+#   mounter      /usr/sbin/mount-android.sh is our stub (sha256 compare)
+#   lxc_include  the include line is in /var/lib/lxc/android/config, and both rule files exist
+#                and are non-empty
+#   fstab        every fstab the container sees is the filtered copy (sha256)
+#   mounts       /proc/mounts holds no internal-disk partition except vendor/odm/preavs (ro) and
+#                the userdata store
+set -uo pipefail
+export AY_PROG=container-guard
+LIBEXEC=${ALTURA_Y9_LIBEXEC:-/usr/libexec/altura-y9}
+# shellcheck source=/dev/null
+. "$LIBEXEC/common.sh"
+
+STATE=$AY_RUN/container-guard.state
+LXC_CONFIG=$AY_ROOT/var/lib/lxc/android/config
+RULES=$AY_ROOT/etc/altura-y9/lxc-android-blockdev.conf
+WHOLEDISK=$AY_RUN/lxc-blockdev-wholedisk.conf
+STUB=$AY_ROOT/usr/share/altura-y9/mount-android.sh.stub
+MOUNTER=$AY_ROOT/usr/sbin/mount-android.sh
+MASK=$AY_ROOT/etc/systemd/system/android-mount.service
+BIND=$AY_ROOT/var/lib/lxc/android/rootfs
+INCLUDE_LINE="lxc.include = /etc/altura-y9/lxc-android-blockdev.conf"
+
+refuse() {
+	local check=$1
+	shift
+	ay_log "refused: $check: $*"
+	mkdir -p "$AY_RUN" 2>/dev/null
+	printf 'refused %s: %s\n' "$check" "$*" > "$STATE" 2>/dev/null
+	exit 1
+}
+
+# bootenv
+ay_load_bootenv || refuse bootenv "$AY_BOOTENV missing"
+
+# mode
+[ "${ALTURA_BOOT_MODE:-}" != safe ] || refuse mode "safe mode: the container stays off"
+
+# selinux
+[ "${ALTURA_SELINUX:-}" = disabled ] || refuse selinux "ALTURA_SELINUX=${ALTURA_SELINUX:-unset} (must be disabled)"
+
+# ro_parts
+[ "${ALTURA_RO_PARTS:-}" = ok ] || refuse ro_parts "ALTURA_RO_PARTS=${ALTURA_RO_PARTS:-unset} (must be ok)"
+store=$(ay_devname "${ALTURA_STORE_DEV:-}")
+disks=$(ay_internal_disks | sort -u)
+[ -n "$disks" ] || refuse ro_parts "no internal disk found in $AY_SYS/block"
+checked=0
+for d in $disks; do
+	ro=$(cat "$AY_SYS/block/$d/ro" 2>/dev/null || echo missing)
+	[ "$ro" = 1 ] || refuse ro_parts "/sys/block/$d/ro = $ro (whole disk must be read-only)"
+	for p in $(ay_partitions "$d"); do
+		pn=$(ay_partname "$p")
+		case " $AY_KERNEL_WRITTEN_PARTS " in
+			*" $pn "*) continue ;;
+		esac
+		if [ "${ALTURA_STORE_KIND:-}" = userdata ] && [ -n "$store" ] && [ "$p" = "$store" ]; then
+			continue
+		fi
+		ro=$(cat "$AY_SYS/class/block/$p/ro" 2>/dev/null || echo missing)
+		[ "$ro" = 1 ] || refuse ro_parts "/sys/class/block/$p/ro = $ro (${pn:-no PARTNAME}) must be 1"
+		checked=$((checked + 1))
+	done
+done
+
+# mount_unit
+if [ ! -L "$MASK" ] || [ "$(readlink "$MASK")" != /dev/null ]; then
+	refuse mount_unit "android-mount.service is not masked"
+fi
+
+# mounter
+want=$(ay_sha256 "$STUB")
+have=$(ay_sha256 "$MOUNTER")
+if [ -z "$want" ] || [ "$want" != "$have" ]; then
+	refuse mounter "/usr/sbin/mount-android.sh is not the Altura stub"
+fi
+
+# lxc_include
+grep -qxF "$INCLUDE_LINE" "$LXC_CONFIG" 2>/dev/null || refuse lxc_include "include line missing in $LXC_CONFIG"
+[ -s "$RULES" ] || refuse lxc_include "$RULES missing or empty"
+grep -qxF "lxc.cgroup.devices.deny = b *:* w" "$RULES" || refuse lxc_include "block write deny line missing in $RULES"
+grep -qxF "lxc.include = /run/altura/lxc-blockdev-wholedisk.conf" "$RULES" || refuse lxc_include "whole-disk include missing in $RULES"
+grep -q '^lxc.cgroup.devices.deny = b [0-9]*:[0-9]* rwm$' "$WHOLEDISK" 2>/dev/null || refuse lxc_include "$WHOLEDISK missing or has no rule"
+
+# fstab
+for tree in vendor odm; do
+	for t in "$BIND/$tree/etc"/fstab*; do
+		[ -f "$t" ] || continue
+		copy=$AY_RUN/fstab/$tree-${t##*/}
+		a=$(ay_sha256 "$copy")
+		b=$(ay_sha256 "$t")
+		if [ -z "$a" ] || [ "$a" != "$b" ]; then
+			refuse fstab "$t is not the filtered copy"
+		fi
+	done
+done
+
+# mounts
+while read -r src mp _type opts _rest; do
+	n=$(ay_devname "$src")
+	[ -n "$n" ] || continue
+	case $n in
+		dm-*)
+			# device-mapper over an internal partition counts as that partition
+			for s in "$AY_SYS/class/block/$n/slaves"/*; do
+				[ -e "$s" ] || continue
+				sn=${s##*/}
+				disk=$(ay_disk_of "$sn")
+				if grep -qx -- "$disk" <<<"$disks"; then
+					refuse mounts "$src on $mp maps internal partition $sn"
+				fi
+			done
+			continue
+			;;
+	esac
+	disk=$(ay_disk_of "$n")
+	[ -n "$disk" ] || continue
+	grep -qx -- "$disk" <<<"$disks" || continue
+	if [ "${ALTURA_STORE_KIND:-}" = userdata ] && [ "$n" = "$store" ]; then
+		continue
+	fi
+	pn=$(ay_partname "$n")
+	case " $AY_RO_MOUNT_PARTS " in
+		*" $pn "*)
+			case ",$opts," in
+				*,ro,*) continue ;;
+			esac
+			refuse mounts "$src (${pn}) is mounted read-write on $mp"
+			;;
+	esac
+	refuse mounts "internal partition $src (${pn:-no PARTNAME}) is mounted on $mp"
+done < "$AY_PROC_MOUNTS"
+
+ay_log "pass ($checked protected partitions read-only)"
+printf 'pass %s\n' "$checked" > "$STATE" 2>/dev/null
+exit 0

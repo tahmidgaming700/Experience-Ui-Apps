@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/libexec/altura-y9/mount-android "$@"

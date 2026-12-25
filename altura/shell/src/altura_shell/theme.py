@@ -12,7 +12,13 @@ def rgba(hex_colour, alpha):
     return f"rgba({r}, {g}, {b}, {alpha})"
 
 
-def shell_css(accent="sky", color_scheme="dark", tablet=False):
+# Phone layout sizes, in logical pixels (a 1080 px wide screen at scale 3 is 360 logical pixels wide).
+PHONE_STATUS_BAR = 32
+PHONE_NAV_BAR = 48
+PHONE_SCALE = 1.1
+
+
+def shell_css(accent="sky", color_scheme="dark", tablet=False, phone=False):
     acc = ACCENTS.get(accent, ACCENTS["sky"])
     dark = color_scheme != "light"
     fg = "#F4F6FF" if dark else "#0A0F24"
@@ -26,7 +32,7 @@ def shell_css(accent="sky", color_scheme="dark", tablet=False):
     entry = "rgba(255, 255, 255, 0.10)" if dark else "rgba(255, 255, 255, 0.85)"
     desk_fg = "#FFFFFF" if dark else "#0A0F24"
     desk_shadow = "0 1px 3px rgba(0, 0, 0, 0.8)" if dark else "0 1px 2px rgba(255, 255, 255, 0.9)"
-    scale = 1.25 if tablet else 1.0
+    scale = PHONE_SCALE if phone else (1.25 if tablet else 1.0)
     px = lambda v: f"{int(round(v * scale))}px"  # noqa: E731
     return f"""
 window.altura-layer, window.altura-layer > * {{ background: transparent; }}
@@ -110,6 +116,36 @@ window.altura-layer, window.altura-layer > * {{ background: transparent; }}
 .altura flowbox > flowboxchild {{ background: transparent; padding: 0; }}
 .altura flowbox > flowboxchild:hover {{ background: transparent; }}
 .altura .backdrop {{ background-color: rgba(5, 8, 20, 0.28); }}
+""" + (phone_css(acc, dark, fg, fg_dim, panel, flyout, border, hover, press, tile) if phone else "")
+
+
+def phone_css(acc, dark, fg, fg_dim, panel, flyout, border, hover, press, tile):
+    """Extra rules for the phone layout (status bar, navigation bar, home, switcher, banner)."""
+    bar = "rgba(8, 11, 28, 0.82)" if dark else "rgba(244, 246, 255, 0.88)"
+    warn_bg = "#B45309" if dark else "#FDE68A"
+    warn_fg = "#FFFFFF" if dark else "#451A03"
+    return f"""
+.altura .phone-statusbar {{ background-color: {bar}; min-height: {PHONE_STATUS_BAR}px; padding: 0 12px;
+  font-size: 13px; font-weight: 600; }}
+.altura .phone-statusbar label {{ color: {fg}; }}
+.altura .phone-banner {{ background-color: {warn_bg}; color: {warn_fg}; font-size: 12px; font-weight: 600;
+  padding: 3px 10px; }}
+.altura .phone-navbar {{ background-color: {bar}; min-height: {PHONE_NAV_BAR}px; border-top: 1px solid {border}; }}
+.altura button.nav-button {{ background: transparent; border: none; box-shadow: none; color: {fg};
+  min-height: {PHONE_NAV_BAR - 8}px; border-radius: 999px; margin: 4px 18px; }}
+.altura button.nav-button:hover {{ background-color: {hover}; }}
+.altura button.nav-button:active {{ background-color: {press}; }}
+.altura .phone-home-bg {{ background-color: {"#0A0F24" if dark else "#DDE3F5"}; }}
+.altura.phone-home .flyout {{ background-color: transparent; border: none; box-shadow: none; padding: 12px; }}
+.altura.phone-home .app-tile label {{ color: {"#FFFFFF" if dark else "#0A0F24"};
+  text-shadow: {"0 1px 3px rgba(0, 0, 0, 0.8)" if dark else "none"}; font-size: 12px; }}
+.altura .phone-sheet.flyout {{ border-radius: 0 0 24px 24px; margin: 0; padding: 14px; }}
+.altura .switcher-card {{ background-color: {flyout}; border: 1px solid {border}; border-radius: 18px;
+  padding: 12px; min-height: 150px; }}
+.altura .switcher-card label.title {{ font-weight: 700; }}
+.altura .power-sheet.flyout {{ min-width: 300px; }}
+.altura .power-sheet .power-item {{ min-height: 40px; }}
+.altura .power-sheet label.error {{ color: {"#FCA5A5" if dark else "#B91C1C"}; }}
 """
 
 

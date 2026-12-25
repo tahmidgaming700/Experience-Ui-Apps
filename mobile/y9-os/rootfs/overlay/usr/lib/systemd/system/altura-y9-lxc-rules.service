@@ -1,0 +1,14 @@
+[Unit]
+Description=Altura OS Mobile: device rules for the Android container (whole-disk deny list)
+DefaultDependencies=no
+After=systemd-udev-settle.service local-fs.target altura-y9-store-config.service
+Wants=systemd-udev-settle.service
+Before=lxc@android.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/altura-y9/lxc-blockdev-rules
+
+[Install]
+RequiredBy=lxc@android.service

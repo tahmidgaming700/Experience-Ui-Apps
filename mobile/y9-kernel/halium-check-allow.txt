@@ -1,0 +1,60 @@
+# Halium check-kernel-config (halium-9.0 @ 8656205f5fe4cd5a34cc12b9c1bf0d02945586e4)
+# findings that are expected for the "os" profile kernel (4.9.148-altura-os).
+# Read by scripts/y9-kernel/halium_check.py: one option per line, then two or
+# more spaces, then the reason. A finding for an option not listed here fails
+# the build; a listed option the checker no longer reports gives a warning.
+# Reasons come from the kernel-config research for this tree (Iceows @ 259fed3e).
+#
+# Symbols that do not exist in Linux 4.9 or in this tree:
+CONFIG_CGROUP_MEM_RES_CTLR  renamed to MEMCG in Linux 3.6; MEMCG=y is set
+CONFIG_CGROUP_MEM_RES_CTLR_SWAP  renamed to MEMCG_SWAP in Linux 3.6; MEMCG_SWAP=y is set
+CONFIG_CGROUP_MEM_RES_CTLR_KMEM  renamed in 3.6 and folded into MEMCG in 4.6
+CONFIG_DEVPTS_MULTIPLE_INSTANCES  removed in 4.7 (multiple devpts instances are always on)
+CONFIG_SECURITY_APPARMOR_UNCONFINED_INIT  exists only in the Ubuntu AppArmor backport, not in stock 4.9 AppArmor
+CONFIG_SECURITY_APPARMOR_STATS  exists only in the Ubuntu AppArmor backport, not in stock 4.9 AppArmor
+CONFIG_SECURITY_YAMA_STACKED  removed in Linux 4.3
+CONFIG_DEFAULT_SECURITY_YAMA  does not exist in 4.9 (Yama is a minor LSM)
+CONFIG_SECURITY_SELINUX_POLICYDB_VERSION_MAX  does not exist in 4.9
+CONFIG_NETFILTER_TPROXY  split into NF_*_TPROXY; does not exist in 4.9
+CONFIG_IP6_NF_QUEUE  removed before 4.9 (NFQUEUE is used instead)
+CONFIG_IP6_NF_TARGET_REJECT_SKERR  Ubuntu-only patch, not in this tree
+CONFIG_SUSPEND_TIME  old Android patch, not in this tree
+CONFIG_SW_SYNC_USER  gone since the sync framework left staging; SW_SYNC is on
+CONFIG_SQUASHFS_FILE_DIRECT  this tree has no squashfs FILE_CACHE/FILE_DIRECT choice
+CONFIG_NETPRIO_CGROUP  renamed to CGROUP_NET_PRIO
+CONFIG_KEYS_DEBUG_PROC_KEYS  removed before 4.9 (/proc/keys is always built)
+CONFIG_USB_CONFIGFS_QCRNDIS  Qualcomm-only gadget function, not in this Kirin tree
+CONFIG_USB_CONFIGFS_RMNET_BAM  Qualcomm-only gadget function, not in this Kirin tree
+CONFIG_USB_CONFIGFS_F_GSI  Qualcomm-only gadget function, not in this Kirin tree
+CONFIG_ARM_UNWIND  32-bit ARM only; this is an arm64 kernel
+CONFIG_RTC_DRV_CMOS  PC CMOS clock; no such hardware on an arm64 phone
+CONFIG_EVM_HMAC_VERSION  EVM is not built (see CONFIG_EVM)
+#
+# Hidden symbols the checker cannot see as set or unset:
+CONFIG_FW_LOADER_USER_HELPER  hidden symbol; it is really off (FW_LOADER_USER_HELPER_FALLBACK is not set)
+#
+# Left out on purpose (they break this tree's build or are not needed):
+CONFIG_NETLABEL  breaks the build: ebitmap.c calls try_alloc() with the old signature (HISI_SELINUX_EBITMAP_RO change)
+CONFIG_NETFILTER_XT_MATCH_OWNER  turning it on drops xt_qtaguid and a platform qtaguid driver then fails to link; qtaguid provides an owner match
+CONFIG_CGROUP_SCHEDTUNE  kept on: this tree's scheduler code needs it (stub patch in patches/optional/ is plan B)
+CONFIG_SCHED_TUNE  kept on: this tree's scheduler code needs it (stub patch in patches/optional/ is plan B)
+CONFIG_BT_HCIUART  kept on: the platform Bluetooth driver's Kconfig depends on it
+CONFIG_EVM  not needed; Droidian's fragments do not ask for it
+CONFIG_INTEGRITY_SIGNATURE  not needed; Droidian's fragments do not ask for it
+CONFIG_SECURITY_SMACK  not needed; only one major LSM runs in 4.9 and SELinux is the default
+CONFIG_SECURITY_TOMOYO  not needed; only one major LSM runs in 4.9 and SELinux is the default
+CONFIG_SECURITY_TOMOYO_OMIT_USERSPACE_LOADER  TOMOYO is not built
+CONFIG_SECURITY_TOMOYO_MAX_ACCEPT_ENTRY  TOMOYO is not built
+CONFIG_SECURITY_TOMOYO_MAX_AUDIT_LOG  TOMOYO is not built
+CONFIG_SECURITY_TOMOYO_POLICY_LOADER  TOMOYO is not built
+CONFIG_SECURITY_TOMOYO_ACTIVATION_TRIGGER  TOMOYO is not built
+CONFIG_DEFAULT_SECURITY_TOMOYO  TOMOYO is not built
+CONFIG_DEFAULT_SECURITY_SMACK  SMACK is not built
+#
+# Deliberate LSM choice: SELinux stays the boot-time default so the recovery
+# and TWRP keep SELinux; the Altura initramfs disables SELinux at run time
+# (SECURITY_SELINUX_DISABLE=y) before Linux starts.
+CONFIG_DEFAULT_SECURITY  "selinux", not "apparmor": SELinux stays the default LSM
+CONFIG_DEFAULT_SECURITY_APPARMOR  SELinux stays the default LSM
+CONFIG_DEFAULT_SECURITY_SELINUX  SELinux stays the default LSM
+CONFIG_SECURITY_SELINUX_BOOTPARAM_VALUE  1, so SELinux starts in recovery boots; Linux disables it at run time

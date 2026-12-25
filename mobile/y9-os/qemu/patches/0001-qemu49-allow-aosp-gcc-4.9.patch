@@ -1,0 +1,24 @@
+QEMU TEST KERNEL ONLY (Altura OS Mobile Y9 1.0, P1-P4): let AOSP GCC 4.9 build android-4.9-q.
+
+The head of AOSP common deprecated/android-4.9-q (4.9.337) carries a stable backport that refuses
+GCC older than 5.1 on arm64 (GCC bug 63293, a stack-pointer ordering problem). The phone kernel
+(Iceows 4.9.148) is built with the AOSP GCC 4.9 pinned in mobile/y9-kernel/kernel.lock, and the
+QEMU test kernel is meant to be built with the same compiler, so this QEMU-only patch removes the
+version gate. It changes no code path of the test (init/initramfs.c, cgroups, block layer). It is
+applied only by scripts/y9-os/build-qemu-kernel.sh, never to the phone kernel.
+
+--- a/include/linux/compiler-gcc.h
++++ b/include/linux/compiler-gcc.h
+@@ -149,12 +149,6 @@
+ 
+ #if GCC_VERSION < 30200
+ # error Sorry, your compiler is too old - please upgrade it.
+-#elif defined(CONFIG_ARM64) && GCC_VERSION < 50100 && !defined(__clang__)
+-/*
+- * https://gcc.gnu.org/bugzilla/show_bug.cgi?id=63293
+- * https://lore.kernel.org/r/20210107111841.GN1551@shell.armlinux.org.uk
+- */
+-# error Sorry, your version of GCC is too old - please use 5.1 or newer.
+ #endif
+ 
+ #if GCC_VERSION < 30300

@@ -1,0 +1,15 @@
+[Unit]
+Description=Altura OS Mobile: store logs one last time at shutdown
+RequiresMountsFor=/altura/store
+After=altura-y9-store-config.service
+ConditionPathExists=/run/altura/boot.env
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/libexec/altura-y9/logs
+TimeoutStopSec=60s
+
+[Install]
+WantedBy=multi-user.target

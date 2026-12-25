@@ -1,0 +1,38 @@
+# Altura OS Mobile (Y9) session: altura-shell in the phone layout on phoc, or phosh (config or
+# automatic fallback). Droidian's phosh.service is masked, so only this unit runs a session.
+# In hwcomposer mode the mode generator adds Requires=/After=android-service@hwcomposer.service.
+[Unit]
+Description=Altura OS Mobile session (altura-shell phone layout on phoc; phosh fallback)
+Documentation=file:///usr/share/doc/altura-y9/README
+Conflicts=getty@tty7.service
+After=getty@tty7.service systemd-user-sessions.service dbus.socket altura-y9-store-config.service altura-y9-password.service lxc@android.service
+Wants=dbus.socket
+Before=graphical.target
+ConditionPathExists=/dev/tty0
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=altura
+PAMName=login
+WorkingDirectory=~
+Environment=LANG=C.UTF-8
+ExecStartPre=+/usr/libexec/altura-y9/session prepare
+ExecStart=/usr/libexec/altura-y9/session run
+# foreground tty7, so that logind makes this session active (kbd and its chvt are not installed)
+ExecStartPost=+-/usr/libexec/altura-y9/session vt 7
+TimeoutStartSec=60
+Restart=always
+RestartSec=5s
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty7
+UtmpMode=user
+
+[Install]
+WantedBy=graphical.target

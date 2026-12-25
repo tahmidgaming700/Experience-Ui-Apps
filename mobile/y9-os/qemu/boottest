@@ -1,0 +1,184 @@
+#!/bin/sh
+# Altura OS Mobile (Y9) QEMU boot test reporter. Installed at /usr/libexec/altura-y9/boottest and
+# started by altura-boottest.service, whose ConditionKernelCommandLine=altura.boottest=1 keeps it
+# inert on the phone (and this script exits at once without that argument as well). It writes one
+# line per fact to the QEMU serial port, read by scripts/y9-os/boottest.py on the host:
+#
+#   ALTURA-BT <key> <value>
+#
+# keys (design 4.6): start kernel os_release boot_env root_source cmdline_overlay selinux ro_parts
+#   systemd_ready failed_units target lxc_android container_guard compositor session shell_ready
+#   shell_alive session_alive boot_ok boot_count done
+# States are recorded as they are, never hidden (the Android container cannot start in QEMU: there
+# is no real vendor partition). It changes nothing on the system; at the end, only in a boot test,
+# it powers the virtual machine off cleanly (through systemd and the initramfs exitrd).
+# Optional kernel arguments (QEMU only): altura.bt_hold=<s> seconds to wait after "done" before the
+# poweroff (time for the host's screenshot), altura.bt_quick=1 (stop after the systemd target:
+# the 4.9 kernel boot, P3).
+set -u
+CMDLINE=$(cat /proc/cmdline 2>/dev/null)
+case " $CMDLINE " in
+	*" altura.boottest=1 "*) ;;
+	*) exit 0 ;;
+esac
+TTY=${ALTURA_BT_TTY:-/dev/ttyAMA0}
+[ -c "$TTY" ] || exit 0
+USER_NAME=altura
+SHELL_TIMEOUT=${ALTURA_BT_SHELL_TIMEOUT:-2400}
+arg() { # arg <name>: value of a name=value kernel argument
+	for w in $CMDLINE; do
+		case "$w" in "$1="*) echo "${w#*=}"; return 0 ;; esac
+	done
+	return 1
+}
+HOLD=$(arg altura.bt_hold || echo 120)
+case "$HOLD" in '' | *[!0-9]*) HOLD=120 ;; esac
+QUICK=$(arg altura.bt_quick || echo 0)
+
+bt() { # bt <key> <value...>: one line, printable characters only
+	k=$1
+	shift
+	v=$(printf '%s' "$*" | tr -c '[:print:]' ' ' | cut -c1-400)
+	[ -n "$v" ] || v="-"
+	printf '\nALTURA-BT %s %s\n' "$k" "$v" > "$TTY" 2>/dev/null || true
+	echo "ALTURA-BT $k $v"
+}
+envval() { # envval <KEY>: value from /run/altura/boot.env
+	sed -n "s/^$1=//p" /run/altura/boot.env 2>/dev/null | head -n 1
+}
+state_val() { # state_val <key>: value from /run/altura/session.state (key=value lines or words)
+	[ -r /run/altura/session.state ] || return 0
+	sed 's/[ ;,]/\n/g' /run/altura/session.state | sed -n "s/^$1=//p" | head -n 1
+}
+
+bt start "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+bt kernel "$(uname -r)"
+# shellcheck disable=SC1091
+. /etc/os-release 2>/dev/null
+bt os_release "${PRETTY_NAME:-?} (ID=${ID:-?})"
+if [ -r /run/altura/boot.env ]; then
+	bt boot_env "MODE=$(envval ALTURA_BOOT_MODE) STORE=$(envval ALTURA_STORE_KIND) USERDATA=$(envval ALTURA_USERDATA) SELINUX=$(envval ALTURA_SELINUX) RO_PARTS=$(envval ALTURA_RO_PARTS) MISC_BCB=$(envval ALTURA_MISC_BCB) SKIP_INITRAMFS=$(envval ALTURA_SKIP_INITRAMFS) BOOT_COUNT=$(envval ALTURA_BOOT_COUNT) BOOTTEST=$(envval ALTURA_BOOTTEST)"
+else
+	bt boot_env missing
+fi
+bt root_source "$(awk '$2 == "/" {print $1 " " $3}' /proc/mounts | tail -n 1)"
+
+# the initramfs binds /run/altura/cmdline over /proc/cmdline with both cgroup arguments (5.2 step 18)
+miss=""
+for w in systemd.unified_cgroup_hierarchy=0 SYSTEMD_CGROUP_ENABLE_LEGACY_FORCE=1; do
+	case " $CMDLINE " in *" $w "*) ;; *) miss="$miss $w" ;; esac
+done
+if grep -q ' /proc/cmdline ' /proc/mounts; then bind=bind; else bind=no-bind; fi
+if [ -z "$miss" ]; then bt cmdline_overlay "ok $bind"; else bt cmdline_overlay "missing:$miss $bind"; fi
+
+if [ -e /sys/fs/selinux/enforce ]; then se="selinuxfs-present"; else se="no-selinuxfs"; fi
+bt selinux "$(envval ALTURA_SELINUX) $se"
+
+# read-only flag of every partition of the (virtual) internal disk, by partition name
+ro=""
+for p in /sys/class/block/*; do
+	[ -r "$p/partition" ] || continue
+	n=$(basename "$p")
+	case "$n" in loop* | ram* | zram* | dm-*) continue ;; esac
+	name=$(sed -n 's/^PARTNAME=//p' "$p/uevent" 2>/dev/null)
+	[ -n "$name" ] || name=$n
+	ro="$ro $name=$(cat "$p/ro" 2>/dev/null)"
+done
+bt ro_parts "${ro# }"
+
+state=$(timeout 1800 systemctl is-system-running --wait 2>/dev/null)
+bt systemd_ready "${state:-timeout}"
+failed=$(systemctl list-units --state=failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd, -)
+bt failed_units "${failed:-none}"
+if systemctl -q is-active altura-safe.target 2>/dev/null; then
+	bt target altura-safe
+elif systemctl -q is-active multi-user.target 2>/dev/null; then
+	bt target multi-user
+else
+	bt target none
+fi
+
+lxc=$(systemctl show -p ActiveState -p SubState -p Result lxc@android.service 2>/dev/null | sed 's/^[^=]*=//' | paste -sd/ -)
+bt lxc_android "${lxc:-unknown}"
+if [ -x /usr/libexec/altura-y9/container-guard ]; then
+	gout=$(/usr/libexec/altura-y9/container-guard 2>&1)
+	grc=$?
+	if [ $grc -eq 0 ]; then
+		bt container_guard "pass"
+	else
+		bt container_guard "refused rc=$grc $(printf '%s' "$gout" | tail -n 3 | tr '\n' ' ')"
+	fi
+else
+	bt container_guard "missing"
+fi
+
+finish() {
+	bt "done" 1
+	sleep "$HOLD"
+	systemctl poweroff
+	exit 0
+}
+if [ "$QUICK" = 1 ]; then
+	finish
+fi
+
+i=0
+while [ ! -s /run/altura/session.state ] && [ $i -lt "$SHELL_TIMEOUT" ]; do
+	sleep 2
+	i=$((i + 2))
+done
+session=$(state_val session)
+[ -n "$session" ] || session=$(cat /run/altura/session 2>/dev/null)
+bt compositor "backend=$(state_val backend) renderer=$(state_val renderer)"
+bt session "${session:-unknown}"
+
+uid=$(id -u "$USER_NAME" 2>/dev/null || echo 32011)
+if [ "$session" = phosh ]; then
+	# the shell process itself (/usr/libexec/phosh, comm "phosh"): -f would also match phoc's and
+	# capsh's command lines (phosh-session, -C /etc/phosh/phoc.ini) while no shell runs
+	match=-x pat=phosh
+	bt shell_ready "n/a (phosh session)"
+else
+	match=-f pat='altura_shell|altura-shell'
+	ready=/run/user/$uid/altura-shell.ready
+	while [ ! -s "$ready" ] && [ $i -lt "$SHELL_TIMEOUT" ]; do
+		sleep 2
+		i=$((i + 2))
+	done
+	if [ -s "$ready" ]; then
+		first=$(head -n 1 "$ready")
+		# the shell writes its layout next to the ready file (altura-shell.layout: phone|desktop)
+		marker=/run/user/$uid/altura-shell.layout
+		if [ -s "$marker" ]; then first="$first layout=$(head -n 1 "$marker" | tr -cd '[:lower:]')"; fi
+		case "$first" in
+			*layout=*) layout=$(printf '%s' "$first" | tr ' ' '\n' | sed -n 's/^layout=//p' | head -n 1) ;;
+			*)
+				pid=$(pgrep -u "$USER_NAME" -f 'altura_shell|altura-shell' | head -n 1)
+				layout=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | sed -n 's/.*--layout[ =]\([a-z]*\).*/\1/p')
+				[ -n "$layout" ] || layout=$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | sed -n 's/^ALTURA_SHELL_LAYOUT=//p')
+				;;
+		esac
+		bt shell_ready "layout=${layout:-unknown} version=$(printf '%s' "$first" | cut -d' ' -f1)"
+	else
+		bt shell_ready timeout
+	fi
+fi
+sleep 5
+if pgrep -u "$USER_NAME" "$match" "$pat" >/dev/null 2>&1; then alive=yes; else alive=no; fi
+[ "$session" = phosh ] || bt shell_alive "$alive"
+bt session_alive "$alive"
+
+# boot-ok resets the store's boot counter about 90 s after the session is up
+j=0
+while [ $j -lt 600 ]; do
+	r=$(systemctl show -p ActiveState --value altura-y9-boot-ok.service 2>/dev/null)
+	res=$(systemctl show -p Result --value altura-y9-boot-ok.service 2>/dev/null)
+	t=$(systemctl show -p ExecMainExitTimestampMonotonic --value altura-y9-boot-ok.service 2>/dev/null)
+	if [ "${t:-0}" != 0 ] && [ "$r" != activating ]; then break; fi
+	sleep 5
+	j=$((j + 5))
+done
+bt boot_ok "${r:-unknown}/${res:-unknown}"
+store=$(envval ALTURA_STORE)
+bt boot_count "$(cat "${store:-/altura/store}/altura/state/boot-count" 2>/dev/null || echo unreadable)"
+finish

@@ -31,6 +31,10 @@ BUILTIN = {
     "do_not_disturb": False,
     "display_scales": {},
     "usage": {},
+    # "auto" = desktop; "phone" = status bar, home grid, navigation bar (see layout.py)
+    "layout": "auto",
+    # on-screen keyboard for touch layouts: "auto" prefers squeekboard, else wvkbd
+    "osk": "auto",
 }
 VALIDATORS = {
     "taskbar_pinned": lambda v: isinstance(v, list) and all(isinstance(x, str) and x.endswith(".desktop") for x in v),
@@ -44,6 +48,8 @@ VALIDATORS = {
     "display_scales": lambda v: isinstance(v, dict) and all(
         isinstance(k, str) and isinstance(x, (int, float)) and x in (1.0, 1.25, 1.5, 1.75, 2.0) for k, x in v.items()),
     "usage": lambda v: isinstance(v, dict) and all(isinstance(k, str) and isinstance(n, int) for k, n in v.items()),
+    "layout": lambda v: v in ("auto", "desktop", "phone"),
+    "osk": lambda v: v in ("auto", "squeekboard", "wvkbd"),
 }
 
 

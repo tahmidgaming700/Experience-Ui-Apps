@@ -1,0 +1,5 @@
+# Altura OS Mobile (Y9): never install the real boot-image flasher or any boot-image package
+# from the snapshot. Only the local empty placeholder flash-bootimage 99:0+altura1 may exist.
+Package: flash-bootimage linux-bootimage-*
+Pin: origin releases.droidian.org
+Pin-Priority: -1

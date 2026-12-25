@@ -1,0 +1,101 @@
+# Altura OS Mobile (Y9) 1.0: Droidian package snapshot lock (design D7, 5.3).
+#
+# Format: KEY=VALUE settings (upper-case keys), then one pinned package per line:
+#   <package>=<version> <sha256 of the .deb as listed in the snapshot's signed Packages index>
+# scripts/y9-os/build-rootfs.sh installs exactly these versions and fails if apt resolves another
+# version or if a downloaded .deb has other bytes. check-rootfs.py checks the installed versions.
+#
+# The snapshot is immutable and signed. Its InRelease has no Valid-Until; the signing key expires
+# 2029-04-07. Plain HTTP is used on purpose: HTTPS to this host was unreliable, and the signed
+# InRelease (verified with the key below, and pinned by sha256 here) protects integrity.
+# The key file holds only key F5E431F127AFEA50AB6C37037AC7CFDDA43098E0, exported (minimal) from
+# Droidian's bootstrap keyring (rootfs-templates @ d2212f43, apt/etc/apt/trusted.gpg.d/).
+SNAPSHOT_URL=http://releases.droidian.org/snapshots/101.20261023
+SUITE=rolling
+COMPONENTS=main contrib non-free
+ARCH=arm64
+KEY_FINGERPRINT=F5E431F127AFEA50AB6C37037AC7CFDDA43098E0
+KEYRING=keys/altura-droidian-snapshots.gpg
+KEYRING_SHA256=d34bf93d13c216f4102965685e9690a5ece7552e33c3bb94d5db230d0648485a
+INRELEASE_SHA256=16e124b3ba5dfcfa71d91946eef87e46d1621ce463b18155c72d5f47de55984f
+PLACEHOLDER=flash-bootimage=99:0+altura1
+# Resolution of packages.txt + minbase + placeholder (apt-get install -s, no Recommends,
+# 2026-12-25): 772 packages, 2,257,203 KiB installed. udisks2: not pulled. parted: not pulled.
+RESOLVED_PACKAGES=772
+RESOLVED_INSTALLED_KIB=2257203
+
+# --- pins (sorted) ---
+adaptation-hybris-api28-phone=30+git20231209180948.637bdeb.next.production a7de57dff6eef4d6d253ac5e460fa5494981ccde3e16a8c140f34d876b9b6b0d
+adaptation-hybris-api28=30+git20231209180948.637bdeb.next.production d2f27119613c53c6f20c77b5931c78f4594d070cc49c25a29446efdf54c7f9ff
+adaptation-hybris-common=30+git20231209180948.637bdeb.next.production b9c188d8c716c977eeb770efee47266aea738d9ee1129b6b258a9fe776eb84bb
+adaptation-hybris-phone=30+git20231209180948.637bdeb.next.production a3aa44341ed3697f1d9d76f5943c451804f843324f94f39f228457d46f33f464
+adaptation-hybris-phosh=30+git20231209180948.637bdeb.next.production 60f75c4ba9cf8caf0c10de44cd914bdfeb5ac9fa30e22d1ccf6a029d946f73b0
+adwaita-icon-theme=48.1-1 f60b0577aee314d43d6908ca7f0b8f07dc48e2bb766e7e25035330817e0e827c
+android-base-files=11+git20240823200557.5b0eb62.next.production 42357c6029855ad6cb01d9b049a20627ef1312640142cd0ad5068eaa32710c28
+android-base-passwd=11+git20240823200557.5b0eb62.next.production effbc044dea44df2750041f8d8ca735dae069c217667c32e5bf0ff837279b498
+android-system-gsi-28=9.0.0+r47.20240114.droidian.8+git20240115014119.f22370a.trixie.production 94b24129076b4e133104517b9d9abb2b2fb28d0307bdcef81590d9c8b9fe00a0
+base-files=13.8 7b9a8851a41acfd54c9e7a879d0fa2c450d4c3aaaf016170ae0d1a90b8d35617
+bash-completion=1:2.16.0-7 e94b49cbfeccbf620effb20f4e9968bbbe6a5acbe0a5d7140ba394249060464a
+brightnessctl=0.5.1-3.1+b1 b5f16fd6a7209de4014952dfebc487ca8c06f55c5cbdb7296c016ba95b09b7eb
+ca-certificates=20260816+nmu1 14a35850411e3a26ac4802638ccafe437dae4c79a1d10b3a264d1a404a286305
+chatty=0.8.7-2 82076820fe61164c1aa96e077dfd41f39afa7d002b5263d3cdb1e4bb5b65444c
+dbus-user-session=1.16.2-2 765c63b00e0054a2ec1e599b14eda13e3a7902c652be3482dda037b8de15cc17
+dbus=1.16.2-2 984e4c740ecd258e862eae9d0aed11ff75f83eff60b95ab27cb6c9a7dd0028c1
+dnsmasq-base=2.91-1 60a195f5f34594824d123895259b3b42cc2087ee613855410aa18ef2c6097436
+e2fsprogs=1.47.2-3+b3 5621c6a8bcb0c38902200cee3fd52f88520b4e1d808af81231781a3f3223909e
+epiphany-browser=48.3-2 7278a13fe9c840e6f45732a288b68d4e14e261495d7978e0cd7811f0fbb60582
+feedbackd=0.8.1+git20250612140128.e0364d3.next.upgrade.0.8 44b08e7ef0eb6a51761304e8d4c746c995321da94541f4b021877e837ae26171
+fonts-inter=4.1+ds-1 a4dbb3dc2f8b012a881cd2be5b39e14b779a69dc9c1688eb15a8ea13f33fcb96
+gir1.2-adw-1=1.7.6-1 923ea464cacbc71e14c92f8b83a9a3b3c25c00db9641a88c5dc6517e37a23cae
+gir1.2-gdkpixbuf-2.0=2.42.12+dfsg-4 5038d209e943a8f58b097724b461ef0901ff9cfd6c58a68624c8dab0e2ffafdb
+gir1.2-gtk-4.0=4.18.4+ds-1~git20250427170338.ac56553.next.droidian.4.18 ec1944dfc028453f291342f5b398548c78a0dd52db7420de07d3bab56e5aa989
+gir1.2-gtk4layershell-1.0=1.0.4-2 534c84486cfa868a474fe123e5651c7ea408207b6feb5d32fc0340f64ed087a3
+gnome-calls=48.2-1 20bac1fc07306c2e9092caae10f0a550aa396e260c3091dae5e0f59ed599ff7a
+gnome-console=48.0.1-2+b1 a1f9c0b10350ac9fd073017bb0032a7bf903cdf2e1aa2d41c6dcfc4d2c6212d6
+gnome-session-bin=48.0-1 160c408cf4ca076ea9038616dc3dfd63da32bd4e774c4687af68294407d4e863
+gnome-session-common=48.0-1 5b2deacb185a08c9b735ae68055f0b19dd6cf037c294358365d6c5edfdbbb63d
+gnome-settings-daemon=48.1-1~git20250427213438.29cf40d.next.gnome.48 6b64668cb6fce2dad7594790764cc180c4fc7ed1fad234124e898419d4473ad0
+gsettings-desktop-schemas=48.0-1 151133be02bff0bff4c860260a3418378821fad8c5d11133f588d4de760797a5
+halium-wrappers=22+git20250120213942.b5ab6eb.next.production 8c6e8b2e7da55ad2bfd5e87f5d666a7b9d6e1dc02d9862a73f52a19e18a9d343
+iproute2=6.15.0-1 6750637e683afeef92690c7a136bace6c277066d644aa0da0adc08e2d6785af6
+iputils-ping=3:20250605-1 b6cef733ead9307fb95effa479120eae12ddb21008da53f7074a7cdc5637a87f
+kmod=34.2-2 fd7300fcb8b93cc5f77aa439ee539ceb8050f5cf1d22d86e85179d04f7de5b6f
+less=668-1 dbce2dd7c649fc7a4273f173c8260fc595b05c56cc2ea859298fbb96d6749fed
+libadwaita-1-0=1.7.6-1 63c4667d879e553e2eba3c9cacbdbed1393258d0ae917580f2cd8a5ff9654e34
+libc6=2.43-7 2315e75157bf67622bb435724de8be3c4c6f5bb33f3f26e8310842ea66093c74
+libglib2.0-bin=2.84.3-1~git20250817230525.e40033e.next.pidfd e8d014bb2b749bd1493043da1841ca9ba5f111156514b908da89353679e30b8a
+libgtk4-layer-shell0=1.0.4-2 066b88476dc3e1c580e8c84da0a07faaa48e1ec8e7d4aa3b8d9d563d8c9d6e36
+libhybris-utils=0.0.5.53-1+droidian1+git20251214160434.9cfe3f5.next.libhybris.101 3813a78eca7a4d060cdd14cc1b2f0b1132a49d36a41b21f5ac55a8b7fbdddaea
+libhybris=0.0.5.53-1+droidian1+git20251214160434.9cfe3f5.next.libhybris.101 c4663afe1ab38aa00ed481e0e10123fc2e146a879cc9d7d27c05790a287b7580
+librsvg2-common=2.60.0+dfsg-1 01fe097badb95a87703d1525fdabdea54ae1bedd62571f739447818adb5db4b1
+locales=2.43-7 1ea4f7b9b4177e1c0a3b2a7b1fe3d98430e4e55cd7a5ad5ab0b18bf377ca2c1c
+lxc-android=1:39+git20250906140358.64f9b2f.101.updates 454a51f63565e2f866204c201ce2f53a44fdb36a6a42ba3da3e7943a670cec09
+lxc=1:6.0.4-4+b3 68033c5c10cc7413bbc9d35dd5720490f15f580dbf14c7021ac269dc428d747a
+nano=8.4-1 d04b8c806aa0cad9e0417d882b2132a9959b53764ad8d3afe1e27cfca536b266
+network-manager=1.52.0-1~git20250318020406.3c6ae12.next.wwan.fix 82374dc653509e9b6f18d9c205080b6a9ca7a184a008c6409f9b49e882a1129b
+ofono2mm=1.1.0+git20250215144254.0c3d65f.next.production 617ad302717af4f1040daa4be7ea93f2aab6ee868e220521717a7664887887ab
+openssh-server=1:10.0p1-7 bb0855796e97f6fcc1ecdc0c38f95af0ae69fa5c81a93604ff9fa0d10eafd63a
+papirus-icon-theme=20250501-1 a66fa824a217bcd7326d5adb8b910da99b621757603274001f1db01dd0d97a0b
+pcmanfm=1.4.0-1 60602e04ffdd017822bbb3a468dc85060573b37520664453ed55921551f7bfae
+phoc=0.47.0-1~git20250520212245.98211ea.next.phosh.0.47 26355d599081abc335ee1afc2bb87617f81cf6aacf2e879a7e774c650db2c5d6
+phosh-config-hwcomposer=18+git20241104225536.4b72a1f.next.production 9c57c010585ee7529522183e092f85f84bdbeb705181a6231d23050ef04df1b9
+phosh=0.49.0+git20250824213429.cf38ab5.next.phosh.0.49 f48550555683a611771e9a5a1c5ee68b0497bc0ddcebad386859c513c3e0f164
+pkexec=126-2 29a6271aee0fcb927a95dc77769e2bc80af07650c0868ac58486a1a37b5a5244
+polkitd=126-2 6db47b46bb238687f63fc8dea0369377a471ddcd0b0fdcc72dba9ca2818ac772
+pulseaudio-utils=14.2-2+droidian4+git20250504201345.dc4fdb8.next.production 0ae1ad6534dbc4335a06e2e5b4fea974faf98d800007383877592cebcf955825
+pulseaudio=14.2-2+droidian4+git20250504201345.dc4fdb8.next.production 890c08b9b52c7f4294df61875c5c7f6e7d31d7fffeb36c15cae8b708831611f8
+python3-cffi-backend=1.17.1-3 e11e59b2bd2d17a6ac5a37b63c806518563ee5a436152a91284c5514b94d67af
+python3-gi=3.50.0-4+b1 ade7445a1cdef0787c8d2e3209800b0aecf7229950e0f296eee0c59bc96c6790
+python3-pywayland=0.4.18-4 70dba58518e5aeb6b910565992aa536db4cb53b79c604b46b6ba1ea0d2c3dc19
+python3=3.13.5-1 8d5be256bf3bb4f07afce1aa86f0595c6939e1a6c2ea939bdcb7b36351cbe021
+squeekboard=1.43.1-1 56bd18b41c04a49c71ece6d514388006b9c65cb2319c6713540fd0d07f8afe4f
+sudo=1.9.16p2-3 e804121f43053f46df3113fc6f1bc237f38f950823ccdddc6681d694e18df3d9
+swaybg=1.2.1-1+b1 80f8f9897dd85a509f54e33aad3e870fcfe24736e866dc691bdeb18f33367cce
+systemd-sysv=257.7-1~git20250817224341.71c3e2c.next.upgrade.257 3596cce229e45a3c92c3f24e2bfb3f8b3698f37d5c587490c99519009cfd9e70
+systemd=257.7-1~git20250817224341.71c3e2c.next.upgrade.257 2a9fd1c479884448333cd18456d0b707f0c0aa394167bc5f4d6f30558fa6cf07
+tzdata=2026e-1 e04d96b6fd39854cba37dfbf35e28b375bace5eca688332540f41ab89602b568
+udev-config-hybris=1+upgrade12+git20210323234202.d5693b7.bookworm.production 799d414f30aee167e790ec7c77276141c07dfc697425f00c97778b22b47a12af
+udev=257.7-1~git20250817224341.71c3e2c.next.upgrade.257 abe70e92dbf4c9c7aa55a37d370cdcffb3264525c278c9f0c6ab620916089e5a
+wlr-randr=0.4.1-1 bd4897375cc9dd3c45855fb47390a64341dbef2c573fc7ebd4e77b04297b6c68
+wvkbd=0.15-1 c12b5adcdfe8840d5b274b3d19300d3f1459358764c7b09a473c3447b8c109ca
+xdg-user-dirs=0.18-2 3348316356f8a2c1e0927c894befd5aae147164b9d0015fd7b1ab436e69b1802

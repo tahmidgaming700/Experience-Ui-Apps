@@ -1,0 +1,10 @@
+# Altura OS Mobile (Y9), layer L8: never show internal storage in the UI.
+# Every eMMC device and partition, and every non-removable SCSI/UFS disk, is ignored by udisks2.
+# Removable media (the microSD card) stays visible.
+SUBSYSTEM!="block", GOTO="altura_y9_hide_end"
+KERNEL=="mmcblk[0-9]*", ATTRS{type}=="MMC", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0", ENV{UDISKS_SYSTEM}="1"
+KERNEL=="mmcblk[0-9]*boot[0-9]*", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0", ENV{UDISKS_SYSTEM}="1"
+KERNEL=="mmcblk[0-9]*rpmb", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0", ENV{UDISKS_SYSTEM}="1"
+KERNEL=="sd*", ENV{DEVTYPE}=="disk", ATTR{removable}=="0", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0", ENV{UDISKS_SYSTEM}="1"
+KERNEL=="sd*", ENV{DEVTYPE}=="partition", ATTRS{removable}=="0", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0", ENV{UDISKS_SYSTEM}="1"
+LABEL="altura_y9_hide_end"

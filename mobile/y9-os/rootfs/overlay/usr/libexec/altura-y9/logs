@@ -1,0 +1,84 @@
+#!/bin/bash
+# Altura OS Mobile (Y9): altura-y9-logs.service (60 s after boot, every 10 min, and at shutdown
+# through altura-y9-logs-final.service).
+# Writes into ALTURA_LOGDIR (from boot.env; empty means logs are off):
+#   journal.txt (journalctl -b -o short-monotonic), dmesg.txt, failed.txt (systemctl --failed),
+#   mounts.txt (mount)  -- each capped at 8 MiB (the newest part is kept)
+# only if the store has at least 2 GiB free (Linux mounts the data partition without Android's
+# reserve), then prunes <store>/altura/logs/ to at most 10 boot dirs and 64 MiB in total
+# (oldest first, never the current dir).
+set -uo pipefail
+export AY_PROG=logs
+LIBEXEC=${ALTURA_Y9_LIBEXEC:-/usr/libexec/altura-y9}
+# shellcheck source=/dev/null
+. "$LIBEXEC/common.sh"
+
+FILE_CAP=$((8 * 1024 * 1024))
+TOTAL_CAP=$((64 * 1024 * 1024))
+MAX_DIRS=10
+MIN_FREE_KB=$((2 * 1024 * 1024))
+
+ay_load_bootenv || { ay_log "no boot.env: logs off"; exit 0; }
+[ -n "${ALTURA_LOGDIR:-}" ] || { ay_log "ALTURA_LOGDIR empty: logs off"; exit 0; }
+[ -n "${ALTURA_STORE:-}" ] || { ay_log "no store: logs off"; exit 0; }
+logdir=$AY_ROOT$ALTURA_LOGDIR
+logs=$AY_ROOT$ALTURA_STORE/altura/logs
+case $logdir in
+	"$logs"/boot-[0-9]*) ;;
+	*) ay_log "ALTURA_LOGDIR is not below the store's logs dir: logs off"; exit 0 ;;
+esac
+[ -d "$logdir" ] || { ay_log "$logdir missing: logs off"; exit 0; }
+
+free_kb() {
+	if [ -n "${ALTURA_Y9_FREE_KB:-}" ]; then
+		printf '%s\n' "$ALTURA_Y9_FREE_KB"
+		return
+	fi
+	df -Pk "$AY_ROOT$ALTURA_STORE" 2>/dev/null | awk 'NR==2 {print $4}'
+}
+free=$(free_kb)
+if [ -z "$free" ] || [ "$free" -lt "$MIN_FREE_KB" ]; then
+	ay_log "store has ${free:-unknown} KiB free (< 2 GiB): nothing written"
+	exit 0
+fi
+
+capture() {
+	local name=$1
+	shift
+	"$@" 2>&1 | tail -c "$FILE_CAP" > "$logdir/$name.tmp" || true
+	mv -f "$logdir/$name.tmp" "$logdir/$name"
+}
+capture journal.txt "${ALTURA_Y9_JOURNALCTL:-journalctl}" -b -o short-monotonic --no-pager
+capture dmesg.txt "${ALTURA_Y9_DMESG:-dmesg}"
+capture failed.txt "${ALTURA_Y9_SYSTEMCTL:-systemctl}" --failed --no-pager
+capture mounts.txt "${ALTURA_Y9_MOUNTCMD:-mount}"
+sync -f "$logdir" 2>/dev/null || sync
+
+# prune: oldest first, never the current boot dir
+cur=${logdir##*/}
+mapfile -t dirs < <(find "$logs" -mindepth 1 -maxdepth 1 -type d -name 'boot-[0-9]*' -printf '%f\n' | LC_ALL=C sort)
+total() {
+	du -sb "$logs" 2>/dev/null | cut -f1
+}
+i=0
+while [ "$i" -lt "${#dirs[@]}" ]; do
+	count=$(( ${#dirs[@]} - i ))
+	size=$(total)
+	if [ "$count" -le "$MAX_DIRS" ] && [ "${size:-0}" -le "$TOTAL_CAP" ]; then
+		break
+	fi
+	if [ "${dirs[$i]}" != "$cur" ]; then
+		ay_log "pruning ${dirs[$i]} (dirs $count, bytes ${size:-?})"
+		rm -rf -- "${logs:?}/${dirs[$i]}"
+	fi
+	i=$((i + 1))
+done
+# the current dir alone may still be too big: trim its largest file
+size=$(total)
+if [ "${size:-0}" -gt "$TOTAL_CAP" ]; then
+	ay_log "current log dir alone is over 64 MiB: truncating journal.txt"
+	tail -c $((TOTAL_CAP / 4)) "$logdir/journal.txt" > "$logdir/journal.txt.tmp" 2>/dev/null
+	mv -f "$logdir/journal.txt.tmp" "$logdir/journal.txt"
+fi
+ay_log "logs written to $ALTURA_LOGDIR"
+exit 0

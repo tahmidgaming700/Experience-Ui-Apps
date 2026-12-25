@@ -1,0 +1,14 @@
+# QEMU boot test reporter. Inert on the phone: it runs only with altura.boottest=1 on the kernel
+# command line, which nothing on the phone sets.
+[Unit]
+Description=Altura OS Mobile: QEMU boot test reporter (only with altura.boottest=1)
+ConditionKernelCommandLine=altura.boottest=1
+After=altura-y9-store-config.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/altura-y9/boottest
+StandardOutput=journal
+
+[Install]
+WantedBy=multi-user.target

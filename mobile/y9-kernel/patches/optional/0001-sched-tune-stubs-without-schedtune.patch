@@ -1,0 +1,36 @@
+sched/tune: stubs so the kernel builds without schedtune (OPTIONAL, plan B)
+
+Why this patch exists: Halium's checker wants SCHED_TUNE and CGROUP_SCHEDTUNE
+off, but in this tree kernel/sched/core.c (HISI_ED_TASK) and
+kernel/sched/fair.c call schedtune_prefer_idle() (and schedutil calls
+schedtune_top_task()), which kernel/sched/tune.h declares only with
+CONFIG_CGROUP_SCHEDTUNE, so a build without schedtune fails. These stubs make
+it compile. The "os" profile keeps schedtune ON, so this patch is NOT in any
+series. Use it only if schedtune cgroups cause trouble for systemd or LXC on
+the phone. Build-tested once with schedtune off; behaviour not tested.
+
+--- a/kernel/sched/tune.h	2026-12-25 06:02:12.638625221 +0000
++++ b/kernel/sched/tune.h	2026-12-25 06:02:12.651196416 +0000
+@@ -32,6 +32,7 @@
+ 
+ #define schedtune_cpu_boost(cpu)  get_sysctl_sched_cfs_boost()
+ #define schedtune_task_boost(tsk) get_sysctl_sched_cfs_boost()
++#define schedtune_prefer_idle(tsk) 0
+ 
+ #define schedtune_exit_task(task) do { } while (0)
+ 
+@@ -52,6 +53,7 @@
+ 
+ #define schedtune_cpu_boost(cpu)  0
+ #define schedtune_task_boost(tsk) 0
++#define schedtune_prefer_idle(tsk) 0
+ 
+ #define schedtune_exit_task(task) do { } while (0)
+ 
+@@ -62,5 +64,6 @@
+ 
+ #ifdef CONFIG_HISI_CPU_FREQ_GOV_SCHEDUTIL
+ static inline int schedtune_freq_boost(int cpu) { return 0; }
++static inline int schedtune_top_task(struct task_struct *tsk) { return 0; }
+ #endif
+ #endif /* CONFIG_SCHED_TUNE */

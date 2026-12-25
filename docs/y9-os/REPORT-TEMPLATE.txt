@@ -1,0 +1,41 @@
+Altura OS Mobile for Huawei Y9 2019 1.0 - test report
+=====================================================
+
+Redact serial numbers, IMEI, MAC addresses and passwords before you send this
+(see docs/y9-os/REPORTING.md).
+
+Phone model (for example JKM-LX2):
+EMUI firmware build (Settings > About phone, or the facts file):
+Android/GSI you had before (name, version):
+Kernel you had before (facts: kernel kind, or uname -r in Android):
+Recovery (facts: recovery name):
+eRecovery (facts: erecovery name; must be internet-recovery):
+microSD card used (yes/no, file system):
+
+Step reached (0 facts / 1 kernel-only test / 2 install / 3 switch / 4 remove):
+
+What you did, in order (commands or TWRP actions):
+
+
+What the screen showed, and for how long:
+
+
+USB network on the PC (yes/no; does "ping 172.16.42.1" answer?):
+Telnet rescue shell reachable (yes/no):
+ssh altura@172.16.42.1 works (yes/no):
+Screen output in Altura (none / black / Altura shell / phosh / other):
+Touch works (yes/no/not reached):
+
+How you got back (bootctl / to-android.zip / fastboot / Internet Recovery / not needed):
+Android starts again afterwards (yes/no):
+
+Files attached (tick):
+[ ] altura-y9-facts-<UTC>.txt
+[ ] logs folder or logs tarball (altura-y9-pc.sh logs)
+[ ] report tarball (sudo /usr/libexec/altura-y9/report)
+[ ] pstore files (console-ramoops*)
+[ ] TWRP recovery.log (initial password removed)
+[ ] photos
+
+Anything else:
+

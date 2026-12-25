@@ -1,0 +1,100 @@
+# Altura OS Mobile (Y9) 1.0 initramfs: the exact cpio file list (read by scripts/y9-os/mkcpio.py).
+# Format: <path> <type> <mode> [<source>]   (see scripts/y9-os/mkcpio.py)
+# Sources: repo:<path in this repository>, deb:<package>/<path inside the .deb> (pins.txt),
+# build:<name> (built by scripts/y9-os/build-initramfs.sh).
+# Top level only: /init /dev /proc /sys /run /root /altura. No /eng, no kernel modules, no
+# /altura/etc/planb (the plan-B image adds it). Only the busybox applets the init and the rescue
+# shell need are linked; partition tools are deliberately not linked.
+/init file 0755 repo:mobile/y9-os/initramfs/init
+/dev dir 0755
+/dev/console char 0600 5:1
+/proc dir 0555
+/sys dir 0555
+/run dir 0755
+/root dir 0700
+/altura dir 0755
+/altura/bin dir 0755
+/altura/bin/busybox file 0755 deb:busybox-static/usr/bin/busybox
+/altura/bin/altura-reboot file 0755 build:altura-reboot
+/altura/bin/[ symlink 0777 busybox
+/altura/bin/basename symlink 0777 busybox
+/altura/bin/blockdev symlink 0777 busybox
+/altura/bin/cat symlink 0777 busybox
+/altura/bin/chmod symlink 0777 busybox
+/altura/bin/cp symlink 0777 busybox
+/altura/bin/cut symlink 0777 busybox
+/altura/bin/date symlink 0777 busybox
+/altura/bin/dd symlink 0777 busybox
+/altura/bin/df symlink 0777 busybox
+/altura/bin/dirname symlink 0777 busybox
+/altura/bin/dmesg symlink 0777 busybox
+/altura/bin/du symlink 0777 busybox
+/altura/bin/echo symlink 0777 busybox
+/altura/bin/false symlink 0777 busybox
+/altura/bin/find symlink 0777 busybox
+/altura/bin/free symlink 0777 busybox
+/altura/bin/grep symlink 0777 busybox
+/altura/bin/head symlink 0777 busybox
+/altura/bin/ifconfig symlink 0777 busybox
+/altura/bin/insmod symlink 0777 busybox
+/altura/bin/kill symlink 0777 busybox
+/altura/bin/less symlink 0777 busybox
+/altura/bin/ln symlink 0777 busybox
+/altura/bin/losetup symlink 0777 busybox
+/altura/bin/ls symlink 0777 busybox
+/altura/bin/lsmod symlink 0777 busybox
+/altura/bin/mkdir symlink 0777 busybox
+/altura/bin/mount symlink 0777 busybox
+/altura/bin/mv symlink 0777 busybox
+/altura/bin/od symlink 0777 busybox
+/altura/bin/printf symlink 0777 busybox
+/altura/bin/ps symlink 0777 busybox
+/altura/bin/readlink symlink 0777 busybox
+/altura/bin/rm symlink 0777 busybox
+/altura/bin/rmdir symlink 0777 busybox
+/altura/bin/sed symlink 0777 busybox
+/altura/bin/sh symlink 0777 busybox
+/altura/bin/sha256sum symlink 0777 busybox
+/altura/bin/sleep symlink 0777 busybox
+/altura/bin/sort symlink 0777 busybox
+/altura/bin/stat symlink 0777 busybox
+/altura/bin/switch_root symlink 0777 busybox
+/altura/bin/sync symlink 0777 busybox
+/altura/bin/tail symlink 0777 busybox
+/altura/bin/telnetd symlink 0777 busybox
+/altura/bin/test symlink 0777 busybox
+/altura/bin/touch symlink 0777 busybox
+/altura/bin/tr symlink 0777 busybox
+/altura/bin/true symlink 0777 busybox
+/altura/bin/udhcpd symlink 0777 busybox
+/altura/bin/umount symlink 0777 busybox
+/altura/bin/uname symlink 0777 busybox
+/altura/bin/vi symlink 0777 busybox
+/altura/bin/wc symlink 0777 busybox
+/altura/bin/xxd symlink 0777 busybox
+/altura/bin/zcat symlink 0777 busybox
+/altura/etc dir 0755
+/altura/etc/version file 0644 repo:mobile/y9-os/VERSION
+/altura/lib dir 0755
+/altura/lib/android.sh file 0644 repo:mobile/y9-os/initramfs/lib/android.sh
+/altura/lib/blockdev.sh file 0644 repo:mobile/y9-os/initramfs/lib/blockdev.sh
+/altura/lib/charger.sh file 0644 repo:mobile/y9-os/initramfs/lib/charger.sh
+/altura/lib/common.sh file 0644 repo:mobile/y9-os/initramfs/lib/common.sh
+/altura/lib/rescue.sh file 0644 repo:mobile/y9-os/initramfs/lib/rescue.sh
+/altura/lib/store.sh file 0644 repo:mobile/y9-os/initramfs/lib/store.sh
+/altura/lib/usbnet.sh file 0755 repo:mobile/y9-os/initramfs/lib/usbnet.sh
+/altura/lib/ld-linux-aarch64.so.1 file 0755 deb:libc6/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1
+/altura/lib/libc.so.6 file 0755 deb:libc6/usr/lib/aarch64-linux-gnu/libc.so.6
+/altura/lib/libext2fs.so.2 file 0644 deb:libext2fs2t64/usr/lib/aarch64-linux-gnu/libext2fs.so.2.4
+/altura/lib/libe2p.so.2 file 0644 deb:libext2fs2t64/usr/lib/aarch64-linux-gnu/libe2p.so.2.3
+/altura/lib/libcom_err.so.2 file 0644 deb:libcom-err2/usr/lib/aarch64-linux-gnu/libcom_err.so.2.1
+/altura/lib/libblkid.so.1 file 0644 deb:libblkid1/usr/lib/aarch64-linux-gnu/libblkid.so.1.1.0
+/altura/lib/libuuid.so.1 file 0644 deb:libuuid1/usr/lib/aarch64-linux-gnu/libuuid.so.1.3.0
+/altura/mnt dir 0755
+/altura/mnt/sd dir 0700
+/altura/mnt/userdata dir 0700
+/altura/newroot dir 0755
+/altura/run dir 0700
+/altura/sbin dir 0755
+/altura/sbin/e2fsck file 0755 deb:e2fsprogs/usr/sbin/e2fsck
+/altura/shutdown file 0755 repo:mobile/y9-os/initramfs/shutdown

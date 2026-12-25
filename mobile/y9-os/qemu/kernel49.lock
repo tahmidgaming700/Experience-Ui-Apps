@@ -1,0 +1,26 @@
+# Altura OS Mobile (Y9) 1.0 - 4.9 QEMU TEST kernel, pinned inputs. TEST ONLY: the image built from
+# this (Image-4.9-qemu) is never released and never runs on a phone. It exists to prove, in QEMU,
+# that the init patch of the phone kernel (mobile/y9-kernel/patches/0001-...) makes a 4.9 kernel run
+# the built-in initramfs although skip_initramfs is on the command line (P1/P2), that the
+# container's cgroup-v1 device rules behave as intended on 4.9 (P4), and that the real rootfs boots
+# with systemd on a 4.9 kernel (P3).
+# Plain KEY=VALUE lines; scripts/y9-os/build-qemu-kernel.sh reads them without shell evaluation.
+
+KERNEL49_REPO=https://android.googlesource.com/kernel/common
+KERNEL49_BRANCH=deprecated/android-4.9-q
+KERNEL49_COMMIT=f9b8314c64640cd10c7b14ce9d2a11a0dc02a941
+# git tree object of that commit (git rev-parse HEAD^{tree})
+KERNEL49_GIT_TREE=1325e95611153c1a71a94de0b6ccfe347f4e66b5
+# scripts/y9-kernel/treehash.py over the checked-out work tree without .git
+KERNEL49_TREEHASH=b63dfcb11b550450864b5511546bf7d94b738891e0deec79c36b6531eb259ba3
+KERNEL49_VERSION=4.9
+KERNEL49_DEFCONFIG=defconfig
+KERNEL49_FRAGMENT=mobile/y9-os/qemu/qemu49.fragment
+# the same patch file the phone kernel's os profile uses (applies with offset -109 in init/Kconfig)
+KERNEL49_PATCH=mobile/y9-kernel/patches/0001-init-run-built-in-initramfs-despite-skip_initramfs.patch
+KERNEL49_TARGET=Image
+KERNEL49_OUTPUT=Image-4.9-qemu
+KERNEL49_OUTPUT_NOINIT=Image-4.9-qemu-noinit
+# toolchain: the AOSP GCC 4.9 pinned in mobile/y9-kernel/kernel.lock (TOOLCHAIN_*)
+# QEMU-only patches applied after KERNEL49_PATCH (space separated; see each file's header)
+KERNEL49_QEMU_PATCHES=mobile/y9-os/qemu/patches/0001-qemu49-allow-aosp-gcc-4.9.patch

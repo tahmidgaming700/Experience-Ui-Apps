@@ -1,0 +1,17 @@
+{
+ "_comment": "Boot-image header fields (v1) read from released kernel images, for the header-length rule of design section 4.1. Each image file is exactly as long as its header says.",
+ "images": [
+  {"name": "AlturaKernel-Y9-1.0-JKM.img", "source": "release altura-y9-kernel-1.0",
+   "file_bytes": 13094912, "sha256": "3dca29b2d7c08d68c70c5943b52afd80613dec4fd09c598128f55188e1924a56",
+   "header_version": 1, "page_size": 2048, "kernel_size": 13091426, "ramdisk_size": 0, "second_size": 0,
+   "recovery_dtbo_size": 0, "header_size": 1648},
+  {"name": "Kirin710_EMUI9.1_PM-2025.11.16-04_35.img", "source": "Iceows/android_kernel_huawei_kirin710-9 @ 259fed3e (REFERENCE_PERMISSIVE_IMAGE)",
+   "file_bytes": 13094912, "sha256": "9179d72694d314530bfe73adeac4cfecfe0f578d90fa73fb931d1369ef1feccb",
+   "header_version": 1, "page_size": 2048, "kernel_size": 13091264, "ramdisk_size": 0, "second_size": 0,
+   "recovery_dtbo_size": 0},
+  {"name": "Kirin710_EMUI9.1-2025.11.16-04_35.img", "source": "Iceows/android_kernel_huawei_kirin710-9 @ 259fed3e (REFERENCE_IMAGE)",
+   "file_bytes": 13094912, "sha256": "06b102be7b3a0fa9458e566d0239e1368f53acdaaa94747ea3338503374b9238",
+   "header_version": 1, "page_size": 2048, "kernel_size": 13091264, "ramdisk_size": 0, "second_size": 0,
+   "recovery_dtbo_size": 0}
+ ]
+}

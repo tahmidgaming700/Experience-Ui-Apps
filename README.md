@@ -355,6 +355,25 @@ Linux system with
 **Not tested on any real PC; only in QEMU virtual machines.** Secure Boot must be off (the kernel is
 self-built and not signed for it). Phones are not part of 1.0.
 
+## Altura OS Mobile for Huawei Y9 2019 (experimental pre-release)
+
+**Altura OS Mobile 1.0** is Altura OS (Linux, not Android) for the Huawei Y9 2019 (JKM) on EMUI
+9.1 firmware. It replaces only the `kernel` partition (after a verified full backup) with our
+`4.9.148-altura-os` kernel and keeps the system in image files in `/data/altura/` or on a microSD
+card; it never wipes or formats anything, and your Android GSI comes back when the Android kernel
+is put back. The system uses packages from Droidian's dated package snapshot 101.20261023 with
+Altura's shell in a phone layout (phosh as the fallback).
+
+**Not tested on any phone.** It is built and tested only in QEMU virtual machines on GitHub
+Actions; nobody has booted it on a Y9 2019, and no hardware is known to work.
+
+- Release (pre-release, once published): [`altura-os-y9-1.0`](https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/tag/altura-os-y9-1.0),
+  built and published only by GitHub Actions (`.github/workflows/altura-os-y9.yml`).
+- Docs: [release notes](docs/releases/altura-os-y9-1.0.md), [overview](docs/y9-os/README.md),
+  [install (read first)](docs/y9-os/INSTALL.md), [switch](docs/y9-os/SWITCH.md),
+  [remove](docs/y9-os/REMOVE.md), [reporting](docs/y9-os/REPORTING.md).
+- Source: `mobile/y9-os/`, `mobile/y9-kernel/`, `scripts/y9-os/`, `tests/y9os/`.
+
 ## Other projects in this repository
 
 - **Experience Virtual OS** (`apps/experience-virtual-os/`, workflow

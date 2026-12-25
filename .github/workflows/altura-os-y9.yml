@@ -1,0 +1,762 @@
+name: Altura OS Mobile for Huawei Y9 2019
+
+# Altura OS Mobile 1.0 for the Huawei Y9 2019 (JKM): a kernel-swap, no-wipe build. Our 4.9 kernel
+# ("os" profile, 4.9.148-altura-os) with our own busybox startup code built in, an arm64 root
+# file system from Droidian's dated package snapshot, TWRP zips and a PC script.
+#
+#   checks          -> unit and static tests (incl. the write allow-list), shellcheck, py_compile
+#   initramfs-build -> startup-code cpio, test-only module cpio, plan-B image (artifact only)
+#   initramfs-test  -> scenarios S1-S14 in QEMU (generic arm64 test kernel)
+#   kernel          -> scripts/y9-kernel/build.sh with Y9_PROFILE=os and the cpio built in
+#   qemu49          -> 4.9 QEMU kernel with the same init patch: proofs P1, P2, P4
+#   rootfs          -> mmdebstrap arm64 root file system, rootfs.img + home.img (arm64 runner)
+#   boottest        -> full QEMU boot to the phone shell at 1080x2340, phosh, P3 on 4.9
+#   zips            -> install / rootfs parts / to-android / to-altura / remove zips + gate
+#   dfe             -> checks of the disable-encryption (DFE) material; there is NO DFE zip in 1.0
+#                      (no recovery zip can do it on our GSIs, docs/y9-dfe/README.md)
+#   publish         -> pre-release altura-os-y9-<VERSION>, only on workflow_dispatch with
+#                      publish=true, only when every job above passed, add-only
+#
+# A push of this file builds and tests; it never publishes. Nothing here has run on a phone.
+# The release notes (docs/releases/altura-os-y9-1.0.md) say so.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/altura-os-y9.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish a GitHub pre-release (only if every build and test job passed)"
+        type: boolean
+        default: false
+      tag:
+        description: "Release tag (must be altura-os-y9-<mobile/y9-os/VERSION> and must not exist yet)"
+        type: string
+        default: altura-os-y9-1.0
+
+permissions:
+  contents: read
+
+concurrency:
+  group: altura-os-y9-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  Y9OS_VERSION: "1.0"
+  Y9OS_NAME: AlturaOS-Mobile-Y9-1.0
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck python3-yaml busybox-static cpio lz4 zstd zip unzip \
+            e2fsprogs f2fs-tools erofs-utils exfatprogs dosfstools mtools gcc make python3-pil mksh \
+            desktop-file-utils libxml2-utils fonts-dejavu-core > /dev/null
+          shellcheck --version | head -2
+
+      - name: Version
+        run: |
+          set -euo pipefail
+          v=$(tr -d ' \n' < mobile/y9-os/VERSION)
+          [[ "$v" == "$Y9OS_VERSION" ]] || { echo "::error::mobile/y9-os/VERSION is '$v', the workflow says $Y9OS_VERSION"; exit 1; }
+
+      - name: Altura OS Mobile tests (tests/y9os)
+        run: python3 -m unittest discover -s tests/y9os -v
+
+      - name: Kernel tests (tests/y9kernel)
+        run: python3 -m unittest discover -s tests/y9kernel -v
+
+      - name: Disable-encryption material (tests/y9dfe, check-dfe.sh; no zip is built)
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests/y9dfe -v
+          sh scripts/y9-dfe/check-dfe.sh
+
+      - name: Altura OS tests (tests/altura; rules and the phone layout of the shell)
+        run: |
+          set -euo pipefail
+          make -C altura/shell check
+          ALTURA_STRICT=1 python3 -m unittest discover -s tests/altura -v
+
+      - name: shellcheck and syntax of every shipped shell script
+        run: |
+          set -euo pipefail
+          # every file under the Y9 trees whose first line is a sh or bash shebang, plus *.sh files
+          # (sourced libraries have no shebang and are POSIX sh); test fixtures are excluded
+          re_bash='^#!.*(/|env )bash([[:space:]]|$)'
+          re_sh='^#!.*(/|env )(da)?sh([[:space:]]|$)'
+          checked=0
+          while IFS= read -r f; do
+            first=$(head -n 1 "$f" | tr -d '\r')
+            if [[ "$first" =~ $re_bash ]]; then
+              bash -n "$f"
+              shellcheck "$f"
+            elif [[ "$first" =~ $re_sh || ( "$f" == *.sh && "$first" != '#!'* ) ]]; then
+              sh -n "$f"
+              shellcheck -s sh "$f"
+            else
+              continue
+            fi
+            echo "ok: $f"
+            checked=$((checked + 1))
+          done < <(find mobile/y9-os scripts/y9-os mobile/y9-dfe scripts/y9-dfe -type f ! -path '*/fixtures/*' \
+                     ! -name '*.py' 2>/dev/null | sort
+                   ls scripts/y9-kernel/*.sh scripts/y9-kernel/check-kernel-config)
+          [[ "$checked" -gt 0 ]] || { echo "::error::no shell scripts found"; exit 1; }
+
+      - name: py_compile
+        run: |
+          set -euo pipefail
+          for f in scripts/y9-os/*.py scripts/y9-kernel/*.py scripts/y9-dfe/*.py tests/y9os/*.py tests/y9kernel/*.py \
+                   tests/y9dfe/*.py; do
+            [[ -e "$f" ]] || continue
+            python3 -m py_compile "$f"
+          done
+
+      - name: Publish inputs (tag, notes, no existing tag or release)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          v=$(tr -d ' \n' < mobile/y9-os/VERSION)
+          [[ "$TAG" == "altura-os-y9-$v" ]] || { echo "::error::tag '$TAG' is not altura-os-y9-$v (mobile/y9-os/VERSION)"; exit 1; }
+          notes="docs/releases/altura-os-y9-$v.md"
+          [[ -f "$notes" ]] || { echo "::error::$notes is missing"; exit 1; }
+          n=$(grep -cx '> BOOT_TEST_RESULT' "$notes" || true)
+          [[ "$n" == 1 ]] || { echo "::error::$notes must have exactly one '> BOOT_TEST_RESULT' line (has $n)"; exit 1; }
+          # an existing git tag (even without a release) would be reused by "gh release create",
+          # which then ignores --target: the release would point at another commit
+          n=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq "map(select(.ref == \"refs/tags/$TAG\")) | length")
+          if [[ "$n" != 0 ]]; then
+            echo "::error::git tag $TAG already exists; publish under a new tag"; exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::release $TAG already exists; publish under a new tag"; exit 1
+          fi
+
+  initramfs-build:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            cpio kmod curl python3 > /dev/null
+
+      - name: Startup code (cpio, built twice, same sha256) and plan-B image (artifact only)
+        env:
+          Y9OS_DEB_CACHE: ${{ runner.temp }}/y9os-debs
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/y9os-initramfs"
+          bash scripts/y9-os/build-initramfs.sh --ci --out "$out"
+          test -s "$out/$Y9OS_NAME-initramfs.cpio"
+          test -s "$out/initramfs-manifest.txt"
+          grep -q 'two-builds-identical' "$out/initramfs-manifest.txt"
+          ls -l "$out"
+
+      - name: Test-only module cpio and Debian 6.12 test kernel (never embedded, never released)
+        env:
+          Y9OS_DEB_CACHE: ${{ runner.temp }}/y9os-debs
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/y9os-initramfs"
+          bash scripts/y9-os/build-test-modules.sh --out "$out"
+          test -s "$out/tests-modules.cpio"
+          test -s "$out/vmlinuz-$(cat "$out/test-kver.txt")"
+          # unpacked build trees stay out of the artifact
+          rm -rf "$out"/work1 "$out"/work2
+          sha256sum "$out"/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: y9os-initramfs
+          path: ${{ runner.temp }}/y9os-initramfs/
+          if-no-files-found: error
+          retention-days: 14
+
+  initramfs-test:
+    needs: initramfs-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-arm f2fs-tools erofs-utils exfatprogs dosfstools mtools \
+            e2fsprogs fdisk cpio zstd python3 > /dev/null
+          qemu-system-aarch64 --version | head -1
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-initramfs
+          path: ${{ runner.temp }}/y9os-initramfs
+
+      - name: Scenarios S1-S14 (QEMU, TCG)
+        run: |
+          set -euo pipefail
+          in="$RUNNER_TEMP/y9os-initramfs"
+          res="$RUNNER_TEMP/y9os-initramfs-test"
+          mkdir -p "$res"
+          # the test rootfs uses the busybox of the cpio (from the pinned busybox-static .deb)
+          python3 scripts/y9-os/boottest.py extract-busybox "$in/$Y9OS_NAME-initramfs.cpio" "$RUNNER_TEMP/busybox"
+          rc=0
+          python3 scripts/y9-os/qemu-initramfs-test.py --cpio "$in/$Y9OS_NAME-initramfs.cpio" \
+            --modules-cpio "$in/tests-modules.cpio" --kernel "$in/vmlinuz-$(cat "$in/test-kver.txt")" \
+            --busybox "$RUNNER_TEMP/busybox" --work "$res" --out "$res/initramfs-test.json" --scale 2 || rc=$?
+          # the combined initrd is a copy of the two cpios; keep only results and serial logs
+          rm -f "$res/initrd.cpio"
+          rm -rf "$res/disks" "$res/fixtures"
+          python3 - "$res/initramfs-test.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          want = ["S%d" % i for i in range(1, 15)]   # S13 covers S13a and S13b
+          bad = [k for k in want if d.get(k) != "pass"]
+          print(json.dumps({k: d.get(k) for k in want}, indent=1))
+          if bad:
+              sys.exit("scenarios not passed: " + ", ".join(bad))
+          PY
+          [[ "$rc" == 0 ]] || { echo "::error::qemu-initramfs-test.py exited with $rc"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: y9os-initramfs-test
+          path: ${{ runner.temp }}/y9os-initramfs-test/
+          if-no-files-found: warn
+          retention-days: 14
+
+  kernel:
+    needs: initramfs-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      Y9_PROFILE: os
+      Y9_WORK: ${{ github.workspace }}/../y9-work
+      Y9_DIST: ${{ github.workspace }}/out/y9os-kernel
+      CCACHE_DIR: ${{ github.workspace }}/../y9-ccache
+      CCACHE_MAXSIZE: 2G
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Host packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          # python-is-python3: the AOSP GCC 4.9 wrapper starts with #!/usr/bin/python
+          # the embedded startup code is gzip-compressed (RD_GZIP wins over RD_LZ4 in this tree's
+          # usr/Makefile); build.sh checks the compressor it picks
+          sudo apt-get install -y -q bc bison flex libssl-dev ccache python-is-python3 \
+            binutils cpio kmod
+          df -h / "$GITHUB_WORKSPACE"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-initramfs
+          path: ${{ runner.temp }}/y9os-initramfs
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: y9os-kernel-ccache-${{ hashFiles('mobile/y9-kernel/kernel.lock', 'mobile/y9-kernel/config/**', 'mobile/y9-kernel/patches/**', 'mobile/y9-kernel/profiles/**') }}-${{ github.run_id }}
+          restore-keys: |
+            y9os-kernel-ccache-${{ hashFiles('mobile/y9-kernel/kernel.lock', 'mobile/y9-kernel/config/**', 'mobile/y9-kernel/patches/**', 'mobile/y9-kernel/profiles/**') }}-
+            y9os-kernel-ccache-
+
+      - name: Build the kernel (os profile, startup code built in)
+        run: |
+          set -euo pipefail
+          mkdir -p "$Y9_WORK" "$CCACHE_DIR"
+          INITRAMFS_CPIO="$RUNNER_TEMP/y9os-initramfs/$Y9OS_NAME-initramfs.cpio" JOBS=$(nproc) \
+            bash scripts/y9-kernel/build.sh
+          test -s "$Y9_DIST/$Y9OS_NAME-kernel.img"
+          size=$(stat -c %s "$Y9_DIST/$Y9OS_NAME-kernel.img")
+          # never resize the kernel partition: the image must fit as it is
+          [[ "$size" -le 25165824 ]] || { echo "::error::kernel image is $size bytes (> 25165824)"; exit 1; }
+          rm -f "$Y9_DIST/build.log"
+          cp "$Y9_WORK/build.log" "$Y9_DIST/build.log" 2>/dev/null || true
+          ls -l "$Y9_DIST"
+
+      # Extra check against the stock JKM-LX2 9.1.0.373 kernel (fetched from the maker's CDN by
+      # the existing JKM tooling): same header and load addresses. Needs that CDN, so a network
+      # failure here does not fail the build. Expected difference: the command line carries three
+      # extra log arguments (bootimg-os.json); check.py --profile os already compared the header
+      # with the released 1.0 kernel.
+      - name: Cross-check with the stock JKM-LX2 kernel
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python3 -I scripts/gsi/check-kernel-image.py "$Y9_DIST/$Y9OS_NAME-kernel.img" \
+            --stock-from-firmware "$RUNNER_TEMP/stock-kernel-jkm-lx2.img" --expect-selinux enforcing
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: y9os-kernel
+          path: out/y9os-kernel/
+          if-no-files-found: error
+          retention-days: 14
+
+  qemu49:
+    needs: initramfs-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git make gcc bc bison flex perl patch libssl-dev python-is-python3 \
+            binutils cpio kmod curl qemu-system-arm e2fsprogs f2fs-tools erofs-utils python3 > /dev/null
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-initramfs
+          path: ${{ runner.temp }}/y9os-initramfs
+
+      - name: 4.9 QEMU kernel (android-4.9-q + our init patch; test only, never released)
+        run: |
+          set -euo pipefail
+          bash scripts/y9-os/build-qemu-kernel.sh --cpio "$RUNNER_TEMP/y9os-initramfs/$Y9OS_NAME-initramfs.cpio" \
+            --out "$RUNNER_TEMP/y9os-qemu49"
+          test -s "$RUNNER_TEMP/y9os-qemu49/Image-4.9-qemu"
+          test -s "$RUNNER_TEMP/y9os-qemu49/Image-4.9-qemu-noinit"
+
+      - name: P1 (skip_initramfs), P2 (no /init fallback), P4 (container block-device rules)
+        run: |
+          set -euo pipefail
+          q="$RUNNER_TEMP/y9os-qemu49"
+          python3 scripts/y9-os/boottest.py extract-busybox "$RUNNER_TEMP/y9os-initramfs/$Y9OS_NAME-initramfs.cpio" \
+            "$RUNNER_TEMP/busybox"
+          rc=0
+          python3 scripts/y9-os/boottest.py qemu49 --image "$q/Image-4.9-qemu" --image-noinit "$q/Image-4.9-qemu-noinit" \
+            --busybox "$RUNNER_TEMP/busybox" --out "$q" --work "$RUNNER_TEMP" || rc=$?
+          python3 - "$q/kernel49-test.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          bad = [k for k in ("P1", "P2", "P4") if not (d.get("checks", {}).get(k) or {}).get("pass")]
+          if d.get("result") != "pass":
+              bad.append("result")
+          print(json.dumps(d, indent=1)[:4000])
+          if bad:
+              sys.exit("4.9 proofs not passed: " + ", ".join(bad))
+          PY
+          [[ "$rc" == 0 ]] || { echo "::error::boottest.py qemu49 exited with $rc"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: y9os-qemu49
+          path: ${{ runner.temp }}/y9os-qemu49/
+          if-no-files-found: warn
+          retention-days: 14
+
+  rootfs:
+    needs: checks
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Disk space and tools
+        run: |
+          set -euo pipefail
+          df -h / "$RUNNER_TEMP"
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mmdebstrap e2fsprogs zstd dpkg-dev gpgv gpg curl python3 make \
+            shellcheck > /dev/null
+          mmdebstrap --version
+          df -h / "$RUNNER_TEMP"
+
+      - name: Root file system (Droidian snapshot 101.20261023, pinned; runs check-rootfs.py on the tree)
+        run: |
+          set -euo pipefail
+          sudo bash scripts/y9-os/build-rootfs.sh "$RUNNER_TEMP/y9os-tree" "$RUNNER_TEMP/y9os-rootfs"
+          df -h / "$RUNNER_TEMP"
+
+      - name: rootfs.img and home.img (sparse), checks with the images, zstd
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/y9os-rootfs"
+          img="$RUNNER_TEMP/y9os-img"
+          sudo bash scripts/y9-os/make-rootfs-image.sh "$RUNNER_TEMP/y9os-tree" "$img"
+          sudo python3 scripts/y9-os/check-rootfs.py --root "$RUNNER_TEMP/y9os-tree" \
+            --image "$img/rootfs.img" --home "$img/home.img" --resolution "$out/resolution.json" \
+            --out "$out/rootfs-check.json"
+          sudo rm -rf "$RUNNER_TEMP/y9os-tree"
+          sudo mv "$img/rootfs.img.zst" "$img/home.img.zst" "$img/rootfs-image.json" "$out/"
+          sudo rm -rf "$img"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          for f in rootfs.img.zst home.img.zst rootfs-packages.txt rootfs-debs.sha256 rootfs-check.json; do
+            test -s "$out/$f" || { echo "::error::$f missing"; exit 1; }
+          done
+          ls -l "$out"
+          df -h / "$RUNNER_TEMP"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: y9os-rootfs
+          path: |
+            ${{ runner.temp }}/y9os-rootfs/rootfs.img.zst
+            ${{ runner.temp }}/y9os-rootfs/home.img.zst
+            ${{ runner.temp }}/y9os-rootfs/rootfs-packages.txt
+            ${{ runner.temp }}/y9os-rootfs/rootfs-debs.sha256
+            ${{ runner.temp }}/y9os-rootfs/rootfs-check.json
+            ${{ runner.temp }}/y9os-rootfs/rootfs-image.json
+            ${{ runner.temp }}/y9os-rootfs/resolution.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  boottest:
+    needs: [rootfs, initramfs-build, initramfs-test, qemu49]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Disk space and tools
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-arm qemu-utils f2fs-tools erofs-utils e2fsprogs fdisk \
+            kmod zstd python3-pil > /dev/null
+          if [[ -e /dev/kvm ]]; then sudo chmod 0666 /dev/kvm; echo "KVM: yes"; else echo "KVM: no (TCG)"; fi
+          df -h / "$RUNNER_TEMP"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-rootfs
+          path: ${{ runner.temp }}/y9os-rootfs
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-initramfs
+          path: ${{ runner.temp }}/y9os-initramfs
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-initramfs-test
+          path: ${{ runner.temp }}/y9os-initramfs-test
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-qemu49
+          path: ${{ runner.temp }}/y9os-qemu49
+
+      - name: Decompress the images (sparse)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/y9os-rootfs"
+          zstd -d --rm --sparse rootfs.img.zst
+          zstd -d --rm --sparse home.img.zst
+          ls -ls
+          df -h / "$RUNNER_TEMP"
+
+      - name: QEMU boot (altura phone shell, phosh, P3 on the 4.9 kernel)
+        run: |
+          set -euo pipefail
+          in="$RUNNER_TEMP/y9os-initramfs"
+          mkdir -p "$RUNNER_TEMP/y9os-boot-work"
+          rc=0
+          # root: losetup, mount and modprobe f2fs for the made-up disk (sparse files only)
+          sudo -E python3 scripts/y9-os/boottest.py run \
+            --kernel "$in/vmlinuz-$(cat "$in/test-kver.txt")" \
+            --initrd "$in/$Y9OS_NAME-initramfs.cpio" --modules "$in/tests-modules.cpio" \
+            --rootfs "$RUNNER_TEMP/y9os-rootfs/rootfs.img" --home "$RUNNER_TEMP/y9os-rootfs/home.img" \
+            --kernel49 "$RUNNER_TEMP/y9os-qemu49/Image-4.9-qemu" \
+            --initramfs-test-json "$RUNNER_TEMP/y9os-initramfs-test/initramfs-test.json" \
+            --kernel49-json "$RUNNER_TEMP/y9os-qemu49/kernel49-test.json" \
+            --work "$RUNNER_TEMP/y9os-boot-work" --out "$RUNNER_TEMP/y9os-boottest" || rc=$?
+          sudo rm -rf "$RUNNER_TEMP/y9os-boot-work"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/y9os-boottest"
+          test -s "$RUNNER_TEMP/y9os-boottest/qemu-results.json"
+          python3 - "$RUNNER_TEMP/y9os-boottest/qemu-results.json" <<'PY'
+          import importlib.util, json, sys
+          spec = importlib.util.spec_from_file_location("bt", "scripts/y9-os/boottest.py")
+          bt = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(bt)
+          res = json.load(open(sys.argv[1]))
+          print(json.dumps(res, indent=1)[:6000])
+          problems = bt.results_problems(res)
+          if problems:
+              sys.exit("boot test not passed:\n  - " + "\n  - ".join(problems))
+          PY
+          [[ "$rc" == 0 ]] || { echo "::error::boottest.py run exited with $rc"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: y9os-boottest
+          path: ${{ runner.temp }}/y9os-boottest/
+          if-no-files-found: warn
+          retention-days: 14
+
+  zips:
+    needs: [kernel, rootfs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      WORK: /mnt/y9os
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Disk space and tools
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo mkdir -p "$WORK" && sudo chown -R "$(id -u):$(id -g)" "$WORK"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zstd zip unzip shellcheck busybox-static python3 > /dev/null
+          df -h / /mnt
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-kernel
+          path: ${{ env.WORK }}/kernel
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-rootfs
+          path: ${{ env.WORK }}/rootfs
+
+      - name: Zips (deterministic, 128 MiB pieces, every file < 2 GiB)
+        run: |
+          set -euo pipefail
+          zstd -d --rm --sparse "$WORK/rootfs/rootfs.img.zst"
+          zstd -d --rm --sparse "$WORK/rootfs/home.img.zst"
+          out="$WORK/zips"
+          python3 scripts/y9-os/make-zips.py --kernel "$WORK/kernel/$Y9OS_NAME-kernel.img" \
+            --rootfs "$WORK/rootfs/rootfs.img" --home "$WORK/rootfs/home.img" --out "$out"
+          rm -f "$WORK/rootfs/rootfs.img" "$WORK/rootfs/home.img"
+          cp mobile/y9-os/pc/altura-y9-pc.sh "$out/altura-y9-pc.sh"
+          ls -l "$out"
+          df -h /mnt
+
+      - name: Installer gate (static checks on the built zips)
+        run: |
+          set -euo pipefail
+          out="$WORK/zips"
+          bash mobile/y9-os/installer/check-installer.sh "$out" | tee "$RUNNER_TEMP/installer-gate.txt"
+          mv "$RUNNER_TEMP/installer-gate.txt" "$out/installer-gate.txt"
+          for z in install to-android to-altura remove; do
+            test -s "$out/$Y9OS_NAME-$z.zip" || { echo "::error::$Y9OS_NAME-$z.zip missing"; exit 1; }
+          done
+          compgen -G "$out/$Y9OS_NAME-rootfs-part*.zip" > /dev/null || { echo "::error::no rootfs part zips"; exit 1; }
+          find "$out" -type f -size +2047M -print -exec false {} + || { echo "::error::a file is 2 GiB or larger"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: y9os-zips
+          path: ${{ env.WORK }}/zips/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  dfe:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      # Altura OS Mobile 1.0 ships NO disable-encryption (DFE) zip: on our Android 13/14 GSIs the
+      # system image is EROFS or read-only ext4 (shared_blocks), so no TWRP zip can put the override
+      # in place (docs/y9-dfe/README.md). This job only checks the unwired build-time overlay and the
+      # documentation, and proves that nothing in mobile/y9-dfe is a zip payload.
+      - name: Disable-encryption material (checks only; no zip)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck python3 > /dev/null
+          out="$RUNNER_TEMP/y9os-dfe"
+          mkdir -p "$out"
+          python3 -m unittest discover -s tests/y9dfe -v
+          sh scripts/y9-dfe/check-dfe.sh | tee "$out/dfe-check.txt"
+          if compgen -G "mobile/y9-dfe/*.zip" > /dev/null || [[ -e scripts/y9-dfe/build.sh ]]; then
+            echo "::error::a DFE zip or zip build script appeared; the 1.0 notes say there is none"; exit 1
+          fi
+          echo "no disable-encryption zip in Altura OS Mobile $Y9OS_VERSION (see docs/y9-dfe/README.md)" >> "$out/dfe-check.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: y9os-dfe
+          path: ${{ runner.temp }}/y9os-dfe/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [checks, initramfs-build, initramfs-test, kernel, qemu49, rootfs, boottest, zips, dfe]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && needs.initramfs-test.result == 'success' && needs.qemu49.result == 'success' && needs.boottest.result == 'success' && needs.zips.result == 'success' && needs.dfe.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      WORK: /mnt/y9os
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Tag and release checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          v=$(tr -d ' \n' < mobile/y9-os/VERSION)
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          [[ "$TAG" == "altura-os-y9-$v" ]] || { echo "::error::tag '$TAG' is not altura-os-y9-$v"; exit 1; }
+          notes="docs/releases/altura-os-y9-$v.md"
+          n=$(grep -cx '> BOOT_TEST_RESULT' "$notes" || true)
+          [[ "$n" == 1 ]] || { echo "::error::$notes must have exactly one '> BOOT_TEST_RESULT' line (has $n)"; exit 1; }
+          n=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq "map(select(.ref == \"refs/tags/$TAG\")) | length")
+          if [[ "$n" != 0 ]]; then
+            echo "::error::git tag $TAG already exists; refusing to reuse it"; exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::release $TAG already exists; refusing to change it"; exit 1
+          fi
+          # room for the zips, the kernel source and the source tarballs
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo mkdir -p "$WORK/art" && sudo chown -R "$(id -u):$(id -g)" "$WORK"
+          df -h / /mnt
+
+      # every artifact goes to $WORK/art/<artifact name> (the names of design section 4.9)
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-initramfs
+          path: ${{ env.WORK }}/art/y9os-initramfs
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-initramfs-test
+          path: ${{ env.WORK }}/art/y9os-initramfs-test
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-kernel
+          path: ${{ env.WORK }}/art/y9os-kernel
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-qemu49
+          path: ${{ env.WORK }}/art/y9os-qemu49
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-rootfs
+          path: ${{ env.WORK }}/art/y9os-rootfs
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-boottest
+          path: ${{ env.WORK }}/art/y9os-boottest
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-zips
+          path: ${{ env.WORK }}/art/y9os-zips
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-dfe
+          path: ${{ env.WORK }}/art/y9os-dfe
+
+      - name: Free space (the release needs no rootfs.img; the zips carry it)
+        run: |
+          set -euo pipefail
+          rm -f "$WORK/art/y9os-rootfs/rootfs.img.zst" "$WORK/art/y9os-rootfs/home.img.zst"
+          df -h /mnt
+
+      - name: Sources (kernel tarball checked against kernel.lock, startup code, system; SOURCES.txt lists every package)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gpgv curl python3 > /dev/null
+          bash scripts/y9-os/fetch-sources.sh --out "$WORK/src" \
+            --rootfs-packages "$WORK/art/y9os-rootfs/rootfs-packages.txt"
+          test -s "$WORK/src/SOURCES.txt"
+          df -h /mnt
+
+      - name: Assemble release assets and notes (claims only from passed checks)
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          a="$WORK/art"
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 scripts/y9-os/release_assets.py --repo . \
+            --kernel-dir "$a/y9os-kernel" --initramfs-dir "$a/y9os-initramfs" \
+            --initramfs-test-dir "$a/y9os-initramfs-test" --qemu49-dir "$a/y9os-qemu49" \
+            --boottest-dir "$a/y9os-boottest" --rootfs-dir "$a/y9os-rootfs" --zips-dir "$a/y9os-zips" \
+            --sources-dir "$WORK/src" --out "$WORK/release" --notes-out "$RUNNER_TEMP/notes.md" \
+            --tag "$TAG" \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Disable-encryption material checked, no DFE zip released
+        run: |
+          set -euo pipefail
+          dfe="$WORK/art/y9os-dfe"
+          grep -qx 'check-dfe: OK' "$dfe/dfe-check.txt" || { echo "::error::the DFE checks did not pass"; exit 1; }
+          if compgen -G "$dfe/*.zip" > /dev/null; then
+            echo "::error::the dfe artifact holds a zip; 1.0 releases none"; exit 1
+          fi
+
+      - name: Final asset guard
+        run: |
+          set -euo pipefail
+          cd "$WORK/release"
+          ls -l
+          # never released: the plan-B recovery_ramdisk image, the test-only module cpio and test
+          # kernels (Debian 6.12 vmlinuz, the 4.9 QEMU kernel)
+          for f in *; do
+            case "$f" in
+              *planb*|tests-modules.cpio|Image-4.9-qemu*|vmlinuz*) echo "::error::$f must never be a release asset"; exit 1 ;;
+              *[Dd][Ff][Ee]*.zip|*[Ee]ncrypt*.zip) echo "::error::$f: 1.0 releases no disable-encryption zip"; exit 1 ;;
+            esac
+          done
+          find . -type f -size +2047M -print -exec false {} + || { echo "::error::an asset is 2 GiB or larger"; exit 1; }
+          for z in install to-android to-altura remove kernel.img; do
+            test -s "$Y9OS_NAME-$z" || test -s "$Y9OS_NAME-$z.zip" || { echo "::error::$Y9OS_NAME-$z missing"; exit 1; }
+          done
+          test -s altura-y9-pc.sh
+          test -s SHA256SUMS
+          # every asset except SHA256SUMS itself is listed, and every listed line verifies
+          for f in *; do
+            [[ "$f" == SHA256SUMS ]] && continue
+            grep -q "  $f\$" SHA256SUMS || { echo "::error::$f is not in SHA256SUMS"; exit 1; }
+          done
+          sha256sum -c SHA256SUMS
+          if grep -qx '> BOOT_TEST_RESULT' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::the BOOT_TEST_RESULT placeholder was not replaced"; exit 1
+          fi
+          grep -q 'Not tested on any phone' "$RUNNER_TEMP/notes.md" ||
+            { echo "::error::the notes lack the 'Not tested on any phone' result"; exit 1; }
+
+      - name: Publish (pre-release, not latest, add-only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          n=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq "map(select(.ref == \"refs/tags/$TAG\")) | length")
+          if [[ "$n" != 0 ]]; then
+            echo "::error::git tag $TAG already exists; refusing to reuse it"; exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::release $TAG already exists; refusing to change it"; exit 1
+          fi
+          # publish-assets-addonly.sh creates the release with --prerelease --latest=false
+          bash scripts/ci/publish-assets-addonly.sh "$TAG" \
+            "Altura OS Mobile for Huawei Y9 2019 $VERSION (experimental, not tested on a phone)" \
+            "$RUNNER_TEMP/notes.md" "$WORK/release"

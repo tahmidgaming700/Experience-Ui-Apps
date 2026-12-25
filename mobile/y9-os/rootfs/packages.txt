@@ -1,0 +1,88 @@
+# Altura OS Mobile (Y9) 1.0 rootfs package list (design 5.3 / D7).
+# One package per line; '#' starts a comment. Every name must exist in Droidian snapshot
+# 101.20261023 (suite rolling, arm64). Resolved with "apt-get install -s" against that snapshot
+# (no Recommends): 756 packages including the minbase set, about 2.2 GiB installed. Neither
+# udisks2 nor parted is pulled in by this list (checked again at build time, rootfs-check.json).
+# The flash-bootimage placeholder (99:0+altura1) is added by build-rootfs.sh as a local .deb.
+
+# --- base ---
+systemd
+systemd-sysv
+udev
+dbus
+dbus-user-session
+sudo
+openssh-server
+network-manager
+iproute2
+iputils-ping
+e2fsprogs
+kmod
+less
+nano
+ca-certificates
+locales
+tzdata
+# polkit: the daemon and pkexec (snapshot 101 has no policykit-1 package)
+polkitd
+pkexec
+bash-completion
+# python3 is also used by altura-y9-boot-ok (BFM ioctl) and check scripts
+python3
+# DHCP lease for the PC on the USB network (dnsmasq binary, no daemon unit)
+dnsmasq-base
+
+# --- hybris / Halium 9 container ---
+adaptation-hybris-api28-phone
+adaptation-hybris-phosh
+android-system-gsi-28
+# lxc-android is pulled in by the adaptation; named so its version is pinned and audited
+lxc-android
+libhybris
+libhybris-utils
+
+# --- phone stack ---
+phoc
+phosh
+# phosh-session runs 'gnome-session --session=phosh', whose RequiredComponents include 16
+# org.gnome.SettingsDaemon.* parts; phosh only Recommends these and Recommends are off
+gnome-session-bin
+gnome-session-common
+gnome-settings-daemon
+squeekboard
+feedbackd
+gnome-calls
+chatty
+# ofono2mm is pulled in by the adaptation
+pulseaudio
+pulseaudio-utils
+wvkbd
+
+# --- altura-shell runtime ---
+python3-gi
+python3-cffi-backend
+python3-pywayland
+gir1.2-gtk-4.0
+gir1.2-adw-1
+gir1.2-gtk4layershell-1.0
+libgtk4-layer-shell0
+gir1.2-gdkpixbuf-2.0
+librsvg2-common
+fonts-inter
+papirus-icon-theme
+adwaita-icon-theme
+brightnessctl
+wlr-randr
+swaybg
+libglib2.0-bin
+gsettings-desktop-schemas
+xdg-user-dirs
+
+# --- apps (keep the rootfs content <= 4.5 GB) ---
+# terminal: gnome-console (there is no kgx package; foot is the fallback if it ever goes away)
+gnome-console
+# file manager: pcmanfm. apt-get -s showed it pulls neither udisks2 nor parted (gvfs is only a
+# Recommends). nautilus is NOT used: it pulls gvfs -> udisks2 -> parted.
+pcmanfm
+# browser
+epiphany-browser

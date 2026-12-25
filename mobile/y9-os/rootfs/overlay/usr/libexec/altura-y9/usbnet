@@ -1,0 +1,54 @@
+#!/bin/bash
+# Altura OS Mobile (Y9): altura-y9-usbnet.service (normal and safe mode).
+# Brings up the USB network gadget with the initramfs' usbnet.sh (same code as in rescue mode:
+# NCM, RNDIS fallback, usb0 = 172.16.42.1), then serves one DHCP lease (172.16.42.2) to the PC
+# with dnsmasq in the foreground (no DNS). /run/altura/usb (from config/usb) selects
+# ncm | rndis | off; default ncm.
+# "usbnet wait" (ExecStartPost of the unit) returns once usb0 has 172.16.42.1, at most after 30 s,
+# so that ssh.service (ordered after this unit; sshd listens only on 172.16.42.1 and does not
+# restart after exit status 255) does not start before the address exists.
+set -euo pipefail
+export AY_PROG=usbnet
+LIBEXEC=${ALTURA_Y9_LIBEXEC:-/usr/libexec/altura-y9}
+# shellcheck source=/dev/null
+. "$LIBEXEC/common.sh"
+USBNET_SH=${ALTURA_Y9_USBNET_SH:-$LIBEXEC/usbnet.sh}
+
+mode=ncm
+if [ -f "$AY_RUN/usb" ]; then
+	mode=$(head -n1 "$AY_RUN/usb" | tr -d '[:space:]')
+fi
+case $mode in
+	ncm|rndis) ;;
+	off)
+		[ "${1:-}" = wait ] || ay_log "USB network off (config/usb)"
+		exit 0
+		;;
+	*) ay_log "unknown usb mode '$mode': using ncm"; mode=ncm ;;
+esac
+if [ "${1:-}" = wait ]; then
+	i=0
+	while [ "$i" -lt 30 ]; do
+		if grep -q '172\.16\.42\.1/' <<<"$(ip -4 addr show usb0 2>/dev/null || true)"; then
+			exit 0
+		fi
+		sleep 1
+		i=$((i + 1))
+	done
+	ay_log "usb0 has no 172.16.42.1 after 30 s; ssh may not be able to listen"
+	exit 0
+fi
+if [ ! -f "$USBNET_SH" ]; then
+	ay_log "$USBNET_SH missing"
+	exit 1
+fi
+ay_log "starting USB gadget ($mode)"
+sh "$USBNET_SH" up "$mode"
+addrs=$(ip -4 addr show usb0 2>/dev/null || true)
+if ! grep -q '172\.16\.42\.1/' <<<"$addrs"; then
+	ip addr add 172.16.42.1/24 dev usb0 2>/dev/null || true
+	ip link set usb0 up 2>/dev/null || true
+fi
+exec dnsmasq --keep-in-foreground --no-resolv --port=0 --interface=usb0 --bind-interfaces \
+	--except-interface=lo --dhcp-range=172.16.42.2,172.16.42.2,255.255.255.0,1h \
+	--dhcp-option=3 --dhcp-option=6 --dhcp-leasefile=/run/altura/usbnet.leases --log-facility=-

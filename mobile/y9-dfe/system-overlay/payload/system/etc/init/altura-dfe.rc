@@ -1,0 +1,13 @@
+# Optional "data not encrypted" overlay for the Huawei Y9 2019 (JKM) PixelOS 14 build.
+# Not part of any release. See docs/y9-dfe/README.md before using it.
+#
+# It replaces /vendor/etc/fstab.kirin710 (read by the vendor's "mount_all
+# /vendor/etc/fstab.${ro.hardware}" on fs and on charger, and by vold, which starts on
+# early-fs) with a copy whose /data line has no fileencryption= flag. Nothing is written:
+# it is a bind mount of a file in this system image over the read-only vendor file.
+# It runs on init, before early-fs and fs, so both readers see the copy.
+#
+# It only runs on the EMUI 9.1.0.373 vendor the copy was made from. On any other vendor
+# it does nothing and /data stays encrypted as before.
+on init && property:ro.hardware=kirin710 && property:ro.vendor.build.fingerprint=kirin710/kirin710/kirin710:9/PPR1.180610.011/root202112101011:user/release-keys
+    mount none /system/etc/altura-dfe/fstab.kirin710 /vendor/etc/fstab.kirin710 bind

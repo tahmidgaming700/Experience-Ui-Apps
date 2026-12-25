@@ -1,0 +1,17 @@
+flash-bootimage 99:0+altura1 (Altura OS Mobile for the Y9 2019, experimental)
+
+This package is an empty placeholder. It has no programs, no hooks and no
+maintainer scripts.
+
+The real flash-bootimage package writes boot, dtbo and vbmeta images to the
+phone's partitions by name from /etc/kernel/bootimage_postinst.d/. Altura OS
+Mobile never writes those partitions, so the real package must never be
+installed. adaptation-hybris-common depends on a package of this name, and
+this placeholder satisfies that dependency. An apt preference
+(/etc/apt/preferences.d/altura-y9-no-bootimage) keeps the real package and
+every linux-bootimage-* package out, and check-rootfs.py fails the build if
+the placeholder is replaced.
+
+The only partition Altura OS Mobile changes is the kernel partition, and only
+through its own installer, the to-android/to-altura zips and bootctl, after a
+verified backup.

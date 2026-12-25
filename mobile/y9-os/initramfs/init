@@ -1,0 +1,393 @@
+#!/altura/bin/sh
+# Altura OS Mobile (Y9) 1.0 initramfs /init (PID 1). Design section 5.2, steps 0-18.
+#
+# Safety rules (design D10): every internal partition is marked read-only before anything is
+# mounted; userdata goes back to read-write only when /altura exists on it; nothing here formats,
+# checks or resizes a partition (e2fsck runs only on our own rootfs.img and home.img); mounts of
+# block devices always name the filesystem type; no block device is ever written with dd.
+# The console device is never opened: logs go to /dev/kmsg and /altura/run/init.log.
+
+PATH=/altura/bin
+export PATH
+umask 022
+
+mkdir -p /proc /sys /dev /run /altura/run
+mount -t proc -o nosuid,nodev,noexec proc /proc
+mount -t sysfs -o nosuid,nodev,noexec sysfs /sys
+mount -t devtmpfs -o mode=0755,nosuid devtmpfs /dev
+exec </dev/null >/dev/null 2>&1
+echo on >/proc/sys/kernel/printk_devkmsg 2>/dev/null
+
+# The library is part of this cpio (shellcheck checks it separately).
+# shellcheck disable=SC1091
+. /altura/lib/common.sh
+# shellcheck disable=SC1091
+. /altura/lib/blockdev.sh
+# shellcheck disable=SC1091
+. /altura/lib/store.sh
+# shellcheck disable=SC1091
+. /altura/lib/android.sh
+# shellcheck disable=SC1091
+. /altura/lib/rescue.sh
+# shellcheck disable=SC1091
+. /altura/lib/charger.sh
+
+NEWROOT=/altura/newroot
+E2FSCK_RUN="/altura/lib/ld-linux-aarch64.so.1 --library-path /altura/lib /altura/sbin/e2fsck"
+MISC_BCB=unreadable
+SELINUX_STATE=absent
+RO_PARTS=partial
+HOME_STATE=missing
+USERDATA_PART=""
+VENDOR_PART=""
+ODM_PART=""
+PREAVS_PART=""
+MISC_PART=""
+PSTORE_FILES=""
+
+# ---- step 1: command line -------------------------------------------------------------------
+load_cmdline
+mark start "$ALTURA_VERSION"
+if cmdflag skip_initramfs; then
+	SKIP_INITRAMFS=1
+else
+	SKIP_INITRAMFS=0
+fi
+mark cmdline_skip "$SKIP_INITRAMFS"
+mark cmdline_len "$CMDLINE_LEN"
+ANDROIDBOOT_MODE=$(cmdarg androidboot.mode) || ANDROIDBOOT_MODE=none
+redact_cmdline "$CMDLINE" >"$ALTURA_RUN/cmdline.txt"
+log "cmdline (redacted): $(cat "$ALTURA_RUN/cmdline.txt")"
+
+# ---- step 2: recovery guard -----------------------------------------------------------------
+if [ ! -e /altura/etc/planb ]; then
+	if cmdflag enter_recovery || cmdflag enter_erecovery || [ "$ANDROIDBOOT_MODE" = recovery ] ||
+		[ -e /initrd.image ]; then
+		mark recovery_guard bootloader
+		sync
+		altura-reboot restart bootloader
+		mark panic "reboot helper failed (guard)"
+		while :; do sleep 60; done
+	fi
+else
+	log "plan-B image: recovery guard is off"
+fi
+
+# ---- step 3: pstore (read only, files are never deleted) ------------------------------------
+PSTORE_DIR=/sys/fs/pstore
+if _tp=$(testarg altura.test_pstore_dir) && [ -n "$_tp" ]; then
+	PSTORE_DIR=$_tp
+	log "pstore: test override $PSTORE_DIR"
+else
+	mount -t pstore -o ro,nosuid,nodev,noexec pstore /sys/fs/pstore 2>/dev/null ||
+		log "pstore: not mounted"
+fi
+pstore_scan "$PSTORE_DIR"
+log "pstore: files:${PSTORE_FILES:- none} prev_altura=$PREV_ALTURA"
+
+# ---- step 4: charger mode -------------------------------------------------------------------
+if [ "$ANDROIDBOOT_MODE" = charger ]; then
+	charger_mode
+fi
+
+# test-only kernel modules (QEMU): only with altura.boottest=1 and the test module cpio
+if boottest && [ -f /altura/test/modules.list ]; then
+	_kv=$(uname -r)
+	while read -r _m; do
+		[ -n "$_m" ] || continue
+		insmod "/altura/test/lib/modules/$_kv/$_m" 2>/dev/null || log "test module $_m not loaded"
+	done </altura/test/modules.list
+fi
+
+# ---- step 5: SELinux (D6) -------------------------------------------------------------------
+if ! grep -q selinuxfs /proc/filesystems 2>/dev/null; then
+	SELINUX_STATE=absent
+elif [ -r /proc/config.gz ] &&
+	zcat /proc/config.gz 2>/dev/null | grep -qx 'CONFIG_SECURITY_SELINUX_DISABLE=y' &&
+	! zcat /proc/config.gz 2>/dev/null | grep -qx 'CONFIG_HISI_RO_LSM_HOOKS=y'; then
+	mkdir -p /sys/fs/selinux
+	mount -t selinuxfs selinuxfs /sys/fs/selinux 2>/dev/null
+	if echo 1 >/sys/fs/selinux/disable 2>/dev/null; then
+		SELINUX_STATE=disabled
+	else
+		SELINUX_STATE=failed
+	fi
+else
+	SELINUX_STATE=skipped-ro-hooks
+fi
+mark selinux "$SELINUX_STATE"
+
+# ---- step 6: block discovery ----------------------------------------------------------------
+_i=0
+while [ "$_i" -lt 40 ]; do
+	blk_scan
+	# shellcheck disable=SC2086
+	USERDATA_PART=$(find_part $USERDATA_NAMES) && break
+	USERDATA_PART=""
+	sleep 0.5
+	_i=$((_i + 1))
+done
+# give a microSD card a moment to appear after the internal disk
+sleep 1
+blk_scan
+VENDOR_PART=$(find_part vendor_a vendor) || VENDOR_PART=""
+ODM_PART=$(find_part odm_a odm) || ODM_PART=""
+PREAVS_PART=$(find_part preavs) || PREAVS_PART=""
+MISC_PART=$(find_part misc) || MISC_PART=""
+SD_FORCE=$(testarg altura.sdcard) || SD_FORCE=""
+SD_FORCE=${SD_FORCE#/dev/}
+INTERNAL=$(internal_disks "$USERDATA_PART" "$SD_FORCE")
+SD_LIST=$(sd_candidates "$INTERNAL" | tr '\n' ' ')
+blockdevs_report "$ALTURA_RUN/blockdevs.txt"
+# dev_or_none NAME: /dev/NAME, or "none" when NAME is empty.
+dev_or_none() {
+	if [ -n "$1" ]; then
+		echo "/dev/$1"
+	else
+		echo none
+	fi
+}
+mark userdata "$(dev_or_none "$USERDATA_PART")"
+if [ -n "$VENDOR_PART" ]; then
+	mark vendor "/dev/$VENDOR_PART:$(fs_magic "/dev/$VENDOR_PART")"
+else
+	mark vendor none
+fi
+mark odm "$(dev_or_none "$ODM_PART")"
+_sd1=${SD_LIST%% *}
+mark sdcard "$(dev_or_none "$_sd1")"
+log "internal disks:${INTERNAL:- none}; sd candidates: ${SD_LIST:-none}"
+
+# ---- step 7: protect (L2) -------------------------------------------------------------------
+if [ -n "$INTERNAL" ] && protect "$INTERNAL" "$ALTURA_RUN/ro.txt"; then
+	RO_PARTS=ok
+	mark ro_parts "ok:$RO_COUNT"
+else
+	RO_PARTS=partial
+	mark ro_parts "partial:${RO_FAILED:-no-internal-disk}"
+fi
+
+# ---- step 8: misc BCB (read only) -----------------------------------------------------------
+if [ -n "$MISC_PART" ] && dd if="/dev/$MISC_PART" bs=2048 count=1 2>/dev/null >"$ALTURA_RUN/misc.bin"; then
+	MISC_BCB=$(misc_classify "$ALTURA_RUN/misc.bin")
+	misc_printable "$ALTURA_RUN/misc.bin" >"$ALTURA_RUN/misc-bcb.txt"
+else
+	MISC_BCB=unreadable
+	echo "misc: unreadable or not found" >"$ALTURA_RUN/misc-bcb.txt"
+fi
+mark misc_bcb "$MISC_BCB"
+
+# ---- step 9: store selection ----------------------------------------------------------------
+if select_store "$INTERNAL" "$USERDATA_PART"; then
+	:
+fi
+mark userdata_probe "$USERDATA_STATE"
+case $USERDATA_STATE in
+rw*) pmsg_mark userdata_probe "$USERDATA_STATE" ;;
+esac
+if [ -n "$STORE_MNT" ]; then
+	mark store "$STORE_KIND:$STORE_DEV"
+else
+	mark store none
+fi
+
+# ---- steps 10-11: state, mode, logs ---------------------------------------------------------
+ADIR=""
+if [ -n "$STORE_MNT" ]; then
+	ADIR="$STORE_MNT/altura"
+	store_state "$ADIR" || log "state: could not update"
+fi
+decide_mode "$ADIR"
+if [ -n "$ADIR" ] && setup_logs "$ADIR"; then
+	mark logs on
+	for _f in $PSTORE_FILES; do
+		mkdir -p "$LOGDIR/pstore-prev"
+		cp "$_f" "$LOGDIR/pstore-prev/" 2>/dev/null
+	done
+	for _f in blockdevs.txt ro.txt misc-bcb.txt cmdline.txt; do
+		cp "$ALTURA_RUN/$_f" "$LOGDIR/$_f" 2>/dev/null
+	done
+	sync
+else
+	mark logs "$LOGS"
+fi
+mark mode "$BOOT_MODE:$MODE_REASON"
+
+# ---- step 12: rescue ------------------------------------------------------------------------
+if [ "$STORE_KIND" = sdcard-logs ]; then
+	rescue_mode kernel-test
+fi
+if [ -z "$STORE_MNT" ]; then
+	rescue_mode "${RESCUE_REASON:-no-store}"
+fi
+if [ "$BOOT_MODE" = rescue ]; then
+	rescue_mode "mode-$MODE_REASON"
+fi
+if [ ! -f "$ADIR/rootfs.img" ]; then
+	rescue_mode no-rootfs
+fi
+
+# ---- step 13: rootfs.img and home.img -------------------------------------------------------
+# e2fsck_img IMAGE: e2fsck -p on one of our own image files (never on a partition); its output
+# goes to the log. Status: the e2fsck exit code.
+e2fsck_img() {
+	case $1 in
+	*/rootfs.img | */home.img) ;;
+	*) return 8 ;;
+	esac
+	# shellcheck disable=SC2086
+	$E2FSCK_RUN -p "$1" >"$ALTURA_RUN/e2fsck.out" 2>&1
+	_e2_rc=$?
+	head -n 20 "$ALTURA_RUN/e2fsck.out" | while IFS= read -r _e2_l; do
+		log "e2fsck ${1##*/}: $_e2_l"
+	done
+	return "$_e2_rc"
+}
+
+e2fsck_img "$ADIR/rootfs.img"
+_rc=$?
+mark rootfs_fsck "$_rc"
+if [ "$_rc" -ge 4 ]; then
+	rescue_mode rootfs-fsck
+fi
+mkdir -p "$NEWROOT"
+ROOT_LOOP=$(losetup -f) || ROOT_LOOP=""
+if [ -z "$ROOT_LOOP" ] || ! losetup "$ROOT_LOOP" "$ADIR/rootfs.img" ||
+	! mount -t ext4 -o rw,noatime "$ROOT_LOOP" "$NEWROOT"; then
+	mark rootfs error
+	rescue_mode rootfs-mount
+fi
+
+# resolve_in_root ROOT PATH: follow symlinks of PATH inside ROOT; prints the host path.
+resolve_in_root() {
+	_rr=$2
+	_rr_n=0
+	while [ -L "$1$_rr" ] && [ "$_rr_n" -lt 16 ]; do
+		_rr_t=$(readlink "$1$_rr")
+		case $_rr_t in
+		/*) _rr=$_rr_t ;;
+		*) _rr="${_rr%/*}/$_rr_t" ;;
+		esac
+		_rr_n=$((_rr_n + 1))
+	done
+	printf '%s\n' "$1$_rr"
+}
+
+if [ ! -x "$(resolve_in_root "$NEWROOT" /sbin/init)" ]; then
+	mark rootfs error
+	log "rootfs: /sbin/init missing in rootfs.img"
+	umount "$NEWROOT"
+	losetup -d "$ROOT_LOOP"
+	rescue_mode no-init
+fi
+mark rootfs mounted
+
+if [ -f "$ADIR/home.img" ]; then
+	e2fsck_img "$ADIR/home.img"
+	_rc=$?
+	log "home.img e2fsck rc=$_rc"
+	if [ "$_rc" -ge 4 ]; then
+		HOME_STATE=fsck-failed
+	else
+		mkdir -p "$NEWROOT/home"
+		HOME_LOOP=$(losetup -f) || HOME_LOOP=""
+		if [ -n "$HOME_LOOP" ] && losetup "$HOME_LOOP" "$ADIR/home.img" &&
+			mount -t ext4 -o rw,noatime,nosuid,nodev "$HOME_LOOP" "$NEWROOT/home"; then
+			HOME_STATE=mounted
+		else
+			HOME_STATE=fsck-failed
+			log "home: mount failed"
+		fi
+	fi
+fi
+mark home "$HOME_STATE"
+
+# ---- step 14: Android mounts ----------------------------------------------------------------
+android_mounts "$NEWROOT" "$VENDOR_PART" "$ODM_PART" "$PREAVS_PART"
+mark android "$ANDROID_STATE"
+
+# ---- step 15: store into the new root -------------------------------------------------------
+mkdir -p "$NEWROOT/altura/store"
+chmod 0700 "$NEWROOT/altura/store"
+if ! mount --move "$STORE_MNT" "$NEWROOT/altura/store"; then
+	log "store: mount --move failed"
+fi
+LINUX_STORE=/altura/store
+LINUX_LOGDIR=""
+if [ -n "$LOGDIR" ]; then
+	LINUX_LOGDIR="$LINUX_STORE/altura/logs/${LOGDIR##*/}"
+	LOGDIR="$NEWROOT$LINUX_LOGDIR"
+fi
+
+# ---- step 16: /run, boot.env, exitrd, cmdline -----------------------------------------------
+mkdir -p "$NEWROOT/run"
+mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs "$NEWROOT/run"
+mkdir -p "$NEWROOT/run/altura" "$NEWROOT/run/initramfs/bin" "$NEWROOT/run/initramfs/lib"
+_storekind=$STORE_KIND
+BOOTENV="$NEWROOT/run/altura/boot.env"
+{
+	echo "ALTURA_INITRAMFS_VERSION=$ALTURA_VERSION"
+	echo "ALTURA_BOOT_SEQ=$(pad4 "$BOOT_SEQ")"
+	echo "ALTURA_BOOT_COUNT=$BOOT_COUNT"
+	echo "ALTURA_BOOT_MODE=$BOOT_MODE"
+	echo "ALTURA_MODE_REASON=$MODE_REASON"
+	echo "ALTURA_STORE=$LINUX_STORE"
+	echo "ALTURA_STORE_KIND=$_storekind"
+	echo "ALTURA_STORE_DEV=$STORE_DEV"
+	echo "ALTURA_STORE_FSTYPE=$STORE_FSTYPE"
+	echo "ALTURA_USERDATA=$USERDATA_STATE"
+	echo "ALTURA_LOGDIR=$LINUX_LOGDIR"
+	echo "ALTURA_HOME=$HOME_STATE"
+	echo "ALTURA_VENDOR_DEV=$VENDOR_DEV"
+	echo "ALTURA_VENDOR_FSTYPE=$VENDOR_FSTYPE"
+	echo "ALTURA_ODM_DEV=$ODM_DEV"
+	echo "ALTURA_SELINUX=$SELINUX_STATE"
+	echo "ALTURA_RO_PARTS=$RO_PARTS"
+	echo "ALTURA_MISC_BCB=$MISC_BCB"
+	echo "ALTURA_SKIP_INITRAMFS=$SKIP_INITRAMFS"
+	echo "ALTURA_ANDROIDBOOT_MODE=${ANDROIDBOOT_MODE:-none}"
+	echo "ALTURA_CMDLINE_LEN=$CMDLINE_LEN"
+	if boottest; then
+		echo "ALTURA_BOOTTEST=1"
+	else
+		echo "ALTURA_BOOTTEST=0"
+	fi
+} >"$BOOTENV"
+cp "$BOOTENV" "$NEWROOT$LINUX_STORE/altura/state/last-boot.env" 2>/dev/null
+if [ -n "$LOGDIR" ]; then
+	cp "$BOOTENV" "$LOGDIR/summary.txt" 2>/dev/null
+fi
+cp /altura/bin/busybox /altura/bin/altura-reboot "$NEWROOT/run/initramfs/bin/"
+cp /altura/shutdown "$NEWROOT/run/initramfs/shutdown"
+cp /altura/lib/*.sh "$NEWROOT/run/initramfs/lib/"
+for _a in sh mount umount losetup sync cat sleep grep sed tr cut head tail mkdir ls echo printf \
+	test readlink sort; do
+	ln -s busybox "$NEWROOT/run/initramfs/bin/$_a"
+done
+cp "$BOOTENV" "$NEWROOT/run/initramfs/boot.env"
+chmod 0755 "$NEWROOT/run/initramfs/shutdown"
+cmdline_overlay "$CMDLINE" >"$NEWROOT/run/altura/cmdline"
+
+# ---- step 17: test-only modules for udev in the rootfs --------------------------------------
+if boottest && [ -d /altura/test/lib/modules ]; then
+	mkdir -p "$NEWROOT/lib/modules"
+	mount -t tmpfs -o mode=0755 tmpfs "$NEWROOT/lib/modules" &&
+		cp -a /altura/test/lib/modules/. "$NEWROOT/lib/modules/"
+fi
+
+# ---- step 18: hand over ---------------------------------------------------------------------
+cut -d ' ' -f 1-4 /proc/mounts >"$ALTURA_RUN/mounts.txt"
+mark switch_root /sbin/init
+if [ -n "$LOGDIR" ]; then
+	cp "$ALTURA_RUN/mounts.txt" "$LOGDIR/mounts.txt" 2>/dev/null
+	cp "$ALTURA_LOG" "$LOGDIR/initramfs.log" 2>/dev/null
+fi
+cp "$ALTURA_LOG" "$NEWROOT/run/altura/initramfs.log" 2>/dev/null
+sync
+mkdir -p "$NEWROOT/dev" "$NEWROOT/proc" "$NEWROOT/sys"
+mount --move /dev "$NEWROOT/dev"
+mount --move /sys "$NEWROOT/sys"
+mount --move /proc "$NEWROOT/proc"
+mount --bind "$NEWROOT/run/altura/cmdline" "$NEWROOT/proc/cmdline"
+# init= from the bootloader is ignored on purpose: always systemd from rootfs.img.
+exec switch_root "$NEWROOT" /sbin/init

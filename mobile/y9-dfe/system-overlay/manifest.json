@@ -1,0 +1,40 @@
+{
+  "comment": "Optional DFE overlay for the JKM PixelOS 14 build (make-erofs-system.py --add-manifest). Not used by any workflow. See docs/y9-dfe/README.md.",
+  "requires": {
+    "vendor_fstab": "/vendor/etc/fstab.kirin710",
+    "vendor_fstab_sha256": "5b22740a4b87eeb38e06b282c1c019a210f1cab51faaf0a3eabee7ca3ce7dce3",
+    "vendor_fingerprint": "kirin710/kirin710/kirin710:9/PPR1.180610.011/root202112101011:user/release-keys",
+    "gsi": "TrebleDroid-based Android 14 (init allows vendor_configs_file mounton)"
+  },
+  "dirs": [
+    {
+      "path": "/system/etc/altura-dfe",
+      "mode": "0755",
+      "uid": 0,
+      "gid": 0,
+      "selinux": "u:object_r:system_file:s0"
+    }
+  ],
+  "files": [
+    {
+      "path": "/system/etc/init/altura-dfe.rc",
+      "payload": "payload/system/etc/init/altura-dfe.rc",
+      "sha256": "c508d15ff345ad22529ea7274e0a287dcc7ce87d176068d3582053d891db9fc5",
+      "size": 958,
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "selinux": "u:object_r:system_file:s0"
+    },
+    {
+      "path": "/system/etc/altura-dfe/fstab.kirin710",
+      "payload": "payload/system/etc/altura-dfe/fstab.kirin710",
+      "sha256": "a625fa260371e5cb32624dee00ee6f42d427ba27ae35b8ca0e00c85ec0332714",
+      "size": 2225,
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "selinux": "u:object_r:vendor_configs_file:s0"
+    }
+  ]
+}

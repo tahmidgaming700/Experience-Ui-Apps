@@ -6,7 +6,7 @@ import socket
 from gi.repository import Gdk, Gtk
 
 from . import settings_common as c
-from .. import VERSION, sysinfo
+from .. import VERSION, layout, sysinfo
 from ..sysconf import about, brand, validate
 
 HELPER = "/usr/libexec/altura/altura-settings-helper"
@@ -84,7 +84,7 @@ class AboutPage:
         osr = self.info["os_release"]
         if "debian" in osr.get("ID_LIKE", "").split() or osr.get("ID") == "debian":
             self._add(g, "Package base", "Debian 13 (trixie)")
-        self._add(g, "Desktop", f"altura-shell {VERSION} on labwc (Wayland)")
+        self._add(g, "Desktop", f"altura-shell {VERSION} on {layout.compositor_name()} (Wayland)")
         return g
 
     def _slow_facts(self):

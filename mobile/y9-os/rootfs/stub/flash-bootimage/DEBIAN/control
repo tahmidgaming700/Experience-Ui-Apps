@@ -1,0 +1,13 @@
+Package: flash-bootimage
+Version: 99:0+altura1
+Architecture: all
+Maintainer: Altura OS Mobile <noreply@altura.invalid>
+Section: admin
+Priority: optional
+Multi-Arch: foreign
+Description: empty placeholder that replaces the boot-image flasher
+ Altura OS Mobile (Y9) never writes boot, dtbo or vbmeta partitions. This
+ empty package satisfies the unversioned dependency of
+ adaptation-hybris-common on flash-bootimage, so the real flasher (which
+ writes boot images by partition label from a kernel postinst hook) is
+ never installed. It contains only a README.

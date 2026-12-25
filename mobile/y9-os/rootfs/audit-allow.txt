@@ -1,0 +1,31 @@
+# Package audit allow-list (design D7). check-rootfs.py scans every installed systemd unit,
+# udev rule, kernel postinst hook and maintainer script for partition and flashing patterns
+# (by-partlabel, by-name, bootdevice, mmcblk, /dev/sd, "dd ... of=", mkfs, fsck, resize,
+# blkdiscard, sgdisk, parted, flash). Each hit must match a line here, else the build fails.
+#
+# Format: <path glob> <TAB or spaces> <pattern> <TAB or spaces> <one-line reason>
+# <pattern> is one of the audit pattern names: by-partlabel by-name bootdevice mmcblk dev-sd
+# dd-of mkfs fsck resize blkdiscard sgdisk parted flash
+#
+# Entries are added from the first full build's rootfs-check.json ("audit_hits"); an entry is
+# only allowed when the hit cannot write a phone partition in Altura OS Mobile.
+/usr/sbin/mount-android.sh.distrib	by-partlabel	lxc-android's original mounter, diverted; never executed (our stub replaces it, android-mount.service masked)
+/usr/sbin/mount-android.sh.distrib	by-name	lxc-android's original mounter, diverted; never executed
+/usr/sbin/mount-android.sh.distrib	mmcblk	lxc-android's original mounter, diverted; never executed (comment line)
+/usr/lib/lxc-android/mount-android	by-partlabel	not present in this version; listed for older lxc-android layouts
+# --- reviewed hits of the first full build (snapshot 101.20261023, 756 packages) ---
+/usr/lib/systemd/system/systemd-fsck-root.service	fsck	systemd: checks only the root file system (rootfs.img on the store), never a phone partition
+/usr/lib/systemd/system/systemd-fsck@.service	fsck	systemd: checks only file systems listed in the image's /etc/fstab (no entries)
+/usr/lib/systemd/system/systemd-remount-fs.service	fsck	systemd: remounts root and /usr from /etc/fstab (no entries); "fsck" is in its After= line
+/usr/lib/systemd/system/systemd-fsck-root.service.d/10-skip-fsck-initramfs.conf	fsck	Droidian drop-in that SKIPS the root fsck
+/usr/lib/systemd/user/org.droidian.Flashlightd.service	flash	flashlight (torch LED) user service, not a flasher
+/usr/lib/udev/rules.d/90-feedbackd.rules	flash	camera flash LED pattern for haptics/LED feedback, not a flasher
+/usr/lib/udev/rules.d/70-uaccess.rules	flash	comment link about Android device access on a PC (uaccess tags only)
+/usr/lib/udev/rules.d/60-persistent-storage.rules	by-partlabel	udev: creates /dev/disk/by-* symlinks only (no writes)
+/usr/lib/udev/rules.d/60-persistent-storage.rules	mmcblk	udev: creates /dev/disk/by-* symlinks only (no writes)
+/usr/lib/udev/rules.d/60-persistent-storage-dm.rules	by-partlabel	udev: device-mapper symlinks only (no writes)
+/usr/lib/udev/rules.d/60-persistent-storage-mtd.rules	by-name	udev: MTD symlinks only (no writes)
+/usr/lib/udev/rules.d/60-block.rules	mmcblk	udev: sets the inotify watch option on block devices (no writes)
+/usr/lib/udev/rules.d/96-e2scrub.rules	fsck	e2fsprogs: hides e2scrub LVM snapshots from udisks (no LVM on this phone)
+/usr/lib/udev/rules.d/99-android.rules	mmcblk	lxc-android: marks mmcblk0* UDISKS_SYSTEM=1 (makes udisks treat them as system disks)
+/etc/udev/rules.d/61-altura-y9-hide-internal.rules	mmcblk	ours: UDISKS_IGNORE=1 on internal storage

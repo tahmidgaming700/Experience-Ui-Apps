@@ -1,0 +1,31 @@
+# Kernel modules for tests-modules.cpio (QEMU tests ONLY; never embedded, never released).
+# One module file name per line (without .ko/.ko.xz), from the pinned Debian test kernel
+# linux-image-6.12.117+deb13-arm64 (pins.txt, test-only). scripts/y9-os/build-test-modules.sh
+# adds every dependency from modules.dep and writes modules.list in load order.
+crc32c_generic
+libcrc32c
+crc16
+crc32_generic
+virtio_mmio
+virtio_blk
+loop
+lz4_compress
+lz4hc_compress
+f2fs
+mbcache
+jbd2
+ext4
+erofs
+exfat
+fat
+vfat
+nls_cp437
+nls_ascii
+nls_iso8859-1
+nls_utf8
+failover
+net_failover
+virtio_net
+virtio_input
+evdev
+virtio-gpu

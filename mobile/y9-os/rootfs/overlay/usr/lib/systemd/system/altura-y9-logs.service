@@ -1,0 +1,10 @@
+[Unit]
+Description=Altura OS Mobile: copy journal and kernel log to the store (capped)
+RequiresMountsFor=/altura/store
+ConditionPathExists=/run/altura/boot.env
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/altura-y9/logs
+Nice=10
+IOSchedulingClass=idle

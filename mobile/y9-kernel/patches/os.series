@@ -1,0 +1,6 @@
+# Patches for the "os" profile (mobile/y9-kernel/profiles/os.conf), applied in
+# this order to the pinned kernel source with patch -p1. The android profile
+# uses patches/series, which stays empty.
+# Each patch starts with a header that says why it is needed.
+0001-init-run-built-in-initramfs-despite-skip_initramfs.patch
+0002-mtd-hisi_nve-refuse-all-NV-writes.patch

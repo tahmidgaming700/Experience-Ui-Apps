@@ -1,0 +1,19 @@
+# Replaces lxc-android's android-mount.service (masked): binds the read-only vendor/odm trees the
+# initramfs mounted into the container rootfs and overlays filtered fstab copies. Mounts no vendor
+# fstab entry and no block device. If it fails, lxc@android.service does not start.
+[Unit]
+Description=Altura OS Mobile: prepare the Android container mounts (no vendor fstab entries)
+After=systemd-udev-settle.service local-fs.target altura-y9-store-config.service
+Before=lxc@android.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=BIND_MOUNT_PATH=/var/lib/lxc/android/rootfs
+# lxc-android's mounter also provides /dev/cpuset for the container (a virtual filesystem)
+ExecStartPre=/bin/mkdir -p /dev/cpuset
+ExecStartPre=/bin/sh -c 'grep -qs " /dev/cpuset " /proc/self/mounts || mount -t cpuset -o nodev,noexec,nosuid none /dev/cpuset'
+ExecStart=/usr/libexec/altura-y9/mount-android
+
+[Install]
+RequiredBy=lxc@android.service

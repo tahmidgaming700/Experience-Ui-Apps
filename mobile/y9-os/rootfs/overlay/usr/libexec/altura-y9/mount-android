@@ -1,0 +1,136 @@
+#!/bin/bash
+# Altura OS Mobile (Y9), layers L4/L5: replacement for lxc-android's /usr/sbin/mount-android.sh.
+#
+# lxc-android's script mounts every entry of the vendor fstab on the host, with the entry's own
+# options, and binds them into the container (modem NV, TEE storage, cache, ...). This
+# replacement mounts NO vendor fstab entry and NO block device. It only:
+#   1. checks that the initramfs already mounted the container rootfs and the vendor tree;
+#   2. binds the read-only vendor (and odm) trees the initramfs mounted into the container rootfs;
+#   3. applies lxc-android's system/vendor overlays (read-only trees, no block devices) if the
+#      overlay directories exist, exactly as lxc-android does;
+#   4. replaces every vendor/odm fstab the container could read with an allow-list copy
+#      (fstab-filter; empty allow-list in 1.0), bound over the container-rootfs path AFTER the
+#      overlays so nothing hides it;
+#   5. verifies the sha256 of each fstab the container sees; any mismatch exits 1 and the
+#      container does not start.
+# Run by altura-y9-android-mount.service with BIND_MOUNT_PATH=/var/lib/lxc/android/rootfs and
+# by the diverted /usr/sbin/mount-android.sh stub. Without BIND_MOUNT_PATH it does nothing.
+set -euo pipefail
+export AY_PROG=mount-android
+LIBEXEC=${ALTURA_Y9_LIBEXEC:-/usr/libexec/altura-y9}
+# shellcheck source=/dev/null
+. "$LIBEXEC/common.sh"
+
+MOUNT=${ALTURA_Y9_MOUNT:-mount}
+FILTER=${ALTURA_Y9_FSTAB_FILTER:-$LIBEXEC/fstab-filter}
+KMAJOR=${ALTURA_Y9_KERNEL_MAJOR:-$(uname -r | cut -d. -f1)}
+ANDROID=$AY_ROOT/android
+OVL_SYS=$AY_ROOT/usr/lib/droid-system-overlay
+OVL_VEN=$AY_ROOT/usr/lib/droid-vendor-overlay
+FSTAB_RUN=$AY_RUN/fstab
+
+BIND=${BIND_MOUNT_PATH:-}
+if [ -z "$BIND" ]; then
+	ay_log "BIND_MOUNT_PATH is not set: nothing to do (no vendor fstab entry is ever mounted on the host)"
+	exit 0
+fi
+
+is_mountpoint() {
+	local want=$1 _src mp _rest
+	[ -r "$AY_PROC_MOUNTS" ] || return 1
+	while read -r _src mp _rest; do
+		[ "$mp" = "$want" ] && return 0
+	done < "$AY_PROC_MOUNTS"
+	return 1
+}
+
+do_mount() {
+	local a
+	for a in "$@"; do
+		case $a in
+			/dev/*|*/dev/block/*) ay_log "refusing to mount a device path: $a"; exit 1 ;;
+		esac
+	done
+	ay_log "mount $*"
+	"$MOUNT" "$@"
+}
+
+if ! is_mountpoint "$BIND"; then
+	ay_log "$BIND is not a mount point (the initramfs mounts android-rootfs.img there): refusing"
+	exit 1
+fi
+if [ ! -f "$ANDROID/vendor/build.prop" ]; then
+	ay_log "$ANDROID/vendor/build.prop missing (vendor not mounted by the initramfs): refusing"
+	exit 1
+fi
+
+# 2. vendor and odm trees (mounted read-only by the initramfs) into the container rootfs.
+if is_mountpoint "$BIND/vendor"; then
+	ay_log "$BIND/vendor is already a mount point"
+else
+	do_mount -o bind "$ANDROID/vendor" "$BIND/vendor"
+fi
+if [ -d "$ANDROID/odm" ] && is_mountpoint "$ANDROID/odm" && [ -d "$BIND/odm" ]; then
+	if is_mountpoint "$BIND/odm"; then
+		ay_log "$BIND/odm is already a mount point"
+	else
+		do_mount -o bind "$ANDROID/odm" "$BIND/odm"
+	fi
+fi
+
+# 3. lxc-android's overlays, same commands (the target is the container rootfs).
+if [ -d "$OVL_SYS" ]; then
+	ay_log "mounting android's system overlay"
+	if [ "$KMAJOR" -ge 4 ]; then
+		do_mount -t overlay overlay -o "lowerdir=$OVL_SYS:$BIND/system" "$BIND/system"
+	else
+		do_mount -t overlay overlay -o "lowerdir=$BIND/system,upperdir=$OVL_SYS,workdir=${BIND%/rootfs}/" "$BIND/system"
+	fi
+fi
+if [ -d "$OVL_VEN" ]; then
+	ay_log "mounting android's vendor overlay"
+	if [ "$KMAJOR" -ge 4 ]; then
+		do_mount -t overlay overlay -o "lowerdir=$OVL_VEN:$BIND/vendor" "$BIND/vendor"
+	else
+		do_mount -t overlay overlay -o "lowerdir=$BIND/vendor,upperdir=$OVL_VEN,workdir=${BIND%/rootfs}/" "$BIND/vendor"
+	fi
+fi
+
+# 4. filtered fstab copies over every fstab the container can read.
+mkdir -p "$FSTAB_RUN"
+pairs=()
+for tree in vendor odm; do
+	[ -d "$ANDROID/$tree/etc" ] || continue
+	[ -d "$BIND/$tree/etc" ] || continue
+	for f in "$ANDROID/$tree/etc"/fstab*; do
+		[ -f "$f" ] || continue
+		name=${f##*/}
+		copy=$FSTAB_RUN/$tree-$name
+		target=$BIND/$tree/etc/$name
+		"$FILTER" "$f" "$copy"
+		if [ ! -f "$target" ]; then
+			ay_log "$target does not exist in the container view: refusing"
+			exit 1
+		fi
+		do_mount -o bind,ro "$copy" "$target"
+		pairs+=("$copy|$target")
+	done
+done
+if [ "${#pairs[@]}" -eq 0 ]; then
+	ay_log "no vendor or odm fstab found: nothing to filter"
+fi
+
+# 5. verify what the container will see.
+for p in "${pairs[@]+"${pairs[@]}"}"; do
+	copy=${p%%|*}
+	target=${p#*|}
+	a=$(ay_sha256 "$copy")
+	b=$(ay_sha256 "$target")
+	if [ -z "$a" ] || [ "$a" != "$b" ]; then
+		ay_log "verify FAILED: $target is not the filtered copy $copy"
+		exit 1
+	fi
+	ay_log "verified $target = filtered copy (sha256 $a)"
+done
+: > "$AY_RUN/mount-android.ok"
+ay_log "done: no block device mounted, ${#pairs[@]} fstab file(s) replaced"

@@ -1,0 +1,67 @@
+#!/bin/bash
+#
+# altura-y9 clear-bcb: clear a pending recovery WIPE command from the misc partition (design
+# section 5.5). Never run automatically; the owner runs it as root:
+#
+#   /usr/libexec/altura-y9/clear-bcb --yes
+#
+# Android 9 init can leave "boot-recovery" + "--wipe_data" in misc (the bootloader control block);
+# the next recovery boot would then wipe the data partition, and Internet Recovery does not clear
+# such a command. This tool acts ONLY when the first 32 bytes of misc (the command field) are
+# exactly "boot-recovery" and bytes 64..831 (the recovery field) contain "wipe". Then it marks
+# misc writable, zeroes its first 832 bytes (command, status and recovery fields) with
+# dd conv=notrunc,fsync, reads them back and marks misc read-only again. Anything else: refuse,
+# nothing written. Nobody has run it on a phone.
+set -u
+SYSFS="${ALTURA_Y9_TEST_SYSFS:-/sys/class/block}"
+DEVDIR="${ALTURA_Y9_TEST_DEV:-/dev}"
+MISC=""
+RW=0
+
+say() { printf '%s\n' "altura-y9-clear-bcb: $*" >&2; }
+die() { say "$*"; exit 1; }
+setro() {
+    if [[ "$RW" == 1 ]]; then
+        blockdev --setro "$MISC" || say "could not mark $MISC read-only again"
+        RW=0
+    fi
+}
+trap setro EXIT
+
+main() {
+    [[ "${1:-}" == "--yes" && $# == 1 ]] || die "usage: clear-bcb --yes (clears a pending recovery wipe in misc; read the docs first)"
+    if [[ "${ALTURA_Y9_TEST_NO_ROOT_CHECK:-0}" != 1 ]] && [[ "$(id -u)" != 0 ]]; then
+        die "must run as root"
+    fi
+    local u found=() dev
+    for u in "$SYSFS"/*/uevent; do
+        [[ -f "$u" ]] || continue
+        if [[ "$(sed -n 's/^PARTNAME=//p' "$u")" == "misc" ]]; then
+            found+=("$(dirname "$u")")
+        fi
+    done
+    [[ "${#found[@]}" == 1 ]] || die "no partition named misc, or more than one; nothing written"
+    dev="$(sed -n 's/^DEVNAME=//p' "${found[0]}/uevent")"
+    [[ -n "$dev" && "$dev" != */* ]] || die "cannot read the device name of misc; nothing written"
+    MISC="$DEVDIR/$dev"
+    [[ -b "$MISC" || -f "$MISC" ]] || die "$MISC does not exist; nothing written"
+
+    local cmd rec
+    cmd="$(head -c 32 "$MISC" | tr -d '\000')"
+    rec="$(head -c 832 "$MISC" | tail -c 768 | tr -d '\000')"
+    say "misc command field: '${cmd//[^[:print:]]/?}'"
+    [[ "$cmd" == "boot-recovery" ]] || die "the command field is not exactly boot-recovery; nothing to clear, nothing written"
+    [[ "$rec" == *wipe* ]] || die "boot-recovery is set but without a wipe; not cleared, nothing written"
+
+    blockdev --setrw "$MISC" || die "cannot make $MISC writable; nothing written"
+    RW=1
+    dd if=/dev/zero of="$MISC" bs=832 count=1 conv=notrunc,fsync status=none || { setro; die "writing misc failed"; }
+    sync
+    local back
+    back="$(dd if="$MISC" bs=4096 count=1 iflag=direct status=none | head -c 832 | tr -d '\000' | wc -c)"
+    setro
+    [[ "$back" == 0 ]] || die "misc does not read back as cleared ($back non-zero bytes); do not enter recovery, report this"
+    say "the pending recovery wipe is cleared (first 832 bytes of misc are zero, verified)"
+}
+
+main "$@"

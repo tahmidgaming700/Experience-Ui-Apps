@@ -1,0 +1,70 @@
+#!/bin/bash
+# Altura OS Mobile (Y9): systemd system generator.
+#   argv: <normal-dir> <early-dir> <late-dir>
+# Writes ONLY into the EARLY dir (argv[2]), which takes precedence over /etc/systemd/system, so
+# the choice here beats /etc/systemd/system/default.target:
+#   safe mode (boot.env ALTURA_BOOT_MODE=safe):
+#       default.target -> altura-safe.target, and lxc@android.service and
+#       altura-mobile-session.service masked for this boot;
+#   hwcomposer mode (/android/vendor/build.prop exists and ALTURA_BOOTTEST is not 1):
+#       a drop-in that makes altura-mobile-session.service Require and come After
+#       android-service@hwcomposer.service;
+#   QEMU boot test (ALTURA_BOOTTEST=1, only set with altura.boottest=1, never on the phone):
+#       the units that wait for Android HAL services (bluebinder, sensorfwd, droidian-wcnss-enable)
+#       are masked for this boot. QEMU has no phone vendor, so those services never appear and
+#       the units would restart forever, keeping a start job pending so that systemd never
+#       finishes starting up;
+#   otherwise (drm): nothing.
+# Generators must not fail the boot: every error is logged to the kernel log and ignored.
+set -u
+early=${2:-}
+[ -n "$early" ] || exit 0
+ROOT=${ALTURA_Y9_TEST_ROOT:-}
+BOOTENV=$ROOT/run/altura/boot.env
+UNITDIR=${ALTURA_Y9_UNITDIR:-/usr/lib/systemd/system}
+
+mode=normal
+boottest=0
+if [ -f "$BOOTENV" ]; then
+	while IFS= read -r line || [ -n "$line" ]; do
+		case $line in
+			ALTURA_BOOT_MODE=safe) mode=safe ;;
+			ALTURA_BOOTTEST=1) boottest=1 ;;
+		esac
+	done < "$BOOTENV"
+fi
+
+kmsg() {
+	if [ -z "$ROOT" ] && [ -w /dev/kmsg ]; then
+		printf '<5>altura-y9-mode-generator: %s\n' "$*" > /dev/kmsg 2>/dev/null || true
+	fi
+}
+
+mkdir -p "$early" || exit 0
+if [ "$mode" = safe ]; then
+	ln -sf "$UNITDIR/altura-safe.target" "$early/default.target" || true
+	ln -sf /dev/null "$early/lxc@android.service" || true
+	ln -sf /dev/null "$early/altura-mobile-session.service" || true
+	kmsg "safe mode: default.target -> altura-safe.target"
+	exit 0
+fi
+if [ "$boottest" = 1 ]; then
+	for u in bluebinder.service sensorfwd.service droidian-wcnss-enable.service; do
+		ln -sf /dev/null "$early/$u" || true
+	done
+	kmsg "boot test: Android HAL wait units masked (bluebinder, sensorfwd, droidian-wcnss-enable)"
+fi
+if [ -f "$ROOT/android/vendor/build.prop" ] && [ "$boottest" != 1 ]; then
+	d="$early/altura-mobile-session.service.d"
+	mkdir -p "$d" || exit 0
+	cat > "$d/50-altura-hwcomposer.conf" <<'UNIT' || true
+# written by altura-y9-mode-generator: hwcomposer mode
+[Unit]
+Requires=android-service@hwcomposer.service
+After=android-service@hwcomposer.service
+UNIT
+	kmsg "hwcomposer mode"
+else
+	kmsg "drm mode"
+fi
+exit 0

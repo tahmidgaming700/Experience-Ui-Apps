@@ -1,0 +1,1 @@
+{"id": "y9-android", "label": "Restart into Android", "command": ["/usr/bin/pkexec", "/usr/libexec/altura-y9/bootctl", "android"], "confirm": "Write the saved Android kernel to the kernel partition and restart into Android? Altura OS stays installed in /data/altura. To come back, install AlturaOS-Mobile-Y9-1.0-to-altura.zip in TWRP."}

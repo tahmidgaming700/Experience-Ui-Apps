@@ -1,0 +1,8 @@
+# Altura OS Mobile (Y9): Altura wallpaper and accent for phosh and GTK apps.
+[org.gnome.desktop.background]
+picture-uri='file:///usr/share/altura/wallpapers/altura-glass-dark.jpg'
+picture-uri-dark='file:///usr/share/altura/wallpapers/altura-glass-dark.jpg'
+picture-options='zoom'
+
+[org.gnome.desktop.screensaver]
+picture-uri='file:///usr/share/altura/wallpapers/altura-glass-dark.jpg'

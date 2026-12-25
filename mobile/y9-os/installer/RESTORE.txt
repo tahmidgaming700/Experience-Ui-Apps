@@ -1,0 +1,40 @@
+Altura OS Mobile 1.0 (experimental) - how to go back to Android
+================================================================
+
+This file is in /data/altura/ on your phone. Nothing here needs a computer or a microSD card.
+
+Your Android kernel is saved in this folder:
+  /data/altura/kernels/android.img     the whole kernel partition (25,165,824 bytes) as Android
+                                       used it, with android.img.sha256
+  /data/altura/backup/                 every kernel backup the installer made (never written over)
+
+A. Back to Android with TWRP only (no computer, no microSD card)
+  1. Turn the phone off. Hold Power + Volume Up until TWRP starts.
+     (TWRP should start with the Altura OS kernel too: that follows from how the phone boots,
+     but nobody has tried it on a phone. If TWRP does not start, use B below: fastboot does
+     not depend on it.)
+  2. Tap Install. Go to /data/altura/ and choose to-android.zip.
+  3. Swipe to confirm. It checks the saved Android kernel, writes it to the kernel
+     partition and reads it back. Nothing else is changed.
+  4. Tap Reboot system now. Android starts. Altura OS stays in /data/altura/.
+
+B. Back to Android with a computer (fastboot)
+  1. Copy a kernel backup to the computer first (it is in /data/altura/backup/ and, if you had a
+     microSD card in the phone during the install, in Download/ExperienceUpdates/ on the card).
+  2. Turn the phone off. Hold Volume Down and plug in the USB cable: fastboot mode.
+  3. On the computer:
+       fastboot flash kernel <the backup .img file>
+       fastboot reboot
+
+Never do these:
+  - Never repartition the phone or resize the kernel partition. The images fit
+    (at most 25,165,824 bytes).
+  - Never run "fastboot erase" or "fastboot format" on anything.
+  - Never flash anything to eRecovery, recovery_ramdisk, recovery_vendor, vbmeta, system,
+    vendor, userdata or any other partition to "fix" a kernel problem. Only the kernel
+    partition is involved.
+
+If a stock eRecovery screen appears, choose nothing. Hold Power to turn the phone off, then hold
+Volume Down and plug in USB for fastboot mode, and use B above.
+
+Nobody has run Altura OS Mobile on a phone yet. Keep a copy of your kernel backup on a computer.

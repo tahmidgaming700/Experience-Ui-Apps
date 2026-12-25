@@ -1,0 +1,136 @@
+#!/bin/sh
+# Altura OS Mobile (Y9) exitrd: systemd-shutdown switches to /run/initramfs and runs
+# "/shutdown reboot|poweroff|halt|kexec" (design 5.2.2). It unmounts the root filesystem image,
+# home.img and the store (userdata or microSD) cleanly, then calls altura-reboot.
+# A "recovery" reboot argument is refused (turned into "bootloader") when a recovery wipe is
+# pending in misc. Every step is logged to the kernel log.
+
+PATH=/bin
+export PATH
+
+log() {
+	printf '<5>altura-exitrd: %s\n' "$*" 2>/dev/null >>/dev/kmsg
+}
+
+VERB=${1:-poweroff}
+ARG=""
+for _p in /run/systemd/reboot-param /oldroot/run/systemd/reboot-param; do
+	if [ -z "$ARG" ] && [ -s "$_p" ]; then
+		ARG=$(head -n 1 "$_p" | tr -cd 'A-Za-z0-9_,.-')
+	fi
+done
+BCB=""
+for _e in /boot.env /oldroot/run/altura/boot.env; do
+	if [ -z "$BCB" ] && [ -f "$_e" ]; then
+		BCB=$(sed -n 's/^ALTURA_MISC_BCB=//p' "$_e")
+	fi
+done
+case $ARG in
+recovery*)
+	if [ "$BCB" = wipe-pending ]; then
+		log "refusing reboot argument '$ARG': a recovery wipe is pending in misc; using bootloader"
+		ARG=bootloader
+	fi
+	;;
+esac
+log "start verb=$VERB arg=${ARG:-none} misc_bcb=${BCB:-unknown}"
+
+mount --make-rprivate / 2>/dev/null
+
+# 1. everything under /oldroot except /oldroot, the store and /home, in reverse mount order
+_list=$(cut -d ' ' -f 2 /proc/mounts | grep '^/oldroot/' | sed -n '1!G;h;$p')
+for _m in $_list; do
+	case $_m in
+	/oldroot/altura/store | /oldroot/home) continue ;;
+	esac
+	if umount "$_m" 2>/dev/null; then
+		log "umount $_m"
+	else
+		log "umount $_m failed, detaching lazily"
+		umount -l "$_m" 2>/dev/null
+	fi
+done
+
+# 2. /home, then move the store out of the old root
+if grep -q ' /oldroot/home ' /proc/mounts; then
+	umount /oldroot/home 2>/dev/null || {
+		log "umount /oldroot/home failed, detaching lazily"
+		umount -l /oldroot/home
+	}
+fi
+STORE=""
+if grep -q ' /oldroot/altura/store ' /proc/mounts; then
+	mkdir -p /store
+	if mount --move /oldroot/altura/store /store; then
+		STORE=/store
+		log "store moved to /store"
+	else
+		log "moving the store failed"
+		STORE=/oldroot/altura/store
+	fi
+fi
+
+# loop devices that are no longer mounted (e.g. android-rootfs.img, whose file lives in the old
+# root) are detached first, so the old root is not busy
+for _l in /sys/block/loop*; do
+	[ -e "$_l/loop/backing_file" ] || continue
+	if ! grep -q "^/dev/${_l##*/} " /proc/mounts; then
+		losetup -d "/dev/${_l##*/}" 2>/dev/null
+		log "losetup -d /dev/${_l##*/} (unmounted)"
+	fi
+done
+
+# 3. the old root (lazy only after three failed tries)
+if [ "$STORE" != /oldroot/altura/store ]; then
+	_n=0
+	while grep -q ' /oldroot ' /proc/mounts; do
+		_n=$((_n + 1))
+		if umount /oldroot 2>/dev/null; then
+			log "umount /oldroot"
+			break
+		fi
+		if [ "$_n" -ge 3 ]; then
+			log "umount /oldroot failed 3 times, detaching lazily"
+			umount -l /oldroot
+			break
+		fi
+		sleep 1
+	done
+fi
+
+# 4. detach every loop device
+for _l in /sys/block/loop*; do
+	[ -e "$_l/loop/backing_file" ] || continue
+	losetup -d "/dev/${_l##*/}" 2>/dev/null
+	log "losetup -d /dev/${_l##*/}"
+done
+
+# 5. the store
+sync
+if [ -n "$STORE" ]; then
+	if umount "$STORE" 2>/dev/null; then
+		log "umount $STORE"
+	else
+		log "umount $STORE failed, remounting read-only"
+		mount -o remount,ro "$STORE" 2>/dev/null || log "remount read-only failed"
+	fi
+fi
+sync
+
+# 6. reboot
+case $VERB in
+reboot | kexec)
+	log "restart ${ARG:-}"
+	if [ -n "$ARG" ]; then
+		altura-reboot restart "$ARG"
+	else
+		altura-reboot restart
+	fi
+	;;
+*)
+	log "poweroff"
+	altura-reboot poweroff
+	;;
+esac
+log "altura-reboot failed"
+exit 1

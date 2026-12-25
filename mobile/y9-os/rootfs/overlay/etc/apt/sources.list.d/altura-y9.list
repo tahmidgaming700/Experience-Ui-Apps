@@ -1,0 +1,3 @@
+# Altura OS Mobile (Y9) 1.0: the dated, signed Droidian package snapshot the image was built from.
+# Plain HTTP is fine: the signed InRelease protects integrity.
+deb [signed-by=/usr/share/keyrings/altura-droidian-snapshots.gpg] http://releases.droidian.org/snapshots/101.20261023 rolling main contrib non-free

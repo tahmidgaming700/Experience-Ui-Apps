@@ -1,0 +1,16 @@
+// Altura OS Mobile (Y9): "Restart into Android" in the phone shell runs
+// "pkexec /usr/libexec/altura-y9/bootctl android". The phone session (phoc + altura-shell) runs
+// no polkit authentication agent, so auth_admin_keep alone would always fail with "No
+// authentication agent found". The shell asks the user to confirm first, so the user "altura"
+// in the active local session (the phone screen) may run exactly that command without a
+// password. Any other command line, user or session keeps the action's defaults.
+polkit.addRule(function(action, subject) {
+    if (action.id !== "org.altura.y9.bootctl") {
+        return polkit.Result.NOT_HANDLED;
+    }
+    if (subject.local && subject.active && subject.user === "altura" &&
+        action.lookup("command_line") === "/usr/libexec/altura-y9/bootctl android") {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

@@ -1,0 +1,25 @@
+# Packages that must NOT be installed in the Altura OS Mobile (Y9) rootfs (design D7).
+# check-rootfs.py fails if any of these is installed. Patterns use shell glob syntax.
+# flash-bootimage is special: only the local placeholder with version 99:0+altura1 may be
+# installed (checked separately); the real package writes boot/dtbo/vbmeta partitions.
+droidian-base
+droidian-branding
+plymouth-theme-droidian
+droidian-release
+droidian-encryption-service
+linux-bootimage-*
+# no f2fs tools: mkfs.f2fs / fsck.f2fs / resize.f2fs must not exist in the image
+f2fs-tools
+# we ship our own USB network unit
+hybris-usb
+# no partition or disk tools
+gparted
+gnome-disk-utility
+parted
+udisks2
+# no boot splash in 1.0
+plymouth
+# labwc cannot drive this display (no hwcomposer backend)
+labwc
+# pulls gvfs -> udisks2 -> parted
+nautilus

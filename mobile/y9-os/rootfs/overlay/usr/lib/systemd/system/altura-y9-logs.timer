@@ -1,0 +1,10 @@
+[Unit]
+Description=Altura OS Mobile: store logs 60 s after boot and every 10 minutes
+
+[Timer]
+OnBootSec=60s
+OnUnitActiveSec=10min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

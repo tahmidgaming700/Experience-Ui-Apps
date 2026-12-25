@@ -1,0 +1,21 @@
+Altura OS Mobile for the Y9 2019, 1.0 (experimental, never tested on a phone)
+
+Units and helpers (all in /usr/lib/systemd/system and /usr/libexec/altura-y9):
+  altura-y9-store-config  copies config/session and config/usb from the store to /run/altura,
+                          writes /run/altura/banner when a recovery data wipe is pending
+  altura-y9-password      applies config/initial-password (once) or config/authorized_keys
+  altura-y9-mode-generator  safe mode -> altura-safe.target; hwcomposer ordering of the session
+  altura-y9-lxc-rules     whole-disk deny rules for the Android container
+  altura-y9-android-mount binds vendor/odm into the container, filtered fstab copies (mounts no
+                          vendor fstab entry and no block device)
+  container-guard         lxc@android starts only if every safety check passes; it prints the
+                          failing check (journalctl -u lxc@android)
+  altura-y9-usbnet        USB network: the phone is 172.16.42.1, the PC gets 172.16.42.2
+  altura-y9-logs          journal/dmesg copies in <store>/altura/logs/boot-NNNN (capped)
+  altura-y9-boot-ok       resets the boot counter after a good boot
+  altura-mobile-session   altura-shell (phone layout) on phoc; phosh after 3 crashes
+  report                  sudo /usr/libexec/altura-y9/report  -> redacted report tarball
+
+Safety: the Android container is privileged. The layers guard against accidents and bugs; they
+are not a barrier against a determined attacker running as root. There is no mandatory access
+control in 1.0. ssh listens only on the USB network; root login is disabled.

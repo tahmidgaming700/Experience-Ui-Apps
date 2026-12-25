@@ -1,0 +1,71 @@
+init: run the built-in initramfs even when skip_initramfs is given
+
+Why this patch is needed (Altura OS Mobile for Huawei Y9 2019, "os" profile):
+
+The EMUI 9.1 bootloader boots the `kernel` partition on a normal boot with
+no ramdisk and appends `skip_initramfs root=PARTUUID=... init=/init` to the
+command line (system-as-root). In this tree, populate_rootfs() then throws
+away the external initrd AND the initramfs built into the kernel image, and
+the kernel mounts root= (the Android system partition) itself. Altura OS
+Mobile needs its own initramfs (embedded with CONFIG_INITRAMFS_SOURCE) to run
+on a normal boot, without touching the system partition.
+
+With CONFIG_EMBEDDED_INITRAMFS_OVERRIDES_SKIP=y and skip_initramfs given:
+  - an external initrd is still dropped;
+  - the built-in initramfs is always unpacked;
+  - if it has /init, /init runs (kernel_init's usual ramdisk_execute_command);
+  - if not, the kernel mounts root= exactly as before (the built-in cpio
+    carries /root and /dev/console so prepare_namespace has what it needs).
+Without skip_initramfs (recovery boots) nothing changes: the built-in cpio is
+unpacked, then the external recovery ramdisk on top of it, whose /init wins,
+so the recovery keeps working with this kernel.
+
+The option defaults to n, so a build without it is unchanged.
+Origin: drafted for this project; a similar change was used on a Kirin 710
+phone by the kara-kutu project (its patch 0011, which differs: it always drops
+the external initrd). Only compiled. Not tested on any phone.
+
+--- a/init/Kconfig
++++ b/init/Kconfig
+@@ -1585,6 +1585,17 @@
+ 
+ 	  If unsure, say N.
+ 
++config EMBEDDED_INITRAMFS_OVERRIDES_SKIP
++	bool "Run the built-in initramfs even when skip_initramfs is given"
++	depends on BLK_DEV_INITRD
++	default n
++	help
++	  Some bootloaders always append skip_initramfs for system-as-root.
++	  With this option the initramfs built into the kernel image is still
++	  unpacked; only an external initrd is dropped. If the built-in
++	  initramfs has no /init, the kernel mounts root= as usual.
++	  If unsure, say N.
++
+ config BLK_DEV_INITRD
+ 	bool "Initial RAM filesystem and RAM disk (initramfs/initrd) support"
+ 	depends on BROKEN || !FRV
+--- a/init/initramfs.c
++++ b/init/initramfs.c
+@@ -622,6 +622,21 @@
+ {
+ 	char *err;
+ 
++#ifdef CONFIG_EMBEDDED_INITRAMFS_OVERRIDES_SKIP
++	if (do_skip_initramfs) {
++		if (initrd_start)
++			free_initrd();
++		err = unpack_to_rootfs(__initramfs_start, __initramfs_size);
++		if (err)
++			panic("%s", err); /* Failed to decompress INTERNAL initramfs */
++		if (sys_access((const char __user *) "/init", 0) == 0)
++			pr_info("initramfs: skip_initramfs ignored, built-in /init found\n");
++		else
++			pr_info("initramfs: skip_initramfs, no built-in /init: mounting root=\n");
++		return 0;
++	}
++#endif
++
+ 	if (do_skip_initramfs) {
+ 		if (initrd_start)
+ 			free_initrd();

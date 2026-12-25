@@ -1,0 +1,12 @@
+[Unit]
+Description=Altura OS Mobile: mark this boot good (boot-count 0, BFM boot-success stage)
+After=multi-user.target altura-y9-store-config.service
+RequiresMountsFor=/altura/store
+ConditionPathExists=/run/altura/boot.env
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/altura-y9/boot-ok
+
+[Install]
+WantedBy=multi-user.target

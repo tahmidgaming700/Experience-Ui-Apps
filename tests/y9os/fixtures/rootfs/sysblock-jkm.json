@@ -1,0 +1,205 @@
+{
+ "comment": "SYNTHETIC fake /sys/block layout for tests (not read from a phone)",
+ "disks": [
+  {
+   "name": "mmcblk0",
+   "dev": "179:0",
+   "type": "MMC",
+   "removable": 0,
+   "partitions": [
+    {
+     "name": "mmcblk0p1",
+     "partname": "xloader",
+     "dev": "179:1"
+    },
+    {
+     "name": "mmcblk0p2",
+     "partname": "fastboot",
+     "dev": "179:2"
+    },
+    {
+     "name": "mmcblk0p3",
+     "partname": "nvme",
+     "dev": "179:3"
+    },
+    {
+     "name": "mmcblk0p4",
+     "partname": "oeminfo",
+     "dev": "179:4"
+    },
+    {
+     "name": "mmcblk0p5",
+     "partname": "modemnvm_img",
+     "dev": "179:5"
+    },
+    {
+     "name": "mmcblk0p6",
+     "partname": "misc",
+     "dev": "179:6"
+    },
+    {
+     "name": "mmcblk0p7",
+     "partname": "bootfail_info",
+     "dev": "179:7"
+    },
+    {
+     "name": "mmcblk0p8",
+     "partname": "rrecord",
+     "dev": "259:7"
+    },
+    {
+     "name": "mmcblk0p9",
+     "partname": "dfx",
+     "dev": "259:8"
+    },
+    {
+     "name": "mmcblk0p10",
+     "partname": "kernel",
+     "dev": "259:9"
+    },
+    {
+     "name": "mmcblk0p11",
+     "partname": "recovery_ramdisk",
+     "dev": "259:10"
+    },
+    {
+     "name": "mmcblk0p12",
+     "partname": "recovery_vendor",
+     "dev": "259:11"
+    },
+    {
+     "name": "mmcblk0p13",
+     "partname": "erecovery_kernel",
+     "dev": "259:12"
+    },
+    {
+     "name": "mmcblk0p14",
+     "partname": "erecovery_ramdisk",
+     "dev": "259:13"
+    },
+    {
+     "name": "mmcblk0p15",
+     "partname": "vbmeta",
+     "dev": "259:14"
+    },
+    {
+     "name": "mmcblk0p16",
+     "partname": "system",
+     "dev": "259:15"
+    },
+    {
+     "name": "mmcblk0p17",
+     "partname": "vendor",
+     "dev": "259:16"
+    },
+    {
+     "name": "mmcblk0p18",
+     "partname": "odm",
+     "dev": "259:17"
+    },
+    {
+     "name": "mmcblk0p19",
+     "partname": "preavs",
+     "dev": "259:18"
+    },
+    {
+     "name": "mmcblk0p20",
+     "partname": "cust",
+     "dev": "259:19"
+    },
+    {
+     "name": "mmcblk0p21",
+     "partname": "cache",
+     "dev": "259:20"
+    },
+    {
+     "name": "mmcblk0p22",
+     "partname": "secure_storage",
+     "dev": "259:21"
+    },
+    {
+     "name": "mmcblk0p23",
+     "partname": "modem_om",
+     "dev": "259:22"
+    },
+    {
+     "name": "mmcblk0p24",
+     "partname": "splash2",
+     "dev": "259:23"
+    },
+    {
+     "name": "mmcblk0p25",
+     "partname": "userdata",
+     "dev": "259:24"
+    }
+   ]
+  },
+  {
+   "name": "mmcblk0boot0",
+   "dev": "179:8",
+   "partitions": []
+  },
+  {
+   "name": "mmcblk0boot1",
+   "dev": "179:16",
+   "partitions": []
+  },
+  {
+   "name": "mmcblk0rpmb",
+   "dev": "179:24",
+   "partitions": []
+  },
+  {
+   "name": "mmcblk1",
+   "dev": "179:32",
+   "type": "SD",
+   "removable": 0,
+   "partitions": [
+    {
+     "name": "mmcblk1p1",
+     "partname": "",
+     "dev": "179:33"
+    }
+   ]
+  },
+  {
+   "name": "sda",
+   "dev": "8:0",
+   "removable": 0,
+   "partitions": [
+    {
+     "name": "sda1",
+     "partname": "ufs_extra",
+     "dev": "8:1"
+    }
+   ]
+  },
+  {
+   "name": "sdb",
+   "dev": "8:16",
+   "removable": 1,
+   "partitions": [
+    {
+     "name": "sdb1",
+     "partname": "",
+     "dev": "8:17"
+    }
+   ]
+  },
+  {
+   "name": "loop0",
+   "dev": "7:0",
+   "partitions": []
+  },
+  {
+   "name": "zram0",
+   "dev": "253:0",
+   "partitions": []
+  },
+  {
+   "name": "dm-0",
+   "dev": "254:0",
+   "partitions": []
+  }
+ ]
+}

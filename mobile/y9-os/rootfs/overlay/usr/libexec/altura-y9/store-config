@@ -1,0 +1,47 @@
+#!/bin/bash
+# Altura OS Mobile (Y9): altura-y9-store-config.service (early, root).
+# Copies the owner's choices from <store>/altura/config/ to /run/altura/ (validated):
+#   config/session -> /run/altura/session   (altura | phosh)
+#   config/usb     -> /run/altura/usb       (ncm | rndis | off)
+# and writes /run/altura/banner when a data wipe is pending in recovery (boot.env
+# ALTURA_MISC_BCB=wipe-pending); otherwise removes it. The shell shows the banner.
+set -euo pipefail
+export AY_PROG=store-config
+LIBEXEC=${ALTURA_Y9_LIBEXEC:-/usr/libexec/altura-y9}
+# shellcheck source=/dev/null
+. "$LIBEXEC/common.sh"
+
+mkdir -p "$AY_RUN"
+if ! ay_load_bootenv; then
+	ay_log "no $AY_BOOTENV: defaults only"
+fi
+cfg=""
+if [ -n "${ALTURA_STORE:-}" ]; then
+	cfg=$AY_ROOT$ALTURA_STORE/altura/config
+fi
+
+copy_choice() {
+	local name=$1 allowed=$2 v=""
+	rm -f "$AY_RUN/$name"
+	if [ -n "$cfg" ] && [ -f "$cfg/$name" ]; then
+		v=$(head -n1 "$cfg/$name" | tr -d '[:space:]')
+		case " $allowed " in
+			*" $v "*)
+				printf '%s\n' "$v" > "$AY_RUN/$name"
+				ay_log "$name = $v (from the store)"
+				return 0
+				;;
+		esac
+		ay_log "ignoring config/$name: '$v' is not one of: $allowed"
+	fi
+}
+copy_choice session "altura phosh"
+copy_choice usb "ncm rndis off"
+
+if [ "${ALTURA_MISC_BCB:-}" = wipe-pending ]; then
+	printf '%s\n' "A data wipe is pending in recovery. Do not enter recovery. See docs: clear-bcb." > "$AY_RUN/banner"
+	chmod 0644 "$AY_RUN/banner"
+	ay_log "WARNING: a data wipe is pending in recovery (banner written)"
+else
+	rm -f "$AY_RUN/banner"
+fi

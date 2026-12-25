@@ -1,0 +1,57 @@
+#!/bin/bash
+# Altura OS Mobile (Y9): make a redacted report tarball for bug reports.
+#   sudo /usr/libexec/altura-y9/report [output dir]     (default: /home/altura)
+# Contents: boot.env, session/guard state, os-release, uname, the block device list (name,
+# PARTNAME, size, ro), mounts, failed units, the current journal and dmesg, and the store's logs
+# dir of this boot. Redacted: serial numbers, IMEI-like numbers, MAC addresses, e-mail-like text.
+# Reads only; writes only the tarball.
+set -uo pipefail
+export AY_PROG=report
+LIBEXEC=${ALTURA_Y9_LIBEXEC:-/usr/libexec/altura-y9}
+# shellcheck source=/dev/null
+. "$LIBEXEC/common.sh"
+outdir=${1:-$AY_ROOT/home/altura}
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+d=$work/altura-report-$stamp
+mkdir -p "$d"
+
+redact() {
+	sed -E \
+		-e 's/(androidboot\.serialno=|serialno=|serial=|SERIAL=)[^ ]*/\1REDACTED/g' \
+		-e 's/\b[0-9]{15}\b/IMEI-REDACTED/g' \
+		-e 's/\b([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b/MAC-REDACTED/g' \
+		-e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/EMAIL-REDACTED/g'
+}
+save() {
+	local name=$1
+	shift
+	"$@" 2>&1 | redact | tail -c 8388608 > "$d/$name" || true
+}
+
+ay_load_bootenv || true
+for f in boot.env session.state container-guard.state cmdline banner; do
+	[ -f "$AY_RUN/$f" ] && redact < "$AY_RUN/$f" > "$d/$f"
+done
+save os-release cat "$AY_ROOT/etc/os-release"
+save uname.txt uname -a
+# shellcheck disable=SC2016 # the inner sh expands these, not this shell
+save blockdevs.txt sh -c 'for p in /sys/class/block/*; do n=${p##*/}; pn=$(sed -n "s/^PARTNAME=//p" "$p/uevent" 2>/dev/null); printf "%s %s %s %s\n" "$n" "${pn:--}" "$(cat "$p/size" 2>/dev/null)" "$(cat "$p/ro" 2>/dev/null)"; done'
+save mounts.txt cat /proc/mounts
+save failed.txt systemctl --failed --no-pager
+save journal.txt journalctl -b -o short-monotonic --no-pager
+save dmesg.txt dmesg
+save lxc-android.txt journalctl -b -u lxc@android -u altura-y9-android-mount -u altura-y9-lxc-rules -u altura-mobile-session --no-pager
+if [ -n "${ALTURA_LOGDIR:-}" ] && [ -d "$AY_ROOT$ALTURA_LOGDIR" ]; then
+	mkdir -p "$d/store-logs"
+	for f in "$AY_ROOT$ALTURA_LOGDIR"/*.txt "$AY_ROOT$ALTURA_LOGDIR"/*.log; do
+		[ -f "$f" ] && redact < "$f" | tail -c 8388608 > "$d/store-logs/${f##*/}"
+	done
+fi
+mkdir -p "$outdir"
+tar -C "$work" -czf "$outdir/altura-report-$stamp.tar.gz" "altura-report-$stamp"
+if id altura >/dev/null 2>&1 && [ -z "$AY_ROOT" ]; then
+	chown altura:altura "$outdir/altura-report-$stamp.tar.gz" 2>/dev/null || true
+fi
+echo "$outdir/altura-report-$stamp.tar.gz"

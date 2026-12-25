@@ -1,4 +1,8 @@
-"""Start menu: search, pinned grid, all apps, user and power menu."""
+"""Start menu: search, pinned grid, all apps, user and power menu.
+
+The phone layout reuses it as the home screen: StartMenu(shell, columns=4, home=True) puts it on the
+background layer (under app windows), always in tablet mode, with the wallpaper behind the grid; hiding
+it only resets it to the pinned grid, and the power button opens shell.power_menu."""
 import os
 import pwd
 
@@ -20,8 +24,13 @@ def user_display_name():
 
 
 class StartMenu(Flyout):
-    def __init__(self, shell):
-        super().__init__(shell, "altura-start", Gtk.Align.CENTER, Gtk.Align.END, dim=True)
+    def __init__(self, shell, columns=None, home=False):
+        self.columns = columns
+        self.home = home
+        super().__init__(shell, "altura-home" if home else "altura-start", Gtk.Align.CENTER, Gtk.Align.END,
+                         dim=not home, keyboard="on_demand" if home else "exclusive")
+        if home:
+            self._make_home()
         self.card.set_spacing(12)
         self.entry = Gtk.SearchEntry(placeholder_text="Search apps, settings and files")
         self.entry.add_css_class("search")
@@ -52,7 +61,8 @@ class StartMenu(Flyout):
         all_btn.connect("clicked", lambda *_a: self.stack.set_visible_child_name("all"))
         head.append(all_btn)
         home.append(head)
-        self.grid = Gtk.FlowBox(max_children_per_line=COLUMNS, min_children_per_line=COLUMNS,
+        first = columns or COLUMNS
+        self.grid = Gtk.FlowBox(max_children_per_line=first, min_children_per_line=first,
                                 selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
                                 row_spacing=4, column_spacing=4, valign=Gtk.Align.START)
         sc = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -110,32 +120,72 @@ class StartMenu(Flyout):
         settings_btn.set_child(symbolic("emblem-system-symbolic", 18))
         settings_btn.connect("clicked", lambda *_a: (self.hide(), shell.open_settings()))
         ub.append(settings_btn)
-        self.power_btn = Gtk.MenuButton(tooltip_text="Power", direction=Gtk.ArrowType.UP)
-        self.power_btn.add_css_class("tray-button")
-        self.power_btn.set_child(symbolic("system-shutdown-symbolic", 18))
-        self.power_btn.set_popover(self._power_popover())
+        if home:
+            # phone: Power off / Restart / boot targets in the power sheet (flyouts.PowerMenu)
+            self.power_btn = Gtk.Button(tooltip_text="Power")
+            self.power_btn.add_css_class("tray-button")
+            self.power_btn.set_child(symbolic("system-shutdown-symbolic", 18))
+            self.power_btn.connect("clicked", lambda *_a: shell.power_menu.show())
+        else:
+            self.power_btn = Gtk.MenuButton(tooltip_text="Power", direction=Gtk.ArrowType.UP)
+            self.power_btn.add_css_class("tray-button")
+            self.power_btn.set_child(symbolic("system-shutdown-symbolic", 18))
+            self.power_btn.set_popover(self._power_popover())
         ub.append(self.power_btn)
         self.card.append(ub)
         self._results = []
         self.set_tablet(False)
 
+    # ---- home screen (phone layout) ------------------------------------------------------------
+    def _make_home(self):
+        from gi.repository import Gtk4LayerShell as LayerShell
+        LayerShell.set_layer(self.win, LayerShell.Layer.BACKGROUND)
+        root = self.win.get_child()
+        root.add_css_class("phone-home")
+        catcher = root.get_child()
+        catcher.add_css_class("phone-home-bg")
+        self.wallpaper = Gtk.Picture(hexpand=True, vexpand=True, can_shrink=True)
+        try:
+            self.wallpaper.set_content_fit(Gtk.ContentFit.COVER)
+        except AttributeError:  # GTK < 4.8
+            self.wallpaper.set_keep_aspect_ratio(False)
+        catcher.append(self.wallpaper)
+        self._wallpaper_path = None
+        self.set_wallpaper(self.shell.cfg.get("wallpaper"))
+
+    def set_wallpaper(self, path):
+        if not self.home or path == self._wallpaper_path:
+            return
+        self._wallpaper_path = path
+        if path and os.path.isfile(path):
+            self.wallpaper.set_filename(path)
+        else:
+            self.wallpaper.set_paintable(None)
+
     # ---- sizing --------------------------------------------------------------------------------
     def set_tablet(self, tablet):
+        tablet = tablet or self.home
         self.tablet = tablet
         if tablet:
             self.card.set_halign(Gtk.Align.FILL)
             self.card.set_valign(Gtk.Align.FILL)
             self.card.set_size_request(-1, -1)
-            self.grid.set_max_children_per_line(8)
+            if self.columns:
+                self.grid.set_min_children_per_line(self.columns)
+            self.grid.set_max_children_per_line(self.columns or 8)
         else:
             self.card.set_halign(Gtk.Align.CENTER)
             self.card.set_valign(Gtk.Align.END)
             self.card.set_size_request(660, 640)
-            self.grid.set_max_children_per_line(COLUMNS)
+            if self.columns:
+                self.grid.set_min_children_per_line(self.columns)
+            self.grid.set_max_children_per_line(self.columns or COLUMNS)
 
     # ---- content -------------------------------------------------------------------------------
     def rebuild(self):
         shell = self.shell
+        if self.home:
+            self.set_wallpaper(shell.cfg.get("wallpaper"))
         child = self.grid.get_first_child()
         while child is not None:
             nxt = child.get_next_sibling()
@@ -162,8 +212,8 @@ class StartMenu(Flyout):
         btn.add_css_class("flat-tile")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.add_css_class("app-tile")
-        box.append(icon_image(entry.icon, 56 if self.tablet else 40))
-        lab = Gtk.Label(label=entry.name, max_width_chars=11, ellipsize=Pango.EllipsizeMode.END,
+        box.append(icon_image(entry.icon, 44 if self.home else (56 if self.tablet else 40)))
+        lab = Gtk.Label(label=entry.name, max_width_chars=8 if self.home else 11, ellipsize=Pango.EllipsizeMode.END,
                         justify=Gtk.Justification.CENTER)
         box.append(lab)
         btn.set_child(box)
@@ -281,13 +331,29 @@ class StartMenu(Flyout):
 
     # ---- show/hide -----------------------------------------------------------------------------
     def show(self, search=False):
+        if self.home:
+            self.on_show()
+            self.win.set_visible(True)
+            self.win.present()
+            self.visible = True
+            if search:
+                self.entry.grab_focus()
+            return
         super().show()
         self.entry.grab_focus()
+
+    def hide(self):
+        if self.home:
+            # the home screen never goes away; it goes back to the pinned grid
+            self.on_show()
+            return
+        super().hide()
 
     def on_show(self):
         self.entry.set_text("")
         self.stack.set_visible_child_name("home")
-        self.power_btn.popdown()
+        if isinstance(self.power_btn, Gtk.MenuButton):
+            self.power_btn.popdown()
 
     def on_key(self, keyval):
         ch = Gdk.keyval_to_unicode(keyval)

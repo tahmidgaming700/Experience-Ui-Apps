@@ -1,0 +1,16 @@
+[Unit]
+Description=Altura OS Mobile: USB network (usb0 172.16.42.1, one DHCP lease for the PC)
+After=altura-y9-store-config.service systemd-udevd.service
+Before=ssh.service
+ConditionPathExists=/run/altura/boot.env
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/altura-y9/usbnet
+# ssh.service waits for this: usb0 must have 172.16.42.1 before sshd binds it (at most 30 s)
+ExecStartPost=/usr/libexec/altura-y9/usbnet wait
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

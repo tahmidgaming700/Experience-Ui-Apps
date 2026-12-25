@@ -1,0 +1,9 @@
+# FAKE vendor build.prop for the Altura OS Mobile (Y9) QEMU boot test ONLY.
+# It is not from any phone and is never shipped. The boot test packs this directory into an EROFS
+# image on the synthetic disk's vendor_a partition, so the initramfs finds a "vendor" partition by
+# name and magic and the Android container's state can be reported (it cannot really start: there
+# are no vendor binaries here).
+ro.vendor.product.name=altura_qemu_fake
+ro.vendor.product.device=qemu_fake
+ro.board.platform=qemu_fake
+ro.altura.fake_vendor=1

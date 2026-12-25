@@ -1,0 +1,189 @@
+#!/bin/bash
+#
+# altura-y9 bootctl: switch the kernel partition between the saved Android kernel and the Altura
+# OS kernel, then restart (design section 5.5). Runs as root through pkexec
+# (org.altura.y9.bootctl); "Restart into Android" in the shell calls it.
+#
+#   bootctl android     write <store>/kernels/android.img (the full 25,165,824-byte dump), reboot
+#   bootctl altura      write <store>/kernels/altura.img, reboot
+#   bootctl --header-length <file>   print the boot-image length of <file> (read only)
+#
+# Steps: 1. the partition whose PARTNAME is exactly "kernel" or "kernel_a"; 2. exactly
+# 25,165,824 bytes; 3. it holds the saved Altura OS kernel (its first N bytes, N = the
+# boot-image length from the header) or the saved Android kernel (all of it), else refuse;
+# 4. the target image matches its .sha256 and manifest.json; 5. blockdev --setrw, dd conv=fsync,
+# read back with iflag=direct, blockdev --setro (on every path); 6. one rewrite on a mismatch, then
+# the previous image back; if that fails too: no reboot, recovery steps, exit 2; 7. reboot.
+# It writes nothing else. Nobody has run it on a phone.
+set -u
+SYSFS="${ALTURA_Y9_TEST_SYSFS:-/sys/class/block}"
+DEVDIR="${ALTURA_Y9_TEST_DEV:-/dev}"
+STORE="${ALTURA_Y9_TEST_STORE:-/altura/store/altura}"
+DROP_CACHES="${ALTURA_Y9_TEST_DROP_CACHES:-/proc/sys/vm/drop_caches}"
+KERN_PART_BYTES=25165824
+KERN_DEV=""
+RW=0
+
+say() { printf '%s\n' "altura-y9-bootctl: $*" >&2; }
+die() { say "$*"; exit 1; }
+
+# Boot-image length (design 4.1): page * (1 + pages(kernel) + pages(ramdisk) + pages(second)
+# [+ pages(recovery_dtbo) for v1]) + offset; header at 0 or 4096. Empty if none.
+hdr_len_at() {
+    local f="$1" off="$2" magic v k r s p d
+    magic="$(head -c $((off + 8)) "$f" 2>/dev/null | tail -c 8)"
+    [[ "$magic" == "ANDROID!" ]] || return 0
+    read -r k _ r _ s _ _ p v < <(od -v -A n -t u4 -j $((off + 8)) -N 36 "$f" | tr '\n' ' ')
+    d=0
+    if [[ "$v" == 1 ]]; then
+        d="$(od -v -A n -t u4 -j $((off + 1632)) -N 4 "$f" | tr -d ' \n')"
+    elif [[ "$v" != 0 ]]; then
+        return 0
+    fi
+    case "$p" in 2048|4096|8192|16384) ;; *) return 0 ;; esac
+    echo $(( off + p * (1 + (k + p - 1) / p + (r + p - 1) / p + (s + p - 1) / p + (d + p - 1) / p) ))
+}
+hdr_len() {
+    local n
+    n="$(hdr_len_at "$1" 0)"
+    [[ -n "$n" ]] || n="$(hdr_len_at "$1" 4096)"
+    echo "$n"
+}
+sha_head() { head -c "$2" "$1" | sha256sum | cut -d' ' -f1; }
+file_sha() { sha256sum "$1" | cut -d' ' -f1; }
+man_sha() {
+    grep -F "\"$1\":" "$STORE/manifest.json" 2>/dev/null | head -n 1 \
+        | sed -n 's/.*"sha256": *"\([0-9a-f]\{64\}\)".*/\1/p'
+}
+
+recovery_steps() {
+    cat >&2 <<'EOF'
+
+!! The kernel partition could not be written back. Do NOT restart the phone yet.
+!! Try again: run "bootctl android" once more. If the phone has restarted already:
+!!  - TWRP (Power + Volume Up): Install > /data/altura/to-android.zip
+!!  - or a computer with fastboot (phone off, hold Volume Down, plug in USB):
+!!      fastboot flash kernel <the kernel backup you copied to the computer>
+!!    (the backups are in /data/altura/backup/ and kernels/android.img)
+!! Never repartition or resize the kernel partition. Never use fastboot erase.
+EOF
+}
+
+setro() {
+    if [[ "$RW" == 1 ]]; then
+        blockdev --setro "$KERN_DEV" || say "could not mark $KERN_DEV read-only again"
+        RW=0
+    fi
+}
+trap setro EXIT
+
+# Writes $1 to the partition and reads $2 bytes back (direct I/O); 0 if the sha256 is $3.
+write_and_check() {
+    local src="$1" bytes="$2" want="$3" count got
+    dd if="$src" of="$KERN_DEV" bs=1M conv=fsync status=none || return 1
+    sync
+    { echo 3 > "$DROP_CACHES"; } 2>/dev/null
+    count=$(( (bytes + 1048575) / 1048576 ))
+    got="$(dd if="$KERN_DEV" bs=1M count="$count" iflag=direct status=none | head -c "$bytes" | sha256sum | cut -d' ' -f1)"
+    [[ "$got" == "$want" ]]
+}
+
+main() {
+    if [[ "${1:-}" == "--header-length" ]]; then
+        [[ -f "${2:-}" ]] || die "usage: bootctl --header-length <file>"
+        hdr_len "$2"
+        exit 0
+    fi
+    local target="${1:-}"
+    case "$target" in
+        android|altura) ;;
+        *) die "usage: bootctl android|altura" ;;
+    esac
+    if [[ "${ALTURA_Y9_TEST_NO_ROOT_CHECK:-0}" != 1 ]] && [[ "$(id -u)" != 0 ]]; then
+        die "must run as root (pkexec /usr/libexec/altura-y9/bootctl $target)"
+    fi
+
+    # 1. the partition named exactly kernel or kernel_a
+    local u name dev found=()
+    for u in "$SYSFS"/*/uevent; do
+        [[ -f "$u" ]] || continue
+        name="$(sed -n 's/^PARTNAME=//p' "$u")"
+        if [[ "$name" == "kernel" || "$name" == "kernel_a" ]]; then
+            found+=("$(dirname "$u")")
+        fi
+    done
+    [[ "${#found[@]}" == 1 ]] || die "no partition named kernel or kernel_a, or more than one (${#found[@]}); nothing written"
+    dev="$(sed -n 's/^DEVNAME=//p' "${found[0]}/uevent")"
+    [[ -n "$dev" && "$dev" != */* ]] || die "cannot read the device name of the kernel partition; nothing written"
+    KERN_DEV="$DEVDIR/$dev"
+    [[ -b "$KERN_DEV" || -f "$KERN_DEV" ]] || die "$KERN_DEV does not exist; nothing written"
+
+    # 2. exactly 25,165,824 bytes
+    local sectors
+    sectors="$(cat "${found[0]}/size" 2>/dev/null)"
+    [[ "$sectors" =~ ^[0-9]+$ ]] || die "cannot read the size of $KERN_DEV; nothing written"
+    [[ $(( sectors * 512 )) == "$KERN_PART_BYTES" ]] \
+        || die "$KERN_DEV is $(( sectors * 512 )) bytes, not exactly $KERN_PART_BYTES; nothing written"
+
+    # 4. (checked before 3, both before any write) the saved images
+    local and="$STORE/kernels/android.img" alt="$STORE/kernels/altura.img"
+    local and_sha alt_sha alt_size alt_n
+    [[ -f "$and" && -f "$alt" ]] || die "the saved kernels are not in $STORE/kernels; nothing written"
+    and_sha="$(cut -d' ' -f1 < "$and.sha256" 2>/dev/null)"
+    alt_sha="$(cut -d' ' -f1 < "$alt.sha256" 2>/dev/null)"
+    [[ "$(stat -c %s "$and")" == "$KERN_PART_BYTES" ]] || die "kernels/android.img is not a full partition dump; nothing written"
+    [[ -n "$and_sha" && "$and_sha" == "$(man_sha kernels/android.img)" && "$(file_sha "$and")" == "$and_sha" ]] \
+        || die "kernels/android.img does not match its .sha256 and manifest.json; nothing written"
+    [[ -n "$alt_sha" && "$alt_sha" == "$(man_sha kernels/altura.img)" && "$(file_sha "$alt")" == "$alt_sha" ]] \
+        || die "kernels/altura.img does not match its .sha256 and manifest.json; nothing written"
+    alt_size="$(stat -c %s "$alt")"
+    (( alt_size <= KERN_PART_BYTES )) || die "kernels/altura.img is larger than the partition; nothing written"
+    alt_n="$(hdr_len "$alt")"
+    if [[ -z "$alt_n" ]] || (( alt_n > alt_size )); then
+        die "kernels/altura.img has no valid boot-image header; nothing written"
+    fi
+
+    # 3. what the partition holds now
+    local cur prev prev_bytes prev_sha
+    if [[ "$(sha_head "$KERN_DEV" "$KERN_PART_BYTES")" == "$and_sha" ]]; then
+        cur=android; prev="$and"; prev_bytes="$KERN_PART_BYTES"; prev_sha="$and_sha"
+    elif [[ "$(sha_head "$KERN_DEV" "$alt_n")" == "$(sha_head "$alt" "$alt_n")" ]]; then
+        cur=altura; prev="$alt"; prev_bytes="$alt_size"; prev_sha="$alt_sha"
+    else
+        die "unknown kernel in the partition (neither the saved Altura OS kernel nor the saved Android kernel); nothing written"
+    fi
+
+    local src bytes want
+    if [[ "$target" == android ]]; then
+        src="$and"; bytes="$KERN_PART_BYTES"; want="$and_sha"
+    else
+        src="$alt"; bytes="$alt_size"; want="$alt_sha"
+    fi
+    if [[ "$cur" == "$target" ]]; then
+        say "the kernel partition already holds the $target kernel; restarting"
+        systemctl reboot
+        exit 0
+    fi
+
+    # 5./6. write with read-back; one rewrite; then the previous image back
+    say "writing the $target kernel to $KERN_DEV"
+    blockdev --setrw "$KERN_DEV" || die "cannot make $KERN_DEV writable; nothing written"
+    RW=1
+    if write_and_check "$src" "$bytes" "$want" || { say "read-back mismatch; writing once more"; write_and_check "$src" "$bytes" "$want"; }; then
+        setro
+        say "written and verified; restarting into $target"
+        sync
+        systemctl reboot
+        exit 0
+    fi
+    say "the $target kernel does not verify; writing the previous ($cur) kernel back"
+    if write_and_check "$prev" "$prev_bytes" "$prev_sha"; then
+        setro
+        die "the $target kernel could not be written; the previous ($cur) kernel is back and verified. Not restarting."
+    fi
+    setro
+    recovery_steps
+    exit 2
+}
+
+main "$@"

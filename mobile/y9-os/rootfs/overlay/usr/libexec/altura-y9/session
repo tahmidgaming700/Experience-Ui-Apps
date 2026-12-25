@@ -1,0 +1,170 @@
+#!/bin/bash
+# Altura OS Mobile (Y9): session launcher for altura-mobile-session.service (design D8).
+#
+#   session prepare   (root, ExecStartPre=+) crash counter, session and backend choice,
+#                     writes /run/altura/session.state
+#   session [run]     (user altura, ExecStart) sets the environment and execs the compositor
+#   session inner     (inside phoc, altura session) starts squeekboard, execs altura-shell
+#   session vt N      (root, ExecStartPost=+) makes VT N the foreground console, so that logind
+#                     marks the tty7 session active and phoc gets the seat (chvt is in kbd,
+#                     which the rootfs does not install)
+#
+# Session: /run/altura/session (copied from <store>/altura/config/session): altura | phosh,
+# default altura. After 3 crashes within 300 s the altura session falls back to phosh for the
+# rest of this boot (/run/altura/session-fallback).
+# Backend: hwcomposer when /android/vendor/build.prop exists and ALTURA_BOOTTEST is not 1 (the
+# mode generator then also orders the unit after android-service@hwcomposer.service); else drm
+# (QEMU: pixman renderer, GTK without GL).
+# Phosh session: the command line of Droidian's phosh.service ExecStart, run by our unit:
+#   capsh --noamb -- -c "exec /usr/bin/phosh-session"
+set -euo pipefail
+export AY_PROG=session
+LIBEXEC=${ALTURA_Y9_LIBEXEC:-/usr/libexec/altura-y9}
+# shellcheck source=/dev/null
+. "$LIBEXEC/common.sh"
+STATE=$AY_RUN/session.state
+CRASHES=$AY_RUN/session-crashes
+FALLBACK=$AY_RUN/session-fallback
+WINDOW=300
+MAX_CRASHES=3
+
+backend() {
+	ay_load_bootenv || true
+	if [ -f "$AY_ROOT/android/vendor/build.prop" ] && [ "${ALTURA_BOOTTEST:-0}" != 1 ]; then
+		echo hwcomposer
+	else
+		echo drm
+	fi
+}
+
+state_get() {
+	local key=$1 line
+	[ -f "$STATE" ] || return 0
+	while IFS= read -r line; do
+		case $line in
+			"$key"=*) printf '%s\n' "${line#*=}"; return 0 ;;
+		esac
+	done < "$STATE"
+}
+
+prepare() {
+	local now starts=0 t keep="" choice reason crashes be renderer fb=0
+	mkdir -p "$AY_RUN"
+	now=${ALTURA_Y9_NOW:-$(date +%s)}
+	if [ -f "$CRASHES" ]; then
+		while IFS= read -r t; do
+			[[ $t =~ ^[0-9]+$ ]] || continue
+			if [ $((now - t)) -lt "$WINDOW" ]; then
+				keep="$keep$t"$'\n'
+				starts=$((starts + 1))
+			fi
+		done < "$CRASHES"
+	fi
+	printf '%s%s\n' "$keep" "$now" > "$CRASHES"
+	crashes=$starts   # earlier starts in the window = crashes before this start
+	choice=altura
+	reason=default
+	if [ -f "$AY_RUN/session" ]; then
+		case $(head -n1 "$AY_RUN/session" | tr -d '[:space:]') in
+			phosh) choice=phosh; reason=config ;;
+			altura) choice=altura; reason=config ;;
+		esac
+	fi
+	if [ "$choice" = altura ]; then
+		if [ -f "$FALLBACK" ] || [ "$crashes" -ge "$MAX_CRASHES" ]; then
+			choice=phosh
+			reason=fallback
+			fb=1
+			: > "$FALLBACK"
+			ay_log "altura session crashed $crashes times within ${WINDOW} s: falling back to phosh"
+		fi
+	fi
+	be=$(backend)
+	if [ "$be" = hwcomposer ]; then renderer=gles2-hybris; else renderer=pixman; fi
+	{
+		printf 'session=%s\n' "$choice"
+		printf 'backend=%s\n' "$be"
+		printf 'renderer=%s\n' "$renderer"
+		printf 'reason=%s\n' "$reason"
+		printf 'crashes=%s\n' "$crashes"
+		printf 'fallback=%s\n' "$fb"
+	} > "$STATE.tmp"
+	chmod 0644 "$STATE.tmp" "$CRASHES"
+	mv -f "$STATE.tmp" "$STATE"
+	ay_log "session=$choice backend=$be renderer=$renderer reason=$reason crashes=$crashes"
+}
+
+launch() {
+	if [ "${ALTURA_Y9_SESSION_DRYRUN:-0}" = 1 ]; then
+		env | grep -E '^(WLR_|EGL_|GSK_|GDK_|XDG_CURRENT|XDG_SESSION|ALTURA_SHELL|ALTURA_COMPOSITOR)' | sort
+		printf 'EXEC'
+		printf ' %q' "$@"
+		printf '\n'
+		exit 0
+	fi
+	exec "$@"
+}
+
+run() {
+	local s be
+	[ -f "$STATE" ] || prepare
+	s=$(state_get session)
+	be=$(state_get backend)
+	export XDG_SESSION_TYPE=wayland
+	export LANG=${LANG:-C.UTF-8}
+	if [ "$be" = hwcomposer ]; then
+		export WLR_BACKENDS=hwcomposer,libinput
+		export EGL_PLATFORM=hwcomposer
+		export WLR_HWC_SKIP_VERSION_CHECK=1
+	else
+		export WLR_BACKENDS=drm,libinput
+		export WLR_RENDERER=pixman
+		export GSK_RENDERER=cairo
+		export GDK_DISABLE=gl
+	fi
+	if [ "$s" = phosh ]; then
+		export XDG_CURRENT_DESKTOP=Phosh:GNOME
+		export XDG_SESSION_DESKTOP=phosh
+		launch capsh --noamb -- -c "exec /usr/bin/phosh-session"
+	fi
+	export XDG_CURRENT_DESKTOP=Altura
+	export XDG_SESSION_DESKTOP=altura
+	export ALTURA_SHELL_LAYOUT=phone
+	export ALTURA_COMPOSITOR=phoc
+	local cfg=()
+	# the same order as phosh-session: our /etc/phosh/phoc.ini (overlay), else the packaged one
+	if [ -f "$AY_ROOT/etc/phosh/phoc.ini" ]; then
+		cfg=(-C "$AY_ROOT/etc/phosh/phoc.ini")
+	elif [ -f /usr/share/phosh/phoc.ini ]; then
+		cfg=(-C /usr/share/phosh/phoc.ini)
+	fi
+	launch phoc "${cfg[@]+"${cfg[@]}"}" -E "$LIBEXEC/session inner"
+}
+
+inner() {
+	if command -v squeekboard >/dev/null 2>&1; then
+		squeekboard &
+	fi
+	exec altura-shell --layout phone
+}
+
+vt() {
+	local n=${1:-7}
+	case $n in
+		'' | *[!0-9]*) echo "session vt: bad VT number '$n'" >&2; exit 2 ;;
+	esac
+	# VT_ACTIVATE (0x5606), then VT_WAITACTIVE (0x5607) on /dev/tty0, like chvt
+	timeout 10 python3 -c 'import fcntl, os, sys
+fd = os.open("/dev/tty0", os.O_RDWR | os.O_NOCTTY)
+fcntl.ioctl(fd, 0x5606, int(sys.argv[1]))
+fcntl.ioctl(fd, 0x5607, int(sys.argv[1]))' "$n"
+}
+
+case ${1:-run} in
+	prepare) prepare ;;
+	run) run ;;
+	inner) inner ;;
+	backend) backend ;;
+	vt) vt "${2:-7}" ;;
+	*) echo "usage: session [prepare|run|inner|backend|vt N]" >&2; exit 2 ;;
+esac

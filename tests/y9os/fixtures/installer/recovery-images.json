@@ -1,0 +1,16 @@
+{
+ "_comment": "Every published recovery image the installer names (sha256 of the first N bytes of the partition). Internet Recovery: the six images published in release jkm-lx2-internet-recovery (the asset was replaced by each publishing run, 2026-12-16 .. 2026-12-20; sizes and sha256 as the runs printed them). ExperienceTWRP: the two images published in release twrp-jkm-lx2. Stock: JKM 9.1.0.373.",
+ "images": [
+  {"name": "internet-recovery", "bytes": 24436736, "sha256": "c57b8214ece1094e881b149a37edbc201c962429ca50be34999348188e5567b2", "published": "2026-12-20"},
+  {"name": "internet-recovery", "bytes": 24408064, "sha256": "89342ac79736bc846eeb524b6a99f52b203b440e40a91787afacd691446342f9", "published": "2026-12-18"},
+  {"name": "internet-recovery", "bytes": 24399872, "sha256": "4c83d6348983b3da95a9da76f3fc840f9c4e66bfe2c92d28b63630f0f6cb43e6", "published": "2026-12-18"},
+  {"name": "internet-recovery", "bytes": 24393728, "sha256": "07b7c660f3d72003383c77b148e226ab6c542c299afd4418d86fedab415040ad", "published": "2026-12-18"},
+  {"name": "internet-recovery", "bytes": 24172544, "sha256": "f719868ab63a08103b3c8f74a2500758eb27519003660df7f74b6ef5c4df2551", "published": "2026-12-18"},
+  {"name": "internet-recovery", "bytes": 24168448, "sha256": "d3dba9e9cd88e27e360dd8b2f8560976c36722a79b305fa9fdab54e72e500647", "published": "2026-12-16"},
+  {"name": "experience-twrp", "bytes": 16238592, "sha256": "d5784d562e001e79dd484a0a3d5f783d1ecbdd940d2eb0839fd2e38538d7967b", "published": "2026-12-06"},
+  {"name": "experience-twrp", "bytes": 16209920, "sha256": "c6822cc9747b733812faddd199a045251ea324c3c4fbd5fbcde5ca38b18c95ce", "published": "2026-12-06"},
+  {"name": "experience-recovery-pe12.1", "bytes": 16392192, "sha256": "5d80ae6bceb7fd70f58436d5d641387772a5b404446c9f260e568c9af0de883c", "published": "2026-12-11"},
+  {"name": "stock", "bytes": 33554432, "sha256": "0d50aafaab5272b9970fcd6458a5459e03528e479905d8a179cdbec97fd92cc9", "published": "stock (e)recovery_ramdisk"},
+  {"name": "stock", "bytes": 16777216, "sha256": "90026949fc7bef8ef661888ce0513071b891c8fbcf1d91836e457ad55d501733", "published": "stock recovery_vendor"}
+ ]
+}

@@ -1,0 +1,8 @@
+[Unit]
+Description=Altura OS Mobile safe mode (USB network and ssh; no Android container, no session)
+Documentation=file:///usr/share/doc/altura-y9/README
+Requires=multi-user.target
+Wants=altura-y9-usbnet.service ssh.service altura-y9-boot-ok.service altura-y9-password.service
+After=multi-user.target altura-y9-usbnet.service ssh.service
+Conflicts=altura-mobile-session.service lxc@android.service
+AllowIsolate=yes
