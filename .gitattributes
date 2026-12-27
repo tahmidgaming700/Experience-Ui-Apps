@@ -1,0 +1,2 @@
+mobile/y9-cn-convert/*.sh text eol=lf
+mobile/y9-cn-convert/firmware.lock text eol=lf

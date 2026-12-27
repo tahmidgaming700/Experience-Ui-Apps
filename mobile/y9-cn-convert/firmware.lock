@@ -1,0 +1,6 @@
+# Official Huawei OTA packages for the JKM-AL20 (all/cn), JKM-LGRP1-CHN 9.1.0.231.
+# Downloaded from Huawei's own update server; nothing here is a copy of the firmware.
+# role|filelist url|package file|md5 (from filelist.xml)|size in bytes
+base|https://update.dbankcdn.com/download/data/pub_13/HWHOTA_hota_900_9/0b/v3/dKBYDitHSa-hIwzIipnlHQ/full/filelist.xml|update_full_base.zip|F6281426DDB9D05E28F691BA777130FD|2914625808
+cust|https://update.dbankcdn.com/download/data/pub_13/HWHOTA_hota_900_9/81/v3/qstyK2KUR9O9spmQSnlS2g/full/filelist.xml|update_full_cust_JKM-AL20_all_cn.zip|723CAD4EE97AF9FA4A7926E8D45A03C5|435394
+preload|https://update.dbankcdn.com/download/data/pub_13/HWHOTA_hota_900_9/7e/v3/1106XZ4FQLaL_Wz4xLci5g/full/filelist.xml|update_full_preload_JKM-AL20_all_cn_R2.zip|0DBFC857CBA6D119D6B8F7DEC0AA20FE|818660850
