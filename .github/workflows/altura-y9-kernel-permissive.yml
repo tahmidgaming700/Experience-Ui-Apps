@@ -1,0 +1,164 @@
+name: Altura Kernel for Huawei Y9 2019 (permissive)
+
+# Builds the "permissive" profile of our Y9 kernel: the same 4.9.148 Android
+# kernel as the "android" profile, but with SELinux forced permissive
+# (mobile/y9-kernel/patches/0003-selinux-force-permissive.patch) so a GSI that
+# will not boot under enforcing SELinux has a chance to start. SELinux stays
+# compiled in and loaded; it is only non-enforcing. This lowers on-device
+# security.
+#   push (this file only): tests + build + checks, no publish.
+#   workflow_dispatch:      the same, and with publish=true a PRE-RELEASE.
+# Nobody has booted this kernel; the release notes say so.
+
+on:
+  push:
+    paths:
+      - .github/workflows/altura-y9-kernel-permissive.yml
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a pre-release (refused if the tag or release already exists)
+        type: boolean
+        default: false
+      tag:
+        description: Release tag
+        type: string
+        default: altura-y9-kernel-permissive-1.0
+
+permissions:
+  contents: read
+
+concurrency:
+  group: altura-y9-kernel-permissive-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  Y9_PROFILE: permissive
+  Y9_WORK: ${{ github.workspace }}/../y9-work-perm
+  Y9_DIST: ${{ github.workspace }}/out/y9-kernel
+  CCACHE_DIR: ${{ github.workspace }}/../y9-ccache-perm
+  CCACHE_MAXSIZE: 2G
+  IMG_NAME: AlturaKernel-Y9-permissive-1.0-JKM.img
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Host packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q bc bison flex libssl-dev ccache python-is-python3 \
+            binutils cpio kmod shellcheck
+          df -h / "$GITHUB_WORKSPACE"
+
+      - name: Unit tests and lint
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests/y9kernel -v
+          shellcheck scripts/y9-kernel/*.sh
+          for f in scripts/y9-kernel/*.sh; do bash -n "$f"; done
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: y9-kernel-perm-ccache-${{ hashFiles('mobile/y9-kernel/kernel.lock', 'mobile/y9-kernel/config/**', 'mobile/y9-kernel/patches/**') }}-${{ github.run_id }}
+          restore-keys: |
+            y9-kernel-perm-ccache-${{ hashFiles('mobile/y9-kernel/kernel.lock', 'mobile/y9-kernel/config/**', 'mobile/y9-kernel/patches/**') }}-
+            y9-kernel-perm-ccache-
+
+      - name: Build kernel (permissive)
+        run: |
+          set -euo pipefail
+          mkdir -p "$Y9_WORK" "$CCACHE_DIR"
+          JOBS=$(nproc) bash scripts/y9-kernel/build.sh
+          cp "$Y9_WORK/build.log" "$Y9_DIST/build.log"
+
+      - name: Summary
+        run: |
+          set -euo pipefail
+          {
+            echo "## Altura Kernel for Huawei Y9 2019 (permissive)"
+            echo
+            echo "Not tested on any phone. Only compiled here. SELinux is forced permissive."
+            echo
+            echo '```'
+            cat "$Y9_DIST/SHA256SUMS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          python3 - "$Y9_DIST/kernel-build.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          print(d["kernel_release"], d["image"]["file"], d["image"]["size"], d["image"]["sha256"])
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: altura-y9-kernel-permissive
+          path: out/y9-kernel/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Refuse an existing tag or release
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::bad tag '$TAG'"; exit 1; }
+          n=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq "map(select(.ref == \"refs/tags/$TAG\")) | length")
+          if [[ "$n" != 0 ]]; then
+            echo "::error::git tag $TAG already exists; publish under a new tag"; exit 1
+          fi
+          if out=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" 2>&1); then
+            echo "::error::release $TAG already exists; publish under a new tag"; exit 1
+          elif ! grep -q 'HTTP 404' <<<"$out"; then
+            echo "::error::could not check for release $TAG: $out"; exit 1
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: altura-y9-kernel-permissive
+          path: dist
+
+      - name: Kernel source tarball (GPL source offer) and release files
+        run: |
+          set -euo pipefail
+          url=$(sed -n 's/^SOURCE_TARBALL_URL=//p' mobile/y9-kernel/kernel.lock)
+          name=$(sed -n 's/^SOURCE_TARBALL_NAME=//p' mobile/y9-kernel/kernel.lock)
+          want=$(sed -n 's/^SOURCE_TARBALL_SHA256=//p' mobile/y9-kernel/kernel.lock)
+          curl -fL --retry 5 --retry-delay 5 -o "dist/$name" "$url"
+          echo "$want  dist/$name" | sha256sum -c -
+          rm -f dist/build.log dist/header-compare.md
+          (python3 -I scripts/y9-kernel/check.py --profile permissive \
+             --expected mobile/y9-kernel/bootimg.json \
+             --img "dist/$IMG_NAME" --config dist/config-*-altura-perm \
+             --build-json dist/kernel-build.json)
+          cd dist
+          sha256sum -- * | grep -v ' SHA256SUMS$' > SHA256SUMS.new
+          mv SHA256SUMS.new SHA256SUMS
+          cat SHA256SUMS
+          ls -la
+
+      - name: Create the pre-release
+        run: |
+          set -euo pipefail
+          files=()
+          for f in dist/*; do files+=("$f"); done
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Altura Kernel for Huawei Y9 2019 — permissive 1.0 (not tested on a phone)" \
+            --notes-file docs/releases/altura-y9-kernel-permissive-1.0.md "${files[@]}"

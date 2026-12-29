@@ -1,0 +1,17 @@
+# Config fragment for the "permissive" profile of the Altura Kernel for Huawei
+# Y9 2019. Merged after config/altura.fragment (last value wins). It keeps the
+# Android kernel exactly as profile "android" except that SELinux is built to
+# stay permissive (see patches/0003-selinux-force-permissive.patch), so a GSI
+# that fails to boot under enforcing SELinux has a chance to start.
+#
+# SELinux stays fully compiled in and loaded; it is only non-enforcing. This
+# lowers on-device security. Denials are logged, not blocked.
+#
+# CONFIG_SECURITY_SELINUX_DEVELOP makes selinux_enforcing a runtime variable so
+# the kernel can run permissive at all (without it, enforcing is hard-wired on).
+CONFIG_SECURITY_SELINUX=y
+CONFIG_SECURITY_SELINUX_DEVELOP=y
+CONFIG_SECURITY_SELINUX_BOOTPARAM=y
+# A distinct kernel release so you can tell this build apart with `uname -r`
+# (it reports 4.9.148-altura-perm, not -altura).
+CONFIG_LOCALVERSION="-altura-perm"

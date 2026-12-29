@@ -1,0 +1,46 @@
+From: Altura <noreply@altura.invalid>
+Subject: [PATCH] selinux: force permissive (Y9 permissive kernel profile)
+
+The "permissive" profile of the Altura Kernel for the Huawei Y9 2019 keeps
+SELinux fully compiled in and loaded, so Android's userspace still works, but
+never lets the mode become enforcing. A "user" GSI calls setenforce(1) early in
+boot; on an old 4.9 kernel its policy can trigger denials that stop the GSI from
+booting. With this patch the kernel starts permissive (BSS default 0), ignores
+an "enforcing=1" kernel command line, and turns any userspace write to
+/sys/fs/selinux/enforce into a no-op that still returns success (so init does
+not error). SELinux denials are logged, not blocked. This lowers on-device
+security and is only for booting a GSI on this phone.
+
+Signed-off-by: Altura <noreply@altura.invalid>
+---
+ security/selinux/hooks.c     | 2 +-
+ security/selinux/selinuxfs.c | 3 +++
+ 2 files changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
+index 1111111..2222222 100644
+--- a/security/selinux/hooks.c
++++ b/security/selinux/hooks.c
+@@ -110,7 +110,7 @@ static int __init enforcing_setup(char *str)
+ {
+ 	unsigned long enforcing;
+ 	if (!kstrtoul(str, 0, &enforcing))
+-		selinux_enforcing = enforcing ? 1 : 0;
++		selinux_enforcing = 0; /* Altura permissive: ignore enforcing= */
+ 	return 1;
+ }
+ __setup("enforcing=", enforcing_setup);
+diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
+index 3333333..4444444 100644
+--- a/security/selinux/selinuxfs.c
++++ b/security/selinux/selinuxfs.c
+@@ -161,6 +161,9 @@ static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
+ 	if (sscanf(page, "%d", &new_value) != 1)
+ 		goto out;
+ 
++	/* Altura permissive: never allow enforcing to be turned on. */
++	new_value = 0;
++
+ 	if (new_value != selinux_enforcing) {
+ 		length = task_has_security(current, SECURITY__SETENFORCE);
+ 		if (length)

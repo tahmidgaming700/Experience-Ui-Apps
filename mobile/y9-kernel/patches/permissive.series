@@ -1,0 +1,3 @@
+# Patches for the "permissive" profile (profiles/permissive.conf), applied with
+# patch -p1 to the pinned kernel source, in this order.
+0003-selinux-force-permissive.patch

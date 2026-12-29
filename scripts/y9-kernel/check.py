@@ -63,6 +63,27 @@ FORBIDDEN_CONFIG = [
     "CONFIG_KSU",
     "CONFIG_LOCALVERSION_AUTO",
 ]
+
+# ---- profile "permissive" (Altura Kernel, SELinux forced permissive) -------
+# Same Android kernel as "android", but built so SELinux stays loaded and
+# non-enforcing (patches/0003-selinux-force-permissive.patch). SELinux is NOT
+# disabled; it is kept on and permissive, so the "PERMISSIVE forbidden" guard
+# that protects the android/os profiles is not applied here.
+PERMISSIVE_RELEASE_SUFFIX = "-altura-perm"
+PERMISSIVE_REQUIRED_CONFIG = {
+    "CONFIG_SECURITY": "y",
+    "CONFIG_SECURITY_SELINUX": "y",
+    "CONFIG_DEFAULT_SECURITY_SELINUX": "y",
+    "CONFIG_SECURITY_SELINUX_DEVELOP": "y",
+    "CONFIG_ANDROID_BINDER_IPC": "y",
+    "CONFIG_LOCALVERSION": '"-altura-perm"',
+}
+PERMISSIVE_FORBIDDEN_CONFIG = [
+    "CONFIG_SECURITY_SELINUX_DISABLE",
+    "CONFIG_CMDLINE_FORCE",
+    "CONFIG_KSU",
+    "CONFIG_LOCALVERSION_AUTO",
+]
 # ---- profile "os" (Altura OS Mobile kernel) --------------------------------
 OS_RELEASE_SUFFIX = "-altura-os"
 OS_REQUIRED_CONFIG = {
@@ -225,8 +246,12 @@ def parse_config(text):
 def check_config(text, profile="android"):
     cfg = parse_config(text)
     errors = []
-    required = OS_REQUIRED_CONFIG if profile == "os" else REQUIRED_CONFIG
-    forbidden = list(OS_FORBIDDEN_CONFIG if profile == "os" else FORBIDDEN_CONFIG)
+    if profile == "os":
+        required, forbidden = OS_REQUIRED_CONFIG, list(OS_FORBIDDEN_CONFIG)
+    elif profile == "permissive":
+        required, forbidden = PERMISSIVE_REQUIRED_CONFIG, list(PERMISSIVE_FORBIDDEN_CONFIG)
+    else:
+        required, forbidden = REQUIRED_CONFIG, list(FORBIDDEN_CONFIG)
     if cfg.get("CONFIG_SECURITY_SELINUX_DISABLE", "n") not in ("n", ""):
         forbidden += RO_LSM_OPTIONS
     for key, want in required.items():
@@ -237,11 +262,15 @@ def check_config(text, profile="android"):
             errors.append("config %s must not be set (is %r)" % (key, cfg[key]))
     if profile == "os":
         errors += check_os_config(cfg)
-    for key, val in cfg.items():
-        if "PERMISSIVE" in key and val in ("y", "m"):
-            errors.append("config %s=%s forces permissive SELinux" % (key, val))
-    if PERMISSIVE_CMDLINE.search(cfg.get("CONFIG_CMDLINE", "").strip('"')):
-        errors.append("CONFIG_CMDLINE forces SELinux permissive/off")
+    # The android/os kernels must stay enforcing: a config that forces SELinux
+    # permissive/off is a bug there. The "permissive" profile is the one place
+    # permissive is intended, so this guard is skipped for it.
+    if profile != "permissive":
+        for key, val in cfg.items():
+            if "PERMISSIVE" in key and val in ("y", "m"):
+                errors.append("config %s=%s forces permissive SELinux" % (key, val))
+        if PERMISSIVE_CMDLINE.search(cfg.get("CONFIG_CMDLINE", "").strip('"')):
+            errors.append("CONFIG_CMDLINE forces SELinux permissive/off")
     return errors
 
 
@@ -494,7 +523,7 @@ def main(argv=None):
     ap.add_argument("--reference")
     ap.add_argument("--table")
     ap.add_argument("--base-version")
-    ap.add_argument("--profile", choices=("android", "os"), default="android")
+    ap.add_argument("--profile", choices=("android", "os", "permissive"), default="android")
     ap.add_argument("--embedded-initramfs")
     ap.add_argument("--initramfs-cpio")
     args = ap.parse_args(argv)
@@ -511,7 +540,8 @@ def main(argv=None):
     if expected.get("kernel_payload") == "Image.gz" and payload[:2] != b"\x1f\x8b":
         errors.append("kernel payload is not gzip (Image.gz expected)")
     release = kernel_release_from_payload(payload)
-    errors += check_release(release, args.base_version, OS_RELEASE_SUFFIX if is_os else "-altura")
+    suffix = OS_RELEASE_SUFFIX if is_os else (PERMISSIVE_RELEASE_SUFFIX if args.profile == "permissive" else "-altura")
+    errors += check_release(release, args.base_version, suffix)
     print("image: %s (%d bytes), kernel release %s" % (args.img, len(data), release))
     if is_os:
         errors += check_os_header(hdr, len(data), expected)
