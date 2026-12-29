@@ -453,11 +453,11 @@ python3 -I "$CHECK" --expected "$BOOTIMG_JSON" --img "$IMG" --config "$CONFIG_OU
   --profile "${P[CHECK_PROFILE]}" ${CHECK_EXTRA[@]+"${CHECK_EXTRA[@]}"}
 
 SUMS=("$(basename "$IMG")" "$(basename "$CONFIG_OUT")" kernel-build.json "$(basename "$CHANGES")")
-if [[ "$PROFILE" == android ]]; then
-  SUMS+=(FLASHING.txt)
-else
-  SUMS+=(System.map "$(basename "$EMBEDDED")" halium-check.txt)
-fi
+case "$PROFILE" in
+  android) SUMS+=(FLASHING.txt) ;;
+  os)      SUMS+=(System.map "$(basename "$EMBEDDED")" halium-check.txt) ;;
+  *)       SUMS+=(System.map) ;;  # permissive and any future non-os profile: System.map only
+esac
 ( cd "$DIST" && sha256sum "${SUMS[@]}" > SHA256SUMS )
 cat "$DIST/SHA256SUMS"
 
