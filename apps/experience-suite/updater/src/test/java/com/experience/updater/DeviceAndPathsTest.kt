@@ -324,4 +324,52 @@ class DeviceAndPathsTest {
         assertEquals("EarthOS 2.0", DeviceInfo.baseName("EarthOS 2.0", "2.0.0", "PixelExperience_x-12.1-20221117-0952-UNOFFICIAL", "twelve", "12"))
         assertEquals("Android 14", DeviceInfo.baseName("", "", "", "", "14"))
     }
+
+    // ── Harmony Recovery root path (EarthOS drives Harmony, not TWRP) ──────
+
+    @Test fun harmonyCommandWritesUpdatePackage() {
+        assertEquals("--update_package=/external_sd/Download/EarthOS.zip\n",
+            RecoveryPaths.harmonyCommand("/external_sd/Download/EarthOS.zip"))
+        assertEquals("--update_package=/external_sd/a.zip\n--wipe_cache\n",
+            RecoveryPaths.harmonyCommand("/external_sd/a.zip", wipeCache = true))
+    }
+
+    @Test fun harmonyRootScriptQueuesCommandAndReboots() {
+        val s = RecoveryPaths.harmonyRootScript("/external_sd/a.zip", "/storage/6471-1425/a.zip")
+        assertTrue(s.contains("/cache/recovery")); assertTrue(s.contains("\"\$d/command\""))
+        assertTrue(s.contains("--update_package=/external_sd/a.zip"))
+        assertTrue(s.contains("HR_OK"))
+        assertTrue(s.contains("reboot recovery"))
+        assertFalse(s.contains("openrecoveryscript"))  // not TWRP
+    }
+
+    @Test fun harmonyRootScriptNoRebootStopsBeforeReboot() {
+        val s = RecoveryPaths.harmonyRootScript("/external_sd/a.zip", "/x/a.zip", reboot = false)
+        assertTrue(s.contains("HR_OK")); assertFalse(s.contains("reboot recovery"))
+    }
+
+    @Test fun harmonyCancelRemovesBothCommandFiles() {
+        val s = RecoveryPaths.harmonyCancelScript()
+        assertTrue(s.contains("/cache/recovery/command"))
+        assertTrue(s.contains("/data/cache/recovery/command"))
+        assertTrue(s.contains("HR_CANCELLED"))
+    }
+
+    @Test fun kindDispatcherPicksRightScriptAndMarkers() {
+        val h = RecoveryPaths.rootScriptFor(RecoveryPaths.Kind.HARMONY, "/external_sd/a.zip", "/x/a.zip")
+        val t = RecoveryPaths.rootScriptFor(RecoveryPaths.Kind.TWRP, "/external_sd/a.zip", "/x/a.zip")
+        assertTrue(h.contains("command") && !h.contains("openrecoveryscript"))
+        assertTrue(t.contains("openrecoveryscript"))
+        assertEquals("HR_OK", RecoveryPaths.okMarker(RecoveryPaths.Kind.HARMONY))
+        assertEquals("ORS_OK", RecoveryPaths.okMarker(RecoveryPaths.Kind.TWRP))
+        assertEquals("HR_CANCELLED", RecoveryPaths.cancelledMarker(RecoveryPaths.Kind.HARMONY))
+        assertEquals("ORS_CANCELLED", RecoveryPaths.cancelledMarker(RecoveryPaths.Kind.TWRP))
+    }
+
+    @Test fun recoveryKindDetectsHarmonyOnEarthos() {
+        assertEquals(RecoveryPaths.Kind.HARMONY, DeviceInfo.recoveryKindFor("Harmony", ""))
+        assertEquals(RecoveryPaths.Kind.HARMONY, DeviceInfo.recoveryKindFor("", "1"))
+        assertEquals(RecoveryPaths.Kind.TWRP, DeviceInfo.recoveryKindFor("", ""))
+        assertEquals(RecoveryPaths.Kind.TWRP, DeviceInfo.recoveryKindFor("Huawei", "0"))
+    }
 }

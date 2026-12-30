@@ -5,6 +5,7 @@ import com.experience.design.system.SystemInfo
 import com.experience.updater.desktop.DesktopOs
 import com.experience.updater.desktop.DesktopSystem
 import com.experience.updater.logic.DeviceGate
+import com.experience.updater.logic.RecoveryPaths
 import java.io.File
 
 /**
@@ -28,6 +29,18 @@ object DeviceInfo {
         for (k in DeviceGate.DEVICE_TREE_KEYS) deviceTree(k.removePrefix("dt:"))?.let { out[k] = it }
         return out
     }
+
+    /**
+     * Which recovery this build ships, so the root install writes the right queue file:
+     * Harmony Recovery on EarthOS/Harmony (ro.harmony.manufacturer=Harmony, or ro.harmony.recovery=1),
+     * otherwise the legacy ExperienceTWRP OpenRecoveryScript. Pure helper for the unit test.
+     */
+    internal fun recoveryKindFor(harmonyManufacturer: String, harmonyRecovery: String): RecoveryPaths.Kind =
+        if (harmonyManufacturer.trim().equals("Harmony", ignoreCase = true) || harmonyRecovery.trim() == "1")
+            RecoveryPaths.Kind.HARMONY else RecoveryPaths.Kind.TWRP
+
+    fun recoveryKind(): RecoveryPaths.Kind =
+        recoveryKindFor(SystemInfo.prop("ro.harmony.manufacturer"), SystemInfo.prop("ro.harmony.recovery"))
 
     private val DEVICE_TREE_DIRS = listOf(File("/proc/device-tree"), File("/sys/firmware/devicetree/base"))
 

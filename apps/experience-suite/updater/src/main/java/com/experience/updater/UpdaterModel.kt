@@ -168,15 +168,17 @@ object UpdaterModel {
             _install.value = InstallState.Working("Writing the install command and restarting into recovery…")
             val prefs = Prefs(app)
             prefs.records = prefs.records.copy(pending = InstallRecords.Pending(offer.build.buildNumber, offer.build.sdk, DeviceInfo.systemDateUtc))
-            val r = Root.run(RecoveryPaths.rootScript(saved.recoveryPath, zipAndroidPath = saved.androidPath))
-            Log.i(TAG, "ORS exit ${r.exitCode}: ${r.output}")
+            val kind = DeviceInfo.recoveryKind()
+            val ok = RecoveryPaths.okMarker(kind)
+            val r = Root.run(RecoveryPaths.rootScriptFor(kind, saved.recoveryPath, zipAndroidPath = saved.androidPath))
+            Log.i(TAG, "recovery queue exit ${r.exitCode}: ${r.output}")
             _install.value = when {
-                r.exitCode == 6 && r.output.contains("ORS_OK") -> InstallState.Queued(
+                r.exitCode == 6 && r.output.contains(ok) -> InstallState.Queued(
                     "The install is queued, but the system refused to restart into recovery. Turn the phone off, then hold Power + Volume Up: " +
                         "the recovery installs the update by itself. Until then ANY start of the recovery installs it; cancel the queued install if you don't want that.",
                     offer.build.buildNumber,
                 )
-                !r.ok || !r.output.contains("ORS_OK") -> InstallState.Failed(
+                !r.ok || !r.output.contains(ok) -> InstallState.Failed(
                     "Couldn't prepare the recovery (exit ${r.exitCode}): ${r.output.lines().lastOrNull { it.isNotBlank() } ?: "no output"}",
                 )
                 else -> InstallState.Working("Restarting into recovery…")
@@ -191,9 +193,10 @@ object UpdaterModel {
         val app = context.applicationContext
         installJob = scope.launch {
             _install.value = InstallState.Working("Removing the queued install…")
-            val r = Root.run(RecoveryPaths.cancelScript())
-            Log.i(TAG, "ORS cancel exit ${r.exitCode}: ${r.output}")
-            _install.value = if (r.ok && r.output.contains("ORS_CANCELLED")) {
+            val kind = DeviceInfo.recoveryKind()
+            val r = Root.run(RecoveryPaths.cancelScriptFor(kind))
+            Log.i(TAG, "recovery cancel exit ${r.exitCode}: ${r.output}")
+            _install.value = if (r.ok && r.output.contains(RecoveryPaths.cancelledMarker(kind))) {
                 val prefs = Prefs(app)
                 if (queued != null && prefs.records.pending?.buildNumber == queued.buildNumber) prefs.records = prefs.records.copy(pending = null)
                 InstallState.Info("The queued install was removed: the recovery will not install anything by itself.")

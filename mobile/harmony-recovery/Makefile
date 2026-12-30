@@ -11,6 +11,7 @@ SRCDIR  := src
 BUILD   := build
 BIN         := $(BUILD)/harmony-recovery
 INETREC_BIN := $(BUILD)/harmony-inetrec
+RINIT       := $(BUILD)/rinit
 
 # Shared engine: UI, device profiles, the signature verifier, the signed ZIP
 # installer and partition flasher, backup/restore. Both binaries link these.
@@ -29,8 +30,8 @@ ENGINE_SRCS := \
 	$(SRCDIR)/snapshot.c \
 	$(SRCDIR)/sha256.c
 
-# harmony-recovery: engine + on-disk recovery entry point.
-RECOVERY_SRCS := $(SRCDIR)/recovery_main.c
+# harmony-recovery: engine + on-disk recovery entry point + OTA command reader.
+RECOVERY_SRCS := $(SRCDIR)/recovery_main.c $(SRCDIR)/command.c
 
 # harmony-inetrec: engine + network layer + online OS catalog + its entry point.
 INETREC_SRCS := \
@@ -42,10 +43,11 @@ ENGINE_OBJS   := $(patsubst $(SRCDIR)/%.c,$(BUILD)/%.o,$(ENGINE_SRCS))
 RECOVERY_OBJS := $(patsubst $(SRCDIR)/%.c,$(BUILD)/%.o,$(RECOVERY_SRCS))
 INETREC_OBJS  := $(patsubst $(SRCDIR)/%.c,$(BUILD)/%.o,$(INETREC_SRCS))
 
-.PHONY: all recovery inetrec clean
-all: $(BIN) $(INETREC_BIN)
+.PHONY: all recovery inetrec rinit clean
+all: $(BIN) $(INETREC_BIN) $(RINIT)
 recovery: $(BIN)
 inetrec: $(INETREC_BIN)
+rinit: $(RINIT)
 
 # Alias so `make harmony-inetrec` works as named.
 .PHONY: harmony-recovery harmony-inetrec
@@ -63,6 +65,10 @@ $(BIN): $(ENGINE_OBJS) $(RECOVERY_OBJS)
 
 $(INETREC_BIN): $(ENGINE_OBJS) $(INETREC_OBJS)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^
+
+# Minimal static PID-1 init for the recovery ramdisk (standalone, no engine).
+$(RINIT): $(SRCDIR)/rinit.c | $(BUILD)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $<
 
 clean:
 	rm -rf $(BUILD)

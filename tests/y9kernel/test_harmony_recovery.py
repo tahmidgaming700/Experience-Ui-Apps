@@ -410,3 +410,114 @@ class TestBuild:
         assert "ELF 64-bit" in out
         assert "aarch64" in out
         assert "statically linked" in out
+
+
+# ── Boot-time OTA command reader + updater-driven install ────────────────────
+
+WORKFLOWS = ROOT / ".github" / "workflows"
+
+
+class TestOtaCommand:
+    def test_command_module_present(self):
+        assert (SRC / "command.c").is_file()
+        assert (SRC / "command.h").is_file()
+
+    def test_recovery_main_applies_queued_ota(self):
+        body = read(SRC / "recovery_main.c")
+        assert "command_load" in body
+        assert "cmd.update_package" in body
+        assert "command_clear" in body  # cleared so it is not re-applied
+
+    def test_command_module_in_makefile(self):
+        assert "command.c" in read(RECOVERY / "Makefile")
+
+    @pytest.mark.skipif(shutil.which("cc") is None, reason="host cc not available")
+    def test_parser_reads_update_package(self, tmp_path):
+        exe = tmp_path / "cmdtest"
+        r = subprocess.run(
+            ["cc", "-O2", "-I", str(SRC), str(TOOLS / "command_test.c"),
+             str(SRC / "command.c"), "-o", str(exe)],
+            capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+
+        good = tmp_path / "command"
+        good.write_text("--update_package=/external_sd/Download/EarthOS.zip\n--wipe_cache\n")
+        out = subprocess.run([str(exe), str(good)], capture_output=True, text=True).stdout
+        assert "has_update=1" in out
+        assert "update_package=/external_sd/Download/EarthOS.zip" in out
+        assert "wipe_cache=1" in out
+
+        empty = tmp_path / "none"
+        empty.write_text("# nothing here\n\n")
+        out2 = subprocess.run([str(exe), str(empty)], capture_output=True, text=True).stdout
+        assert "has_update=0" in out2
+
+
+class TestRecoveryInit:
+    def test_rinit_source_present(self):
+        assert (SRC / "rinit.c").is_file()
+
+    def test_rinit_mounts_and_execs_recovery(self):
+        body = read(SRC / "rinit.c")
+        assert "devtmpfs" in body and "proc" in body and "sysfs" in body
+        assert "/sbin/recovery" in body
+        assert "execve" in body
+
+    def test_makefile_builds_rinit(self):
+        body = read(RECOVERY / "Makefile")
+        assert "rinit" in body and "$(RINIT)" in body
+
+
+class TestRamdiskPack:
+    def test_pack_installs_init_and_recovery_symlink(self):
+        body = read(TOOLS / "pack-ramdisk.sh")
+        assert "sbin/recovery" in body          # the stable exec target
+        assert 'install -m 0755 "$INIT"' in body  # the rinit as /init
+        assert "init.rc" in body and "recovery.fstab" in body
+
+    @pytest.mark.skipif(
+        shutil.which("aarch64-linux-gnu-gcc") is None or shutil.which("cpio") is None,
+        reason="aarch64 toolchain / cpio not available")
+    def test_ramdisk_contains_init_binary_and_recovery(self, tmp_path):
+        subprocess.run(["make", "harmony-recovery", "rinit"], cwd=RECOVERY,
+                       check=True, capture_output=True)
+        out = tmp_path / "rd.cpio.gz"
+        subprocess.run(
+            ["bash", str(TOOLS / "pack-ramdisk.sh"),
+             str(RECOVERY / "build" / "harmony-recovery"),
+             str(RECOVERY / "fstab.jkm-lx2"), str(out),
+             str(RECOVERY / "build" / "rinit")],
+            cwd=ROOT, check=True, capture_output=True)
+        listing = subprocess.run("zcat '%s' | cpio -t" % out, shell=True,
+                                 capture_output=True, text=True).stdout
+        assert "init" in listing
+        assert "sbin/recovery" in listing
+        assert "etc/recovery.fstab" in listing
+
+
+class TestImageWorkflow:
+    WF = WORKFLOWS / "harmony-recovery-image.yml"
+
+    def test_workflow_exists(self):
+        assert self.WF.is_file()
+
+    def test_workflow_fetches_stock_and_repacks(self):
+        body = read(self.WF)
+        assert "jkm_stock.py fetch" in body
+        assert "bootimg_v0.py repack" in body
+        assert "RECOVERY_RAMDISK.img" in body
+
+    def test_workflow_size_checks_both_partitions(self):
+        body = read(self.WF)
+        assert "recovery_ramdisk" in body and "erecovery_ramdisk" in body
+        assert "jkm_stock.py check" in body
+
+    def test_workflow_uploads_to_releases(self):
+        body = read(self.WF)
+        assert "harmony-recovery-2.0" in body
+        assert "harmony-internet-recovery-1.0" in body
+        assert "harmony-recovery.img" in body and "harmony-inetrec.img" in body
+
+    def test_workflow_is_honest_about_boot(self):
+        body = read(self.WF).lower()
+        assert "boot_tested=false" in body or "not boot-tested" in body

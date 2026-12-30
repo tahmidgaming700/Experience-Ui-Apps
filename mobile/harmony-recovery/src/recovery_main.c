@@ -7,6 +7,7 @@
  *
  * Status: compile-only. This has never been booted or flashed on a device.
  */
+#include "command.h"
 #include "devices.h"
 #include "flash.h"
 #include "framebuffer.h"
@@ -215,6 +216,25 @@ int main(void) {
     ui_log(&m, "Harmony Recovery ready. Device: %s. %d partitions.", dev->model,
            vt.count);
     ui_log(&m, "Installs and flashes are locked to Harmony-signed images.");
+
+    /* Queued OTA: an updater (e.g. EarthOS Updater, with root) wrote
+     * /cache/recovery/command with --update_package=PATH then rebooted to
+     * recovery. Apply the signature-verified install, clear it, and reboot. */
+    recovery_command cmd;
+    if (command_load(&cmd) && cmd.has_update) {
+        ui_log(&m, "Queued OTA: %s", cmd.update_package);
+        ui_draw(&m);
+        do_install(&m, cmd.update_package);
+        if (cmd.wipe_cache) do_wipe(&m, &vt, "/cache");
+        command_clear();
+        sync();
+        ui_log(&m, "Update applied; rebooting system.");
+        ui_draw(&m);
+        if (system("reboot") != 0) ui_log(&m, "reboot command failed");
+        input_close(&in);
+        fb_close(&fb);
+        return 0;
+    }
 
     for (;;) {
         int choice = ui_run(&m);

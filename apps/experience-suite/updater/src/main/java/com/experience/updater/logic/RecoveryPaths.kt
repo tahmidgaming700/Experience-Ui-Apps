@@ -9,6 +9,9 @@ package com.experience.updater.logic
  * "Apply update from SD card" starts there).
  */
 object RecoveryPaths {
+    /** Which recovery the phone runs: legacy ExperienceTWRP, or Harmony Recovery on EarthOS. */
+    enum class Kind { TWRP, HARMONY }
+
     const val EXTERNAL_SD = "/external_sd"
 
     /** Folder (inside the card) the updater saves to through MediaStore Downloads. */
@@ -90,6 +93,75 @@ object RecoveryPaths {
         appendLine("if [ -e /cache/recovery/openrecoveryscript ] || [ -e /data/cache/recovery/openrecoveryscript ]; then echo 'ORS_ERR still queued'; exit 7; fi")
         appendLine("echo ORS_CANCELLED")
     }
+
+    // ── Harmony Recovery (EarthOS) ─────────────────────────────────────────
+    // Harmony Recovery is not TWRP: it reads the AOSP-style /cache/recovery/command
+    // (--update_package=PATH) on boot, verifies the Harmony signature, installs,
+    // clears the command and reboots. Same root + reboot-to-recovery idea as the
+    // TWRP path above, different queue file and format.
+
+    /** The /cache/recovery/command contents Harmony Recovery reads. */
+    fun harmonyCommand(zipRecoveryPath: String, wipeCache: Boolean = false): String {
+        require(zipRecoveryPath.startsWith("/") && zipRecoveryPath.none { it == '\n' || it == '\r' }) { "bad path" }
+        return buildString {
+            append("--update_package=").append(zipRecoveryPath).append('\n')
+            if (wipeCache) append("--wipe_cache\n")
+        }
+    }
+
+    /**
+     * Root shell script for Harmony Recovery: checks the zip, writes
+     * /cache/recovery/command (or /data/cache/recovery on a phone without /cache),
+     * relabels the misc partition and reboots to recovery. Prints HR_OK / HR_ERR.
+     */
+    fun harmonyRootScript(zipRecoveryPath: String, zipAndroidPath: String, reboot: Boolean = true, wipeCache: Boolean = false): String {
+        val cmd = harmonyCommand(zipRecoveryPath, wipeCache)
+        val q = shellQuote(zipAndroidPath)
+        return buildString {
+            appendLine("[ -f $q ] || { echo 'HR_ERR zip not found at '$q; exit 3; }")
+            appendLine("if grep -q ' /cache ' /proc/mounts; then d=/cache/recovery; else d=/data/cache/recovery; fi")
+            appendLine("mkdir -p \"\$d\" || { echo \"HR_ERR mkdir \$d\"; exit 4; }")
+            appendLine("printf '%s' ${shellQuote(cmd)} > \"\$d/command\" || { echo \"HR_ERR write \$d\"; exit 5; }")
+            appendLine("chmod 0644 \"\$d/command\"")
+            appendLine("echo \"HR_OK \$d/command\"")
+            appendLine("sync")
+            if (reboot) {
+                appendLine("m=\$(readlink -f /dev/block/by-name/misc 2>/dev/null)")
+                appendLine("[ -b \"\$m\" ] && chcon u:object_r:misc_block_device:s0 \"\$m\" 2>/dev/null")
+                appendLine("svc power reboot recovery 2>/dev/null || reboot recovery")
+                appendLine("sleep 20")
+                appendLine("echo 'HR_ERR the system refused to reboot to recovery'")
+                appendLine("exit 6")
+            }
+        }
+    }
+
+    /** Removes a queued Harmony command (both places), so recovery installs nothing by itself. */
+    fun harmonyCancelScript(): String = buildString {
+        appendLine("rm -f /cache/recovery/command /data/cache/recovery/command")
+        appendLine("sync")
+        appendLine("if [ -e /cache/recovery/command ] || [ -e /data/cache/recovery/command ]; then echo 'HR_ERR still queued'; exit 7; fi")
+        appendLine("echo HR_CANCELLED")
+    }
+
+    // ── Kind-dispatched helpers so the caller stays recovery-agnostic ──────
+
+    fun rootScriptFor(kind: Kind, zipRecoveryPath: String, zipAndroidPath: String, reboot: Boolean = true): String =
+        when (kind) {
+            Kind.TWRP -> rootScript(zipRecoveryPath, zipAndroidPath, reboot)
+            Kind.HARMONY -> harmonyRootScript(zipRecoveryPath, zipAndroidPath, reboot)
+        }
+
+    fun cancelScriptFor(kind: Kind): String = when (kind) {
+        Kind.TWRP -> cancelScript()
+        Kind.HARMONY -> harmonyCancelScript()
+    }
+
+    /** The success marker the kind's rootScript prints once the install is queued. */
+    fun okMarker(kind: Kind): String = if (kind == Kind.HARMONY) "HR_OK" else "ORS_OK"
+
+    /** The marker the kind's cancelScript prints once the queue is cleared. */
+    fun cancelledMarker(kind: Kind): String = if (kind == Kind.HARMONY) "HR_CANCELLED" else "ORS_CANCELLED"
 
     fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 }
