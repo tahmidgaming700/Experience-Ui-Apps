@@ -1,4 +1,7 @@
-CC      ?= aarch64-linux-gnu-gcc
+# EarthOS su - build a static aarch64 superuser binary.
+# Override CROSS= to use a different toolchain prefix.
+CROSS   ?= aarch64-linux-gnu-
+CC      := $(CROSS)gcc
 CFLAGS  ?= -O2 -Wall -Wextra -Werror -std=c11
 LDFLAGS ?= -static
 
@@ -16,9 +19,10 @@ $(TARGET): $(SRC) $(HDR)
 clean:
 	rm -f $(TARGET)
 
+# Install to a staged root (DESTDIR). 06755 = setuid+setgid, rwsr-sr-x.
 install: $(TARGET)
 	install -Dm 6755 $(TARGET) $(DESTDIR)/system/xbin/su
-	install -dm 0700 $(DESTDIR)/data/su
+	install -dm 0700 $(DESTDIR)/data/adb/su
 	@echo "su installed to $(DESTDIR)/system/xbin/su"
 
 check: $(TARGET)

@@ -1,55 +1,49 @@
-# EarthOS S Security Patch Release Process
+# EarthOS S — Security Patch Process
 
-EarthOS S follows the Android Open Source Project (AOSP) security bulletin
-cycle, releasing one update for every monthly Android 13 security patch level
-published by AOSP.
+EarthOS S (manufacturer **Harmony**, Android 13 base) tracks monthly Android
+security patches the way AOSP publishes them, from the lowest Android 13 level
+(**2022-08-01**) onward.
 
-## Schedule
+## What this is
 
-| Item | Detail |
-|---|---|
-| Base Android | 13 (API 33) |
-| First patch level | 2022-08-01 (Android 13 launch) |
-| Cadence | Monthly, within 5 days of AOSP bulletin |
-| Delivery | Harmony Recovery OTA or EarthOS Updater app |
+- A tracker (`patch-tracker.json`) listing every monthly bulletin level from
+  **2022-08** through **2024-12** (29 months), each mapped to an EarthOS build
+  version.
+- A build script (`scripts/rom/build_earthos.sh`) that stamps a chosen patch
+  level into the ROM and assembles a flashable package.
+- A CI workflow (`.github/workflows/earthos-security-patch.yml`) that builds and
+  publishes a release for a requested patch level.
 
-## Versioning
+## What this is NOT
 
-Each release carries a three-part version and a build date stamp:
+- It does **not** spoof Play Integrity, device fingerprints, or any attestation.
+  The `ro.build.version.security_patch` value is the genuine AOSP bulletin date
+  for the patches actually merged — nothing more.
+- Builds here are **compile-only**. Nothing in this tree has been booted or
+  tested on a physical device (`boot_tested=false`).
 
-```
-EarthOS-S-<major>.<minor>.<patch>-YYYYMMDD
-```
+## Releasing a monthly patch
 
-- **Major** increments every 6 months (1.0 -> 1.1 -> 1.2 ...).
-- **Minor** tracks feature drops between major bumps.
-- **Patch** increments for every AOSP security patch within a minor.
+1. Pick the bulletin level, e.g. `2023-01-05` → use the month key `2023-01-01`.
+2. Run:
 
-Example: `EarthOS-S-1.0.3-20221105` is the November 2022 security release.
+   ```
+   scripts/rom/build_earthos.sh --patch-level 2023-01-01 --out out/
+   ```
 
-## Git Tags
+3. Or trigger the **EarthOS S Security Patch** workflow with that level; it
+   validates against the tracker, builds, tests branding, and publishes.
 
-Every release is tagged:
+## Tracker schema
 
-```
-earthos-s-YYYY-MM-DD
-```
+Each entry in `patches[]`:
 
-The tag name matches the `ro.build.version.security_patch` value embedded in
-the build.
+| field            | meaning                                            |
+|------------------|----------------------------------------------------|
+| `level`          | security patch date (`YYYY-MM-01`)                 |
+| `date`           | date the level was incorporated into the tracker   |
+| `earthos_version`| EarthOS build version for that patch               |
+| `status`         | `tracked` (planned/mapped, not a device release)   |
+| `android_bulletin`| source AOSP bulletin month                        |
 
-## Build Process
-
-1. Fetch the AOSP security bulletin for the target month.
-2. Cherry-pick or merge the relevant patches onto the EarthOS S tree.
-3. Set `EARTHOS_SECURITY_PATCH=YYYY-MM-DD` and run `scripts/rom/build_earthos.sh`.
-4. The build script stamps `ro.build.version.security_patch`, integrates
-   KernelSU, signs the OTA payload, and produces a flashable ZIP plus an
-   incremental OTA.
-5. CI (`.github/workflows/earthos-security-patch.yml`) automates the pipeline:
-   build, test, tag, and publish a GitHub release.
-
-## Tracking
-
-`patch-tracker.json` in this directory records every patch level, its EarthOS
-version, release date, and status.
+Manufacturer: **Harmony**. OS: **EarthOS S**.

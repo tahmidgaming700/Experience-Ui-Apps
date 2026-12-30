@@ -1,81 +1,77 @@
-EarthOS S — SU (Root) Integration
-===================================
-Manufacturer: Harmony
+EarthOS su - superuser (root) integration
+=========================================
 
-Integrates root access (su) into PixelOS 12 and PixelOS 13 builds,
-so every EarthOS S installation ships with root out of the box.
+A small, self-contained root helper for EarthOS S builds and the
+supported AOSP-based ROMs. It grants a shell the requested uid after an
+access check, logs every decision, and is driven by a root daemon that
+authenticates callers with kernel-supplied credentials (SO_PASSCRED /
+SCM_CREDENTIALS), so a caller cannot forge its uid.
 
-What is included
-----------------
-  su.c / su.h       Source for the su binary (C, aarch64 static)
-  Makefile           Cross-compile: make CC=aarch64-linux-gnu-gcc
-  install-su.sh      Installer script (run in recovery or from
-                     the dual-boot installer)
-  superuser-policy.te  SELinux policy module for the su domain
-  pixelos12.conf     Config for PixelOS 12 (Android 12, API 31)
-  pixelos13.conf     Config for PixelOS 13 (Android 13, API 33)
+This is ONLY a root helper. It does not touch the device fingerprint,
+the security-patch string, SafetyNet, or Play Integrity, and it makes no
+claim to pass any attestation.
 
-How root works
---------------
-  PixelOS 12:
-    - setuid su binary at /system/xbin/su
-    - SELinux policy granting su domain full access
-    - su daemon started via init on boot
-    - build.prop patched: ro.debuggable=1, persist.sys.root_access=3
+Status: compile-only. NOT tested on a device. boot_tested = false.
 
-  PixelOS 13:
-    - same as 12, plus:
-    - if kernel has CONFIG_KSU=y, KernelSU is used as the primary
-      root provider (the su binary still works as a fallback)
-    - KernelSU Manager APK installed to /system/app/
 
-Access control
---------------
-  The su binary checks the caller UID:
-    - 0 (root), 1000 (system), 2000 (shell): always allowed
-    - 10000-19999 (apps): allowed if listed in /data/su/su.conf,
-      or if persist.sys.root_access >= 1
-    - all others: denied
+Supported targets
+-----------------
+  pixelos12            PixelOS 12            Android 12  method: system_overlay
+  pixelos13            PixelOS 13            Android 13  method: kernelsu
+  pixelexperience12    PixelExperience 12    Android 12  method: system_overlay
+  pixelexperience13    PixelExperience 13    Android 13  method: kernelsu
 
-  Every access attempt is logged to /data/su/su.log.
+Each target has a matching <target>.conf describing install paths, the
+partitions involved, and the root method.
 
-  To allow a specific app:
-    echo "allow 10123" >> /data/su/su.conf
+Methods
+-------
+  system_overlay  (Android 12 targets)
+      su is installed into /system/xbin and started by an init service.
+      The installer remounts /system read-write, drops the binary + the
+      SELinux rule, then restores /system read-only.
 
-  To allow all apps:
-    echo "allow *" >> /data/su/su.conf
+  kernelsu        (Android 13 targets)
+      The EarthOS 13 builds ship a KernelSU-enabled kernel (CONFIG_KSU=y).
+      su is wired to the in-kernel manager; the boot ramdisk is patched by
+      the ROM build. The installer writes a manager hint only.
 
-How to install
---------------
-  Option A: from recovery
-    1. Flash PixelOS 12 or 13.
-    2. Mount /system read-write.
-    3. Run: sh install-su.sh --system /system
-    4. Reboot.
 
-  Option B: from the dual-boot installer
-    The dual-boot installer calls install-su.sh automatically
-    when setting up the EarthOS S system partition.
-
-  Option C: build the su binary yourself
-    make CC=aarch64-linux-gnu-gcc
-    make install DESTDIR=/path/to/system-mount
-
-Build the su binary
--------------------
-  Requires: aarch64-linux-gnu-gcc (cross-compiler)
-
-    make CC=aarch64-linux-gnu-gcc
-    make check   # verifies it is a static aarch64 ELF
-
-  The resulting binary is ~40 KB, statically linked, no external
-  dependencies.
-
-Notes
+Files
 -----
-  - BOOT_TEST_RESULT: Not tested on any phone.  Compile / QEMU only.
-  - The su binary is set to mode 6755 (setuid + setgid root).
-  - Log rotation: when su.log exceeds 1 MB, it is renamed to
-    su.log.old and a new log is started.
-  - The SELinux policy grants the su domain unrestricted access.
-    This is intentional for a development / power-user OS.
+  su.c, su.h             source for the su client + daemon
+  Makefile               builds a static aarch64 binary (make; make check)
+  su                     prebuilt static aarch64 binary (make output)
+  superuser-policy.te    SELinux policy module (su / su_daemon domains)
+  pixelos12.conf         PixelOS 12 target
+  pixelos13.conf         PixelOS 13 target (KernelSU)
+  pixelexperience12.conf PixelExperience 12 target
+  pixelexperience13.conf PixelExperience 13 target (KernelSU)
+  install-su.sh          installer (auto-detects target or takes one arg)
+
+
+Build
+-----
+  make                 # -> static aarch64 'su'
+  make check           # verify it is a static aarch64 ELF
+
+
+Install
+-------
+  sh install-su.sh                     # auto-detect the running ROM
+  sh install-su.sh pixelexperience13   # or name the target explicitly
+  sh install-su.sh --list              # list supported targets
+
+Run it from Harmony Recovery or a rooted adb shell with the system
+partition available. Reboot afterwards to start the su daemon.
+
+
+Access policy (su_check_access)
+-------------------------------
+  root / system / shell    allowed (the trusted developer identities)
+  isolated process         always denied
+  normal app uid           denied unless listed in /data/adb/su/su.conf
+                           as "allow_uid=<uid>" (fail-closed; there is no
+                           on-device prompt UI in this build)
+
+Every decision is appended to /data/adb/su/su.log.

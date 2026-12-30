@@ -1,11 +1,17 @@
-"""Tests for the EarthOS S SU (root) integration."""
+"""Tests for the EarthOS su (root) integration.
+
+Covers the clean-room rebuild and its four ROM targets:
+PixelOS 12, PixelOS 13, PixelExperience 12, PixelExperience 13.
+"""
 
 import os
 import pathlib
-import re
+import struct
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SU_DIR = REPO / "mobile" / "earthos" / "su-integration"
+
+TARGETS = ("pixelos12", "pixelos13", "pixelexperience12", "pixelexperience13")
 
 
 class TestSuStructure:
@@ -26,14 +32,12 @@ class TestSuStructure:
     def test_sepolicy_exists(self):
         assert (SU_DIR / "superuser-policy.te").is_file()
 
-    def test_pixelos12_conf_exists(self):
-        assert (SU_DIR / "pixelos12.conf").is_file()
-
-    def test_pixelos13_conf_exists(self):
-        assert (SU_DIR / "pixelos13.conf").is_file()
-
     def test_readme_exists(self):
         assert (SU_DIR / "README.txt").is_file()
+
+    def test_all_target_confs_exist(self):
+        for t in TARGETS:
+            assert (SU_DIR / f"{t}.conf").is_file(), f"missing {t}.conf"
 
 
 class TestSuSource:
@@ -61,13 +65,21 @@ class TestSuSource:
         assert "execl" in self.src or "execve" in self.src
 
     def test_denies_isolated_processes(self):
-        assert "AID_ISOLATED" in self.src or "isolated" in self.src.lower()
+        assert "ISOLATED" in self.src or "isolated" in self.src.lower()
 
     def test_allows_shell_uid(self):
         assert "AID_SHELL" in self.src or "2000" in self.src
 
     def test_includes_su_header(self):
         assert '#include "su.h"' in self.src
+
+    def test_has_daemon(self):
+        assert "su_daemon_main" in self.src
+
+    def test_authenticates_with_kernel_credentials(self):
+        # The daemon must trust SCM_CREDENTIALS, not the client's claim.
+        assert "SCM_CREDENTIALS" in self.src
+        assert "ucred" in self.src
 
 
 class TestSuHeader:
@@ -92,6 +104,14 @@ class TestSuHeader:
     def test_declares_check_access(self):
         assert "su_check_access" in self.src
 
+    def test_declares_daemon(self):
+        assert "su_daemon_main" in self.src
+
+    def test_defines_rom_targets(self):
+        for name in ("PIXELOS12", "PIXELOS13",
+                     "PIXELEXPERIENCE12", "PIXELEXPERIENCE13"):
+            assert name in self.src, f"missing SU_ROM_{name}"
+
 
 class TestMakefile:
     """Verify Makefile targets aarch64."""
@@ -113,7 +133,7 @@ class TestMakefile:
 
 
 class TestInstallScript:
-    """Verify install-su.sh handles both PixelOS versions."""
+    """Verify install-su.sh handles all four targets."""
 
     def setup_method(self):
         self.src = (SU_DIR / "install-su.sh").read_text()
@@ -139,8 +159,12 @@ class TestInstallScript:
     def test_has_rollback_or_remount(self):
         assert "remount" in self.src
 
-    def test_references_config_files(self):
-        assert "pixelos12.conf" in self.src or "pixelos13.conf" in self.src
+    def test_references_all_targets(self):
+        for t in TARGETS:
+            assert t in self.src, f"installer does not mention {t}"
+
+    def test_supports_pixelexperience(self):
+        assert "pixelexperience" in self.src
 
 
 class TestSepolicy:
@@ -155,6 +179,9 @@ class TestSepolicy:
     def test_declares_su_exec_type(self):
         assert "su_exec" in self.src
 
+    def test_declares_daemon_domain(self):
+        assert "su_daemon" in self.src
+
     def test_allows_shell_transition(self):
         assert "shell" in self.src
 
@@ -166,29 +193,48 @@ class TestSepolicy:
 
 
 class TestConfigs:
-    """Verify PixelOS config files."""
+    """Verify all four ROM config files."""
 
-    def test_pixelos12_has_android_version(self):
-        src = (SU_DIR / "pixelos12.conf").read_text()
-        assert "android_version=12" in src
+    def _conf(self, name):
+        return (SU_DIR / f"{name}.conf").read_text()
 
-    def test_pixelos13_has_android_version(self):
-        src = (SU_DIR / "pixelos13.conf").read_text()
-        assert "android_version=13" in src
+    def test_android_versions(self):
+        assert "android_version=12" in self._conf("pixelos12")
+        assert "android_version=13" in self._conf("pixelos13")
+        assert "android_version=12" in self._conf("pixelexperience12")
+        assert "android_version=13" in self._conf("pixelexperience13")
 
-    def test_pixelos12_has_su_paths(self):
-        src = (SU_DIR / "pixelos12.conf").read_text()
-        assert "su_binary=" in src
+    def test_all_have_su_binary_path(self):
+        for t in TARGETS:
+            assert "su_binary=" in self._conf(t), f"{t} missing su_binary="
 
-    def test_pixelos13_has_kernelsu_section(self):
-        src = (SU_DIR / "pixelos13.conf").read_text()
-        assert "kernelsu" in src.lower()
+    def test_all_have_partition_info(self):
+        for t in TARGETS:
+            src = self._conf(t)
+            assert "system=" in src, f"{t} missing system="
+            assert "boot=" in src, f"{t} missing boot="
 
-    def test_configs_have_partition_info(self):
-        for name in ("pixelos12.conf", "pixelos13.conf"):
-            src = (SU_DIR / name).read_text()
-            assert "system=" in src
-            assert "boot=" in src
+    def test_android13_targets_use_kernelsu(self):
+        assert "kernelsu" in self._conf("pixelos13").lower()
+        assert "kernelsu" in self._conf("pixelexperience13").lower()
+
+    def test_each_conf_names_its_rom(self):
+        for t in TARGETS:
+            assert f"rom={t}" in self._conf(t), f"{t}.conf missing rom={t}"
+
+
+class TestCompiledBinary:
+    """Verify a static aarch64 su binary is present."""
+
+    def test_su_binary_is_aarch64_static_elf(self):
+        binp = SU_DIR / "su"
+        assert binp.is_file(), "su binary not built"
+        data = binp.read_bytes()
+        assert data[:4] == b"\x7fELF", "su is not an ELF file"
+        assert data[4] == 2, "su is not 64-bit"
+        # e_machine is a 2-byte LE field at offset 18; 0xB7 == AArch64.
+        (e_machine,) = struct.unpack_from("<H", data, 18)
+        assert e_machine == 0xB7, f"su is not aarch64 (e_machine={e_machine:#x})"
 
 
 class TestNoBannedContent:
@@ -207,7 +253,6 @@ class TestNoBannedContent:
                 p = pathlib.Path(root) / f
                 if p.suffix in self.SKIP_EXTENSIONS:
                     continue
-                # skip ELF binaries (compiled su)
                 try:
                     head = p.read_bytes()[:4]
                     if head == b"\x7fELF":
@@ -217,10 +262,12 @@ class TestNoBannedContent:
                 yield p
 
     def test_no_banned_makers(self):
+        import re
         for path in self._all_files():
             text = path.read_text(errors="replace").lower()
             for maker in self.BANNED_MAKERS:
-                assert maker not in text, (
+                # word-boundary match so "hp" doesn't trip on "dprintf" etc.
+                assert not re.search(rf"\b{re.escape(maker)}\b", text), (
                     f"{maker!r} found in {path.relative_to(REPO)}"
                 )
 

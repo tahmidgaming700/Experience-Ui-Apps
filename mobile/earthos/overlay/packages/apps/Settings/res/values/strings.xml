@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- EarthOS S Settings overlay -->
-<resources>
-    <string name="about_phone_device_name_title">EarthOS S</string>
-    <string name="firmware_version">EarthOS S 1.0</string>
-    <string name="device_info_phone_model">EarthOS S</string>
-    <string name="about_phone">About EarthOS S</string>
-    <string name="system_update_settings_list_item_title">EarthOS S system update</string>
-    <string name="system_update_settings_list_item_summary">Check for the latest security patch</string>
-    <string name="legal_information">Legal information</string>
-    <string name="about_legal_info">EarthOS S is built by Harmony.</string>
+<!-- EarthOS S Settings overlay: branding strings shown in the Settings app. -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+
+    <string name="about_settings">About EarthOS S</string>
+    <string name="firmware_version">EarthOS S version</string>
+    <string name="earthos_version_summary">EarthOS S 1.0 (Harmony Genesis)</string>
+    <string name="manufacturer_label">Harmony</string>
+    <string name="security_patch_label">Android security update</string>
+
+    <!-- Updater entry point -->
+    <string name="earthos_updater_title">EarthOS Updater</string>
+    <string name="earthos_updater_summary">Monthly security patches for EarthOS S</string>
+
 </resources>

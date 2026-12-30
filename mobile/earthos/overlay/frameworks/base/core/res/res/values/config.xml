@@ -1,28 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- EarthOS S framework config overlay -->
-<resources>
-    <!-- Device manufacturer shown in Settings > About phone -->
-    <string name="config_device_manufacturer" translatable="false">Harmony</string>
+<!-- EarthOS S framework overlay (frameworks/base/core/res).
+     Branding only: manufacturer strings and default device identity.
+     No integrity/attestation changes. -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
 
-    <!-- Enable always-on display support -->
-    <bool name="config_enableAutoBrightness">true</bool>
+    <!-- Manufacturer shown in Settings > About. -->
+    <string name="config_deviceManufacturer" translatable="false">Harmony</string>
 
-    <!-- Default wallpaper component -->
-    <string name="default_wallpaper_component" translatable="false">com.harmony.earthos.wallpapers/.DefaultWallpaper</string>
+    <!-- Default OS brand label. -->
+    <string name="config_osBrand" translatable="false">EarthOS S</string>
 
-    <!-- Show EarthOS S branding in setup wizard -->
-    <string name="config_partnerId" translatable="false">harmony-earthos-s</string>
+    <!-- Harmony hardware family codename. -->
+    <string name="config_harmonyCodename" translatable="false">Genesis</string>
 
-    <!-- Night display default auto mode (follow schedule) -->
-    <integer name="config_defaultNightDisplayAutoMode">1</integer>
+    <!-- Default wallpaper / theme accent handled by the EarthOS overlay package. -->
+    <bool name="config_earthosDefaultDarkTheme">true</bool>
 
-    <!-- Enable quick settings pull-down with one finger -->
-    <integer name="config_one_handed_keyguard_side">0</integer>
-
-    <!-- Default screen timeout: 60 seconds -->
-    <integer name="def_screen_off_timeout">60000</integer>
-
-    <!-- Carrier default capabilities -->
-    <bool name="config_carrier_volte_available">true</bool>
-    <bool name="config_carrier_vonr_available">true</bool>
 </resources>

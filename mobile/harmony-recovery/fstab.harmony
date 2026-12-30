@@ -1,10 +1,11 @@
 # Harmony Recovery fstab
-# <mount_point>  <fs_type>  <device>                           <flags>
-/boot            emmc       /dev/block/bootdevice/by-name/boot
-/recovery        emmc       /dev/block/bootdevice/by-name/recovery
-/system          ext4       /dev/block/bootdevice/by-name/system       flags=display="System"
-/vendor          ext4       /dev/block/bootdevice/by-name/vendor       flags=display="Vendor"
-/data            ext4       /dev/block/bootdevice/by-name/userdata     flags=display="Data";length=-16384
-/cache           ext4       /dev/block/bootdevice/by-name/cache        flags=display="Cache"
-/sdcard          vfat       /dev/block/mmcblk0p1                       flags=display="Internal Storage";storage;removable
-/external_sd     vfat       /dev/block/mmcblk1p1                       flags=display="SD Card";storage;removable
+# <device|by-name>                     <mount point>   <fstype>
+/dev/block/by-name/system              /system         ext4
+/dev/block/by-name/vendor              /vendor         ext4
+/dev/block/by-name/userdata            /data           f2fs
+/dev/block/by-name/cache               /cache          ext4
+/dev/block/by-name/boot                /boot           emmc
+/dev/block/by-name/recovery            /recovery       emmc
+/dev/block/by-name/metadata            /metadata       ext4
+/dev/block/mmcblk0p60                  /sdcard         vfat
+/dev/block/mmcblk1p1                   /external_sd    vfat

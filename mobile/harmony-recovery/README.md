@@ -1,44 +1,46 @@
 # Harmony Recovery
 
-Custom Android recovery with touch-driven Material 3 Expressive UI.
+A custom Android recovery, written from scratch. It is **not** TWRP and is not
+derived from TWRP or any other existing recovery project.
 
-## Features
+> **Status: compile-only.** This recovery has never been booted or flashed on a
+> device. `boot_tested` is false everywhere. The build produces a static
+> aarch64 binary that has been compiled and unit-checked, nothing more. Do not
+> treat it as device-verified.
 
-- Touch-driven framebuffer UI (dark theme, blue accent)
-- Install ZIP from storage or ADB sideload
-- Wipe data, cache, dalvik-cache with confirmation
-- Partition backup (gzip compressed, SHA-256 verified)
-- Partition restore with integrity check
-- File browser for ZIP selection
-- Real-time progress and system log
-- Status bar with battery and time
-- Multi-touch filtering (first finger only)
-- Static aarch64 binary — no external dependencies
+## Architecture
 
-## Build
-
-Requires `aarch64-linux-gnu-gcc`:
-
-    make
-
-Output: `build/harmony-recovery` (static ELF, aarch64).
-
-Install into a recovery ramdisk:
-
-    make install DESTDIR=/path/to/ramdisk
+| Module | File | Responsibility |
+|--------|------|----------------|
+| Entry | `src/recovery_main.c` | Main loop, menu dispatch |
+| Framebuffer | `src/framebuffer.c` | Double-buffered `fb0`, primitives, gradients |
+| Font | `src/font8x16.c` | Embedded 8x16 bitmap font (printable ASCII) |
+| Input | `src/input.c` | Multi-touch + key reader over `/dev/input/event*` |
+| UI | `src/ui.c` | Touch menu, cards, progress bar, log |
+| Volumes | `src/volumes.c` | fstab parse, by-name resolve, mount/format |
+| Package | `src/package.c` | ZIP installer via `update-binary` + recovery API pipe |
+| Sideload | `src/sideload.c` | USB gadget + adbd sideload |
+| Snapshot | `src/snapshot.c` | `dd`+`gzip` backup/restore, SHA-256 verify |
+| SHA-256 | `src/sha256.c` | Self-contained hash (no OpenSSL dependency) |
 
 ## Menu
 
-| Item         | Action                                      |
-|------------- |---------------------------------------------|
-| Install ZIP  | Browse /sdcard or /external_sd for .zip     |
-| Wipe         | Data (factory reset), cache, dalvik-cache   |
-| Backup       | dd + gzip boot/recovery/system to /sdcard   |
-| Restore      | Decompress and dd back, SHA-256 verified    |
-| ADB Sideload | Start adbd, receive zip over USB            |
-| Mount        | View and toggle partition mounts            |
-| Reboot       | System, recovery, bootloader, power off     |
+Reboot, Install package (ZIP), Wipe data / factory reset, Wipe cache, Backup
+partitions, Restore partitions, Apply update from ADB, Power off.
 
-## Status
+## Safety
 
-BOOT_TEST_RESULT: Not tested on any device. Cross-compiled only.
+`src/volumes.c` keeps a never-touch list (`xloader`, `fastboot`, `oeminfo`,
+`vbmeta*`, `erecovery_*`, `modemnvm*`, and other critical images). Format and
+restore refuse to write any partition whose label matches, so a wrong tap can't
+brick the device.
+
+## Build
+
+```sh
+make                 # cross-compiles with aarch64-linux-gnu-gcc
+# -> build/harmony-recovery  (static aarch64 ELF)
+```
+
+Override the toolchain prefix with `make CROSS=aarch64-linux-android-` if you
+build against an Android sysroot instead of the GNU cross toolchain.

@@ -1,85 +1,52 @@
-# EarthOS S SELinux policy module for su
-# This policy allows the su binary to transition to a privileged
-# domain and grants the su domain full system access.
+# EarthOS su - SELinux policy module (superuser-policy.te)
 #
-# Install into /system/etc/selinux/ alongside plat_sepolicy.cil.
+# Defines a dedicated "su" domain for the root daemon and allows the
+# trusted developer domains (shell, su client) to reach it. This is a
+# root-access policy only; it does not weaken attestation or integrity.
+#
+# Build (on a tree with the AOSP sepolicy macros available):
+#   checkmodule -M -m -o superuser-policy.mod superuser-policy.te
+#   semodule_package -o superuser-policy.pp -m superuser-policy.mod
+#
+# Compile-only; never tested on a device.
 
-# ── type declarations ────────────────────────────────────────────
 type su, domain;
-type su_exec, exec_type, file_type;
+type su_exec, exec_type, file_type, vendor_file_type;
+type su_daemon, domain;
+type su_socket, file_type;
+type su_data_file, file_type, data_file_type;
 
-# ── domain transitions ───────────────────────────────────────────
-# shell and apps can execute su
+# The daemon is launched by init and runs in its own domain.
+init_daemon_domain(su_daemon)
+
+# Transition into the su domain when the su binary is executed.
 domain_auto_trans(shell, su_exec, su)
-domain_auto_trans(untrusted_app, su_exec, su)
-domain_auto_trans(untrusted_app_27, su_exec, su)
-domain_auto_trans(untrusted_app_29, su_exec, su)
-domain_auto_trans(untrusted_app_30, su_exec, su)
-domain_auto_trans(untrusted_app_32, su_exec, su)
-domain_auto_trans(platform_app, su_exec, su)
-domain_auto_trans(system_app, su_exec, su)
-domain_auto_trans(priv_app, su_exec, su)
+domain_auto_trans(su_daemon, su_exec, su)
 
-# ── su domain permissions ────────────────────────────────────────
-# full capability set
-allow su self:capability ~{};
-allow su self:capability2 ~{};
+# Trusted callers may execute the su client.
+allow shell su_exec:file { read open execute execute_no_trans getattr };
+allow su su_exec:file { read open execute execute_no_trans getattr entrypoint };
 
-# process operations
-allow su self:process { fork signal_peer setcurrent setpgid setrlimit
-                        setsched getsched setcap execmem transition
-                        ptrace sigchld sigkill sigstop };
+# The daemon owns the control socket; clients connect to it.
+type_transition su_daemon device:sock_file su_socket;
+allow su_daemon su_socket:sock_file { create setattr unlink };
+allow su_daemon su_socket:unix_stream_socket { create bind listen accept read write getopt setopt };
+allow shell su_socket:sock_file { read write };
+allow shell su_daemon:unix_stream_socket { connectto read write };
+allow untrusted_app su_socket:sock_file { getattr };
 
-# file access — read/write everything
-allow su {fs_type file_type dev_type}:dir *;
-allow su {fs_type file_type dev_type}:file *;
-allow su {fs_type file_type dev_type}:lnk_file *;
-allow su {fs_type file_type dev_type}:chr_file *;
-allow su {fs_type file_type dev_type}:blk_file *;
-allow su {fs_type file_type dev_type}:fifo_file *;
-allow su {fs_type file_type dev_type}:sock_file *;
+# Capabilities the root daemon needs to drop identity and spawn a shell.
+allow su self:capability { setuid setgid dac_override dac_read_search sys_admin chown fowner };
+allow su_daemon self:capability { setuid setgid dac_override };
 
-# network
-allow su self:tcp_socket *;
-allow su self:udp_socket *;
-allow su self:rawip_socket *;
-allow su self:unix_stream_socket *;
-allow su self:unix_dgram_socket *;
-allow su self:netlink_socket *;
-allow su self:packet_socket *;
-allow su node_type:tcp_socket node_bind;
-allow su node_type:udp_socket node_bind;
-allow su port_type:tcp_socket { name_connect name_bind };
-allow su port_type:udp_socket name_bind;
+# The daemon keeps its log and allow-list under /data/adb/su.
+allow su_daemon su_data_file:dir { search write add_name remove_name create setattr };
+allow su_daemon su_data_file:file { create open read write append getattr setattr unlink };
+allow su su_data_file:file { open read write append getattr };
 
-# property service
-allow su property_type:property_service set;
-allow su property_type:file { read open getattr map };
-
-# binder
-allow su servicemanager:binder { call transfer };
-allow su service_manager_type:service_manager { find add };
-
-# exec any binary
-allow su exec_type:file { execute execute_no_trans read open getattr map };
-allow su system_file:file { execute execute_no_trans read open getattr map };
-allow su toolbox_exec:file { execute execute_no_trans };
-
-# logging
-allow su su:dir { search read write add_name create };
-allow su su:file { create write append read open getattr };
-allow su data_file_type:dir { search read write add_name create };
-allow su data_file_type:file { create write append read open getattr };
-
-# mount/unmount
-allow su self:capability { sys_admin };
-allow su {fs_type}:filesystem { mount unmount remount };
-
-# misc kernel
-allow su kernel:system { syslog_read syslog_mod module_request };
-allow su self:capability { net_raw net_admin sys_module sys_ptrace
-                           dac_override dac_read_search fowner };
-
-# ── mark su_exec ─────────────────────────────────────────────────
-# /system/xbin/su and /system/bin/su
-type_transition system_file:file su_exec { su };
+# An opted-in app may ask the daemon for a root shell; the daemon, not
+# the app, performs the identity switch after checking the allow-list.
+allow untrusted_app su_daemon:unix_stream_socket { connectto };
+allow su shell:fd use;
+allow su shell:fifo_file { read write getattr };
+allow su devpts:chr_file { read write getattr ioctl };

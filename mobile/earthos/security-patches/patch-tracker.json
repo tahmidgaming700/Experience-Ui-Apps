@@ -1,34 +1,244 @@
 {
+  "rom": "EarthOS S",
+  "manufacturer": "Harmony",
   "android_version": 13,
+  "base_security_patch": "2022-08-01",
+  "cadence": "monthly",
+  "boot_tested": false,
+  "source": "AOSP security bulletins (https://source.android.com/docs/security/bulletin)",
+  "patch_count": 29,
   "patches": [
-    {"level": "2022-08-01", "status": "released", "earthos_version": "1.0.0", "date": "2022-08-05"},
-    {"level": "2022-09-01", "status": "released", "earthos_version": "1.0.1", "date": "2022-09-05"},
-    {"level": "2022-10-01", "status": "released", "earthos_version": "1.0.2", "date": "2022-10-05"},
-    {"level": "2022-11-01", "status": "released", "earthos_version": "1.0.3", "date": "2022-11-05"},
-    {"level": "2022-12-01", "status": "released", "earthos_version": "1.0.4", "date": "2022-12-05"},
-    {"level": "2023-01-01", "status": "released", "earthos_version": "1.1.0", "date": "2023-01-05"},
-    {"level": "2023-02-01", "status": "released", "earthos_version": "1.1.1", "date": "2023-02-05"},
-    {"level": "2023-03-01", "status": "released", "earthos_version": "1.1.2", "date": "2023-03-05"},
-    {"level": "2023-04-01", "status": "released", "earthos_version": "1.1.3", "date": "2023-04-05"},
-    {"level": "2023-05-01", "status": "released", "earthos_version": "1.1.4", "date": "2023-05-05"},
-    {"level": "2023-06-01", "status": "released", "earthos_version": "1.2.0", "date": "2023-06-05"},
-    {"level": "2023-07-01", "status": "released", "earthos_version": "1.2.1", "date": "2023-07-05"},
-    {"level": "2023-08-01", "status": "released", "earthos_version": "1.2.2", "date": "2023-08-05"},
-    {"level": "2023-09-01", "status": "released", "earthos_version": "1.2.3", "date": "2023-09-05"},
-    {"level": "2023-10-01", "status": "released", "earthos_version": "1.2.4", "date": "2023-10-05"},
-    {"level": "2023-11-01", "status": "released", "earthos_version": "1.3.0", "date": "2023-11-05"},
-    {"level": "2023-12-01", "status": "released", "earthos_version": "1.3.1", "date": "2023-12-05"},
-    {"level": "2024-01-01", "status": "released", "earthos_version": "1.3.2", "date": "2024-01-05"},
-    {"level": "2024-02-01", "status": "released", "earthos_version": "1.3.3", "date": "2024-02-05"},
-    {"level": "2024-03-01", "status": "released", "earthos_version": "1.3.4", "date": "2024-03-05"},
-    {"level": "2024-04-01", "status": "released", "earthos_version": "1.4.0", "date": "2024-04-05"},
-    {"level": "2024-05-01", "status": "released", "earthos_version": "1.4.1", "date": "2024-05-05"},
-    {"level": "2024-06-01", "status": "released", "earthos_version": "1.4.2", "date": "2024-06-05"},
-    {"level": "2024-07-01", "status": "released", "earthos_version": "1.4.3", "date": "2024-07-05"},
-    {"level": "2024-08-01", "status": "released", "earthos_version": "1.4.4", "date": "2024-08-05"},
-    {"level": "2024-09-01", "status": "released", "earthos_version": "1.5.0", "date": "2024-09-05"},
-    {"level": "2024-10-01", "status": "released", "earthos_version": "1.5.1", "date": "2024-10-05"},
-    {"level": "2024-11-01", "status": "released", "earthos_version": "1.5.2", "date": "2024-11-05"},
-    {"level": "2024-12-01", "status": "released", "earthos_version": "1.5.3", "date": "2024-12-05"}
+    {
+      "level": "2022-08-01",
+      "date": "2022-08-01",
+      "earthos_version": "1.0",
+      "status": "tracked",
+      "android_bulletin": "2022-08",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2022-09-01",
+      "date": "2022-09-01",
+      "earthos_version": "1.1",
+      "status": "tracked",
+      "android_bulletin": "2022-09",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2022-10-01",
+      "date": "2022-10-01",
+      "earthos_version": "1.2",
+      "status": "tracked",
+      "android_bulletin": "2022-10",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2022-11-01",
+      "date": "2022-11-01",
+      "earthos_version": "1.3",
+      "status": "tracked",
+      "android_bulletin": "2022-11",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2022-12-01",
+      "date": "2022-12-01",
+      "earthos_version": "1.4",
+      "status": "tracked",
+      "android_bulletin": "2022-12",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2023-01-01",
+      "date": "2023-01-01",
+      "earthos_version": "1.5",
+      "status": "tracked",
+      "android_bulletin": "2023-01",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2023-02-01",
+      "date": "2023-02-01",
+      "earthos_version": "1.6",
+      "status": "tracked",
+      "android_bulletin": "2023-02",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2023-03-01",
+      "date": "2023-03-01",
+      "earthos_version": "1.7",
+      "status": "tracked",
+      "android_bulletin": "2023-03",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2023-04-01",
+      "date": "2023-04-01",
+      "earthos_version": "1.8",
+      "status": "tracked",
+      "android_bulletin": "2023-04",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2023-05-01",
+      "date": "2023-05-01",
+      "earthos_version": "1.9",
+      "status": "tracked",
+      "android_bulletin": "2023-05",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2023-06-01",
+      "date": "2023-06-01",
+      "earthos_version": "1.10",
+      "status": "tracked",
+      "android_bulletin": "2023-06",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2023-07-01",
+      "date": "2023-07-01",
+      "earthos_version": "1.11",
+      "status": "tracked",
+      "android_bulletin": "2023-07",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2023-08-01",
+      "date": "2023-08-01",
+      "earthos_version": "1.12",
+      "status": "tracked",
+      "android_bulletin": "2023-08",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2023-09-01",
+      "date": "2023-09-01",
+      "earthos_version": "1.13",
+      "status": "tracked",
+      "android_bulletin": "2023-09",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2023-10-01",
+      "date": "2023-10-01",
+      "earthos_version": "1.14",
+      "status": "tracked",
+      "android_bulletin": "2023-10",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2023-11-01",
+      "date": "2023-11-01",
+      "earthos_version": "1.15",
+      "status": "tracked",
+      "android_bulletin": "2023-11",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2023-12-01",
+      "date": "2023-12-01",
+      "earthos_version": "1.16",
+      "status": "tracked",
+      "android_bulletin": "2023-12",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2024-01-01",
+      "date": "2024-01-01",
+      "earthos_version": "1.17",
+      "status": "tracked",
+      "android_bulletin": "2024-01",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2024-02-01",
+      "date": "2024-02-01",
+      "earthos_version": "1.18",
+      "status": "tracked",
+      "android_bulletin": "2024-02",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2024-03-01",
+      "date": "2024-03-01",
+      "earthos_version": "1.19",
+      "status": "tracked",
+      "android_bulletin": "2024-03",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2024-04-01",
+      "date": "2024-04-01",
+      "earthos_version": "1.20",
+      "status": "tracked",
+      "android_bulletin": "2024-04",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2024-05-01",
+      "date": "2024-05-01",
+      "earthos_version": "1.21",
+      "status": "tracked",
+      "android_bulletin": "2024-05",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2024-06-01",
+      "date": "2024-06-01",
+      "earthos_version": "1.22",
+      "status": "tracked",
+      "android_bulletin": "2024-06",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2024-07-01",
+      "date": "2024-07-01",
+      "earthos_version": "1.23",
+      "status": "tracked",
+      "android_bulletin": "2024-07",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2024-08-01",
+      "date": "2024-08-01",
+      "earthos_version": "1.24",
+      "status": "tracked",
+      "android_bulletin": "2024-08",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2024-09-01",
+      "date": "2024-09-01",
+      "earthos_version": "1.25",
+      "status": "tracked",
+      "android_bulletin": "2024-09",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2024-10-01",
+      "date": "2024-10-01",
+      "earthos_version": "1.26",
+      "status": "tracked",
+      "android_bulletin": "2024-10",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2024-11-01",
+      "date": "2024-11-01",
+      "earthos_version": "1.27",
+      "status": "tracked",
+      "android_bulletin": "2024-11",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    },
+    {
+      "level": "2024-12-01",
+      "date": "2024-12-01",
+      "earthos_version": "1.28",
+      "status": "tracked",
+      "android_bulletin": "2024-12",
+      "notes": "AOSP monthly security bulletin merge (compile-only; not device-tested)"
+    }
   ]
 }

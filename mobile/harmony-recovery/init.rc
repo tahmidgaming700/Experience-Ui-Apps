@@ -1,43 +1,30 @@
+# Harmony Recovery init script.
+# Minimal recovery ramdisk init: mount the pseudo-filesystems, start ueventd so
+# /dev is populated, then hand control to the recovery binary.
+
 on early-init
     start ueventd
 
 on init
     export PATH /sbin:/system/bin
-    export ANDROID_ROOT /system
-    export ANDROID_DATA /data
-    export EXTERNAL_STORAGE /sdcard
-
     mkdir /tmp 0770 root root
-    mount tmpfs tmpfs /tmp mode=0755
-
-    mkdir /sdcard 0771 system system
-    mkdir /external_sd 0771 system system
-    mkdir /data 0771 system system
-    mkdir /cache 0770 system cache
-    mkdir /system 0755 root root
-
-    mount proc proc /proc nosuid nodev noexec
-    mount sysfs sysfs /sys nosuid nodev noexec
-    mount tmpfs tmpfs /dev mode=0755
-    mkdir /dev/pts 0755 root root
-    mount devpts devpts /dev/pts nosuid noexec
-
-on boot
-    start recovery
-    setprop sys.usb.configfs 0
+    mkdir /sideload 0755 root root
+    mount proc proc /proc
+    mount sysfs sysfs /sys
+    mount tmpfs tmpfs /tmp
+    mount devtmpfs devtmpfs /dev
 
 service ueventd /sbin/ueventd
-    class core
     critical
+    seclabel u:r:ueventd:s0
 
-service recovery /sbin/recovery
+service recovery /sbin/harmony-recovery
     class main
-    seclabel u:r:recovery:s0
+    oneshot
 
-service adbd /sbin/adbd --root_seclabel=u:r:su:s0 --device_banner=recovery
-    class main
+service adbd /sbin/adbd --root_seclinux=permissive
     disabled
-    seclabel u:r:su:s0
+    socket adbd stream 660 system system
 
-on property:sys.usb.ffs.ready=1
+on property:sys.usb.config=sideload
     start adbd
