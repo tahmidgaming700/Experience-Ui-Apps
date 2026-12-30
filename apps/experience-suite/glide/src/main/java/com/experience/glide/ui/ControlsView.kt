@@ -63,6 +63,7 @@ class ControlsView(context: Context) : ScrollView(context) {
     private fun addRow(tiles: List<Tile>) {
         // A divider rather than margins: it leaves no gap beside a hidden tile.
         val row = LinearLayout(context).apply {
+            isBaselineAligned = false // one- and two-line tiles sit level
             showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
             dividerDrawable = GradientDrawable().apply { setSize(context.dpi(10f), 0) }
         }
@@ -85,7 +86,10 @@ class ControlsView(context: Context) : ScrollView(context) {
     }
 
     fun hide(label: Int) {
-        states[label]?.visibility = View.GONE
+        val tile = states[label] ?: return
+        tile.visibility = View.GONE
+        val row = tile.parent as LinearLayout
+        if ((0 until row.childCount).all { row.getChildAt(it).visibility == View.GONE }) row.visibility = View.GONE
     }
 
     private fun style(button: Button, label: Int, checked: Boolean?) {

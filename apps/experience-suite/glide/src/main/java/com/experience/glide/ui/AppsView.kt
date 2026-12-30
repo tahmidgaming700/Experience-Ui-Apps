@@ -197,6 +197,9 @@ private class AppsList(context: Context, iconSize: Int, onOpen: (String) -> Unit
             MotionEvent.ACTION_MOVE -> {
                 tracker?.addMovement(event)
                 if (abs(event.y - downY) > slop && abs(event.y - downY) > abs(event.x - downX)) {
+                    // Scroll by what this event brought too; on a stuttering phone it can be the whole swipe.
+                    physics.dragBy(downY + (if (event.y > downY) slop else -slop) - event.y)
+                    apply()
                     lastY = event.y
                     return true
                 }

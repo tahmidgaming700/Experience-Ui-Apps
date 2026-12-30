@@ -126,6 +126,18 @@ class GlideActivityTest {
         assertEquals(0f, shell.position, 0f)
     }
 
+    /** A phone that stutters delivers a whole swipe as one late move, with no usable speed. */
+    @Test fun `a swipe that arrives in one piece still counts`() {
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int, y: Float, after: Long) =
+            MotionEvent.obtain(down, down + after, action, 540f, y, 0).also { shell.dispatchTouchEvent(it); it.recycle() }
+        send(MotionEvent.ACTION_DOWN, 1800f, 0)
+        send(MotionEvent.ACTION_MOVE, 1000f, 400)
+        send(MotionEvent.ACTION_UP, 1000f, 600)
+        settle()
+        assertEquals(1f, shell.position, 0f)
+    }
+
     @Test fun `a scrolled list scrolls back before the panel closes`() {
         shell.goTo(1)
         settle()

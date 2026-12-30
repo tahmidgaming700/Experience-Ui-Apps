@@ -122,6 +122,8 @@ class ShellView(context: Context, private val home: View, private val apps: Apps
                 val dy = event.y - downY
                 if (abs(dy) > slop && abs(dy) > abs(event.x - downX) && wants(dy)) {
                     startDrag(event)
+                    // Also moves by what this event brought: a stuttering phone sends a swipe in one piece.
+                    dragTo(event.y, downY + if (dy > 0) slop else -slop)
                     return true
                 }
             }
@@ -134,13 +136,9 @@ class ShellView(context: Context, private val home: View, private val apps: Apps
     override fun onTouchEvent(event: MotionEvent): Boolean {
         tracker?.addMovement(event)
         when (event.actionMasked) {
-            MotionEvent.ACTION_MOVE -> if (dragging) {
-                val next = position - (event.y - lastY) / span()
-                lastY = event.y
-                // One gesture moves one panel: it never runs from the apps through home to the controls.
-                apply(next.coerceIn(if (startPanel > 0) 0f else -1f, if (startPanel < 0) 0f else 1f))
-            }
+            MotionEvent.ACTION_MOVE -> if (dragging) dragTo(event.y, lastY)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
+                if (event.actionMasked == MotionEvent.ACTION_UP) dragTo(event.y, lastY)
                 tracker?.computeCurrentVelocity(1000)
                 val speed = -(tracker?.yVelocity ?: 0f)
                 end()
@@ -150,11 +148,19 @@ class ShellView(context: Context, private val home: View, private val apps: Apps
         return true
     }
 
-    /** The panel a released drag goes to: the way it was thrown, else the nearest. */
+    private fun dragTo(y: Float, from: Float) {
+        lastY = y
+        // One gesture moves one panel: it never runs from the apps through home to the controls.
+        apply((position - (y - from) / span()).coerceIn(if (startPanel > 0) 0f else -1f, if (startPanel < 0) 0f else 1f))
+    }
+
+    /** The panel a released drag goes to: the way it was thrown, else the next one after a quarter of the way. */
     private fun settle(speed: Float): Int = when {
         speed > flingSpeed -> if (position < 0f) 0 else 1
         speed < -flingSpeed -> if (position > 0f) 0 else -1
-        else -> Math.round(position)
+        position - startPanel > 0.25f -> startPanel + 1
+        position - startPanel < -0.25f -> startPanel - 1
+        else -> startPanel
     }.coerceIn(if (startPanel > 0) 0 else -1, if (startPanel < 0) 0 else 1)
 
     private fun startDrag(event: MotionEvent) {
