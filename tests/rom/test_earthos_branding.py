@@ -101,6 +101,9 @@ class TestHarmonyConfig:
     def test_base_android(self):
         assert self.cfg["base_android"] == 13
 
+    def test_base_rom_is_pixelos(self):
+        assert self.cfg["base_rom"] == "PixelOS"
+
     def test_boot_tested_false(self):
         assert self.cfg["boot_tested"] is False
 

@@ -1,6 +1,6 @@
 # EarthOS S — build.prop branding fragment
 # Merged into the ROM's system build.prop at build time by build_earthos.sh.
-# Manufacturer: Harmony. Base: Android 13 (API 33).
+# Manufacturer: Harmony. Base: PixelOS (Android 13, API 33).
 #
 # NOTE: This sets the real, lowest Android 13 security-patch date. It does
 # NOT spoof Play Integrity, fingerprints, or any attestation. boot_tested=false.
@@ -20,6 +20,7 @@ ro.build.version.security_patch=2022-08-01
 # ── EarthOS identity ─────────────────────────────────────────────
 ro.earthos.variant=S
 ro.earthos.version=1.0
+ro.earthos.base=PixelOS
 ro.harmony.codename=Genesis
 ro.harmony.manufacturer=Harmony
 

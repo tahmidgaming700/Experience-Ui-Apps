@@ -1,9 +1,9 @@
 # EarthOS S 1.0
 
-**Manufacturer:** Harmony · **Base:** Android 13 (API 33) · **Lowest security patch:** 2022-08-01
+**Manufacturer:** Harmony · **Base:** PixelOS (Android 13, API 33) · **Lowest security patch:** 2022-08-01
 
-EarthOS S is an Android 13 ROM under the **Harmony** manufacturer brand
-(hardware family codename *Genesis*). Release 1.0 establishes the branding,
+EarthOS S is an Android 13 ROM based on **PixelOS**, under the **Harmony**
+manufacturer brand (hardware family codename *Genesis*). Release 1.0 establishes the branding,
 the monthly security-patch pipeline, and the flashable-package build.
 
 ## What's in 1.0

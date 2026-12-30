@@ -4,6 +4,7 @@
   "variant": "S",
   "codename": "Genesis",
   "device": "earthos",
+  "base_rom": "PixelOS",
   "base_android": 13,
   "base_api_level": 33,
   "lowest_security_patch": "2022-08-01",
