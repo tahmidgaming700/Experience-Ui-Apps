@@ -604,8 +604,8 @@ jobs:
           retention-days: 14
 
   publish:
-    needs: [checks, initramfs-build, initramfs-test, kernel, qemu49, rootfs, boottest, zips, dfe]
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && needs.initramfs-test.result == 'success' && needs.qemu49.result == 'success' && needs.boottest.result == 'success' && needs.zips.result == 'success' && needs.dfe.result == 'success' }}
+    needs: [checks, initramfs-build, initramfs-test, kernel, qemu49, rootfs, boottest, zips, dfe, rootfs-plasma, zips-plasma]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && needs.initramfs-test.result == 'success' && needs.qemu49.result == 'success' && needs.boottest.result == 'success' && needs.zips.result == 'success' && needs.dfe.result == 'success' && needs.zips-plasma.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -662,12 +662,20 @@ jobs:
           path: ${{ env.WORK }}/art/y9os-rootfs
       - uses: actions/download-artifact@v4
         with:
+          name: y9os-rootfs-plasma
+          path: ${{ env.WORK }}/art/y9os-rootfs-plasma
+      - uses: actions/download-artifact@v4
+        with:
           name: y9os-boottest
           path: ${{ env.WORK }}/art/y9os-boottest
       - uses: actions/download-artifact@v4
         with:
           name: y9os-zips
           path: ${{ env.WORK }}/art/y9os-zips
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-zips-plasma
+          path: ${{ env.WORK }}/art/y9os-zips-plasma
       - uses: actions/download-artifact@v4
         with:
           name: y9os-dfe
@@ -677,6 +685,7 @@ jobs:
         run: |
           set -euo pipefail
           rm -f "$WORK/art/y9os-rootfs/rootfs.img.zst" "$WORK/art/y9os-rootfs/home.img.zst"
+          rm -f "$WORK/art/y9os-rootfs-plasma/rootfs.img.zst" "$WORK/art/y9os-rootfs-plasma/home.img.zst"
           df -h /mnt
 
       - name: Sources (kernel tarball checked against kernel.lock, startup code, system; SOURCES.txt lists every package)
@@ -760,3 +769,141 @@ jobs:
           bash scripts/ci/publish-assets-addonly.sh "$TAG" \
             "Altura OS Mobile for Huawei Y9 2019 $VERSION (experimental, not tested on a phone)" \
             "$RUNNER_TEMP/notes.md" "$WORK/release"
+
+      - name: Attach the Plasma Mobile edition zips (real build; add-only, checksummed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          pdir="$WORK/art/y9os-zips-plasma"
+          # the real plasma install/part/to-android/to-altura/remove zips + their manifest
+          ( cd "$pdir" && sha256sum AlturaOS-Mobile-Y9-1.0-plasma-*.zip zips.json > SHA256SUMS-plasma )
+          ( cd "$pdir" && sha256sum -c SHA256SUMS-plasma )
+          # plasma zip names are space-free, so word-splitting the glob is safe
+          files=$(ls "$pdir"/AlturaOS-Mobile-Y9-1.0-plasma-*.zip)
+          # shellcheck disable=SC2086
+          gh release upload "$TAG" $files "$pdir/zips.json" "$pdir/SHA256SUMS-plasma" --clobber
+          echo "attached Plasma Mobile edition zips to $TAG"
+
+  # Plasma Mobile edition — the same real mmdebstrap build as `rootfs`, with
+  # ALTURA_EDITION=plasma. Phosh stays the primary (boot-tested) edition; this adds the
+  # second real image. Not booted on a phone (boot_tested=false).
+  rootfs-plasma:
+    needs: checks
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Disk space and tools
+        run: |
+          set -euo pipefail
+          df -h / "$RUNNER_TEMP"
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mmdebstrap e2fsprogs zstd dpkg-dev gpgv gpg curl python3 make \
+            shellcheck > /dev/null
+          mmdebstrap --version
+          df -h / "$RUNNER_TEMP"
+
+      - name: Root file system (Plasma Mobile edition; Droidian snapshot pinned)
+        run: |
+          set -euo pipefail
+          sudo env ALTURA_EDITION=plasma bash scripts/y9-os/build-rootfs.sh \
+            "$RUNNER_TEMP/y9os-tree" "$RUNNER_TEMP/y9os-rootfs"
+          df -h / "$RUNNER_TEMP"
+
+      - name: rootfs.img and home.img (sparse), checks with the images, zstd
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/y9os-rootfs"
+          img="$RUNNER_TEMP/y9os-img"
+          sudo bash scripts/y9-os/make-rootfs-image.sh "$RUNNER_TEMP/y9os-tree" "$img"
+          sudo python3 scripts/y9-os/check-rootfs.py --root "$RUNNER_TEMP/y9os-tree" \
+            --image "$img/rootfs.img" --home "$img/home.img" --resolution "$out/resolution.json" \
+            --out "$out/rootfs-check.json"
+          sudo rm -rf "$RUNNER_TEMP/y9os-tree"
+          sudo mv "$img/rootfs.img.zst" "$img/home.img.zst" "$img/rootfs-image.json" "$out/"
+          sudo rm -rf "$img"
+          sudo chown -R "$(id -u):$(id -g)" "$out"
+          for f in rootfs.img.zst home.img.zst rootfs-packages.txt rootfs-debs.sha256 rootfs-check.json; do
+            test -s "$out/$f" || { echo "::error::$f missing"; exit 1; }
+          done
+          ls -l "$out"
+          df -h / "$RUNNER_TEMP"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: y9os-rootfs-plasma
+          path: |
+            ${{ runner.temp }}/y9os-rootfs/rootfs.img.zst
+            ${{ runner.temp }}/y9os-rootfs/home.img.zst
+            ${{ runner.temp }}/y9os-rootfs/rootfs-packages.txt
+            ${{ runner.temp }}/y9os-rootfs/rootfs-debs.sha256
+            ${{ runner.temp }}/y9os-rootfs/rootfs-check.json
+            ${{ runner.temp }}/y9os-rootfs/rootfs-image.json
+            ${{ runner.temp }}/y9os-rootfs/resolution.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  zips-plasma:
+    needs: [kernel, rootfs-plasma]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      WORK: /mnt/y9os
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Disk space and tools
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo mkdir -p "$WORK" && sudo chown -R "$(id -u):$(id -g)" "$WORK"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zstd zip unzip shellcheck busybox-static python3 > /dev/null
+          df -h / /mnt
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-kernel
+          path: ${{ env.WORK }}/kernel
+      - uses: actions/download-artifact@v4
+        with:
+          name: y9os-rootfs-plasma
+          path: ${{ env.WORK }}/rootfs
+
+      - name: Zips (Plasma Mobile edition; deterministic, 128 MiB pieces, every file < 2 GiB)
+        run: |
+          set -euo pipefail
+          zstd -d --rm --sparse "$WORK/rootfs/rootfs.img.zst"
+          zstd -d --rm --sparse "$WORK/rootfs/home.img.zst"
+          out="$WORK/zips"
+          python3 scripts/y9-os/make-zips.py --kernel "$WORK/kernel/$Y9OS_NAME-kernel.img" \
+            --rootfs "$WORK/rootfs/rootfs.img" --home "$WORK/rootfs/home.img" --out "$out" --version 1.0-plasma
+          rm -f "$WORK/rootfs/rootfs.img" "$WORK/rootfs/home.img"
+          cp mobile/y9-os/pc/altura-y9-pc.sh "$out/altura-y9-pc.sh"
+          ls -l "$out"
+          df -h /mnt
+
+      - name: Installer gate (static checks on the built zips; name-agnostic via zips.json)
+        run: |
+          set -euo pipefail
+          out="$WORK/zips"
+          bash mobile/y9-os/installer/check-installer.sh "$out" | tee "$RUNNER_TEMP/installer-gate-plasma.txt"
+          mv "$RUNNER_TEMP/installer-gate-plasma.txt" "$out/installer-gate.txt"
+          for z in install to-android to-altura remove; do
+            test -s "$out/AlturaOS-Mobile-Y9-1.0-plasma-$z.zip" || { echo "::error::plasma $z zip missing"; exit 1; }
+          done
+          compgen -G "$out/AlturaOS-Mobile-Y9-1.0-plasma-rootfs-part*.zip" > /dev/null || { echo "::error::no plasma rootfs part zips"; exit 1; }
+          find "$out" -type f -size +2047M -print -exec false {} + || { echo "::error::a file is 2 GiB or larger"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: y9os-zips-plasma
+          path: ${{ env.WORK }}/zips/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7

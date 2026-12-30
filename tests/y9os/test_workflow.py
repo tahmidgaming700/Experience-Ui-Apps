@@ -34,10 +34,13 @@ NEEDS = {
     "boottest": {"rootfs", "initramfs-build", "initramfs-test", "qemu49"},
     "zips": {"kernel", "rootfs"},
     "dfe": {"checks"},
+    # Plasma Mobile edition: the same real mmdebstrap build as rootfs, ALTURA_EDITION=plasma
+    "rootfs-plasma": {"checks"},
+    "zips-plasma": {"kernel", "rootfs-plasma"},
     "publish": {"checks", "initramfs-build", "initramfs-test", "kernel", "qemu49", "rootfs",
-                "boottest", "zips", "dfe"},
+                "boottest", "zips", "dfe", "rootfs-plasma", "zips-plasma"},
 }
-ARM_JOBS = {"rootfs", "boottest"}
+ARM_JOBS = {"rootfs", "boottest", "rootfs-plasma"}
 ARTIFACTS = {  # design 4.9 (producer job -> artifact name), plus the disable-encryption check report
     "initramfs-build": "y9os-initramfs",
     "initramfs-test": "y9os-initramfs-test",
@@ -47,6 +50,8 @@ ARTIFACTS = {  # design 4.9 (producer job -> artifact name), plus the disable-en
     "boottest": "y9os-boottest",
     "zips": "y9os-zips",
     "dfe": "y9os-dfe",
+    "rootfs-plasma": "y9os-rootfs-plasma",
+    "zips-plasma": "y9os-zips-plasma",
 }
 TITLE = "Altura OS Mobile for Huawei Y9 2019 $VERSION (experimental, not tested on a phone)"
 
@@ -181,6 +186,23 @@ class Workflow(unittest.TestCase):
         pub = self.runs("publish")
         self.assertIn("scripts/y9-os/fetch-sources.sh", pub)
         self.assertIn("scripts/y9-os/release_assets.py", pub)
+
+    def test_plasma_edition_wiring(self):
+        # rootfs-plasma is the same real mmdebstrap build with ALTURA_EDITION=plasma
+        rp = self.runs("rootfs-plasma")
+        self.assertIn("ALTURA_EDITION=plasma", rp)
+        self.assertIn("scripts/y9-os/build-rootfs.sh", rp)
+        self.assertIn("scripts/y9-os/make-rootfs-image.sh", rp)
+        # zips-plasma packs the real plasma images and runs the (name-agnostic) installer gate
+        zp = self.runs("zips-plasma")
+        self.assertIn("scripts/y9-os/make-zips.py", zp)
+        self.assertIn("--version 1.0-plasma", zp)
+        self.assertIn("mobile/y9-os/installer/check-installer.sh", zp)
+        # publish attaches the real plasma zips (checksummed) to the same release
+        pub = self.runs("publish")
+        self.assertIn("y9os-zips-plasma", pub)
+        self.assertIn("SHA256SUMS-plasma", pub)
+        self.assertIn('gh release upload "$TAG"', pub)
 
     def test_initramfs_scenarios_all_required(self):
         run = self.runs("initramfs-test")
