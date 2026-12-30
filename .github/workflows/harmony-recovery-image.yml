@@ -33,8 +33,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Build the aarch64 userspace (busybox + ext4/f2fs makers) the ramdisk bundles so
+  # dd/gzip/unzip/mount/mkfs actually run on-device. Native arm64 Alpine container.
+  tools:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build static aarch64 userspace (Alpine arm64)
+        run: |
+          mkdir -p userspace
+          docker run --rm -v "$PWD:/repo:ro" -v "$PWD/userspace:/out" alpine:3.20 \
+            sh /repo/mobile/harmony-recovery/tools/build-userspace.sh /out
+          echo "--- userspace tools.json ---"; cat userspace/tools.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harmony-userspace
+          path: userspace/
+
   build:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    needs: tools
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +63,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu cpio gzip python3
 
+      - name: Download userspace tools
+        uses: actions/download-artifact@v4
+        with:
+          name: harmony-userspace
+          path: userspace
+
       - name: Build recovery binaries + init
         run: make -C mobile/harmony-recovery all
 
@@ -52,16 +77,18 @@ jobs:
           python3 -I scripts/twrp/jkm_stock.py fetch stock
           ls -la stock/
 
-      - name: "Pack Harmony ramdisks (complete rootfs - init + binary + fstab)"
+      - name: "Pack Harmony ramdisks (rinit + binary + fstab + real userspace)"
         run: |
+          chmod +x userspace/busybox userspace/sbin/* 2>/dev/null || true
           bash mobile/harmony-recovery/tools/pack-ramdisk.sh \
             mobile/harmony-recovery/build/harmony-recovery \
             mobile/harmony-recovery/fstab.jkm-lx2 \
-            hr-ramdisk.cpio.gz mobile/harmony-recovery/build/rinit
+            hr-ramdisk.cpio.gz mobile/harmony-recovery/build/rinit userspace
           bash mobile/harmony-recovery/tools/pack-ramdisk.sh \
             mobile/harmony-recovery/build/harmony-inetrec \
             mobile/harmony-recovery/fstab.jkm-lx2 \
-            hi-ramdisk.cpio.gz mobile/harmony-recovery/build/rinit
+            hi-ramdisk.cpio.gz mobile/harmony-recovery/build/rinit userspace
+          echo "ramdisk sizes:"; ls -la hr-ramdisk.cpio.gz hi-ramdisk.cpio.gz
 
       - name: Trim stock image to payload (drop Huawei signature block)
         run: |

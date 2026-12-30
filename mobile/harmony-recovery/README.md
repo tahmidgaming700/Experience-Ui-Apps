@@ -81,6 +81,37 @@ Reboot, Install package (signed ZIP), Flash signed image to partition, Wipe
 data / factory reset, Wipe cache, Backup partitions, Restore partitions, Apply
 update from ADB, Power off.
 
+## Userspace (bundled tools)
+
+The recovery C code runs the real work by calling external programs — `dd | gzip`
+for backup/restore, `unzip` plus the shell that runs `META-INF/.../update-binary`
+for ZIP install, and `mkfs.ext4` / `mkfs.f2fs` / `mkfs.vfat` for format. A ramdisk
+with only the recovery binary would hit *"command not found"* for all of those, so
+the image bundles a real aarch64 userspace, built by `tools/build-userspace.sh` in
+an Alpine arm64 container and wired in by `tools/pack-ramdisk.sh`:
+
+| Bundled | From | Gives |
+|---------|------|-------|
+| `/sbin/busybox` (fully static) | Alpine `busybox-static` | `sh`, `dd`, `gzip`/`gunzip`/`zcat`, `unzip`, `mount`/`umount`, `mkfs.vfat`, `blkid`, coreutils, `reboot`/`poweroff` |
+| `/bin/sh`, `/sbin/sh` → busybox | — | C `system()` execs `/bin/sh`; without this nothing runs |
+| `/sbin/mke2fs`, `/sbin/mkfs.ext4` | Alpine `e2fsprogs` | format ext4 (`/system`, `/cache`) |
+| `/sbin/mkfs.f2fs` | Alpine `f2fs-tools` | format f2fs (`/data`) |
+| `/lib/ld-musl-aarch64.so.1` + closure | — | loader/libs for the two musl `mkfs` tools |
+
+Provenance (package versions + every file's sha256) is written to
+`/etc/userspace-tools.json`. busybox is fully static; the two `mkfs` tools are
+musl-dynamic and ship with their lib closure.
+
+**Not yet bundled: `adbd`.** There is no clean static aarch64 `adbd` to pin, so
+**ADB sideload is wired in the code but will not run until an `adbd` binary is
+added** — this is stated here rather than faked.
+
+With the userspace in place, backup, restore, signed-image flash, ZIP install,
+mount and ext4/f2fs/vfat format have the programs they call. **This still has not
+been booted on a device** (`boot_tested=false`): bundling the tools makes the
+features *able* to run; it does not prove the ramdisk boots or that each operation
+succeeds on the real hardware.
+
 ## Safety
 
 `src/volumes.c` keeps a never-touch list (`xloader`, `fastboot`, `oeminfo`,
