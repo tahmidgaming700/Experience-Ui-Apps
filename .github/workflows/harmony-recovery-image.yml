@@ -1,0 +1,79 @@
+name: Harmony Recovery flashable image (JKM-LX2)
+
+# Builds real flashable recovery_ramdisk / erecovery_ramdisk images for the
+# Huawei Y9 2019 (JKM-LX2) the SAME way Internet Recovery / ExperienceTWRP are
+# built: fetch the stock recovery boot image from Huawei's CDN, swap in the
+# Harmony Recovery ramdisk (keeping the stock kernel + v0 header via
+# scripts/twrp/bootimg_v0.py), size-check against the stock partition table, and
+# attach harmony-recovery.img / harmony-inetrec.img to the releases.
+#
+# NOT boot-tested on a device (boot_tested=false). Flashing erecovery_ramdisk is
+# the owner's deliberate signed dev operation (fastboot refuses that partition).
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload the .img files to the recovery releases"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: harmony-recovery-image
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu cpio gzip python3
+
+      - name: Build recovery binaries + init
+        run: make -C mobile/harmony-recovery all
+
+      - name: Fetch stock JKM-LX2 recovery firmware (Huawei CDN, sha256-pinned)
+        run: |
+          python3 -I scripts/twrp/jkm_stock.py fetch stock
+          ls -la stock/
+
+      - name: Pack Harmony ramdisks (complete rootfs: init + binary + fstab)
+        run: |
+          bash mobile/harmony-recovery/tools/pack-ramdisk.sh \
+            mobile/harmony-recovery/build/harmony-recovery \
+            mobile/harmony-recovery/fstab.jkm-lx2 \
+            hr-ramdisk.cpio.gz mobile/harmony-recovery/build/rinit
+          bash mobile/harmony-recovery/tools/pack-ramdisk.sh \
+            mobile/harmony-recovery/build/harmony-inetrec \
+            mobile/harmony-recovery/fstab.jkm-lx2 \
+            hi-ramdisk.cpio.gz mobile/harmony-recovery/build/rinit
+
+      - name: Repack into the stock recovery boot image (keep stock kernel + header)
+        run: |
+          python3 scripts/twrp/bootimg_v0.py repack stock/RECOVERY_RAMDISK.img hr-ramdisk.cpio.gz harmony-recovery.img
+          python3 scripts/twrp/bootimg_v0.py repack stock/RECOVERY_RAMDISK.img hi-ramdisk.cpio.gz harmony-inetrec.img
+
+      - name: Size + header checks vs stock partition table
+        run: |
+          for p in recovery_ramdisk erecovery_ramdisk; do
+            echo "== $p =="
+            python3 -I scripts/twrp/jkm_stock.py check harmony-recovery.img stock/stock.json --partition "$p"
+            python3 -I scripts/twrp/jkm_stock.py check harmony-inetrec.img  stock/stock.json --partition "$p"
+          done
+
+      - name: Attach to releases
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload harmony-recovery-2.0 harmony-recovery.img --clobber
+          gh release upload harmony-internet-recovery-1.0 harmony-inetrec.img --clobber
+          echo "Attached harmony-recovery.img and harmony-inetrec.img."
