@@ -118,7 +118,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build stub flashable package
-        run: bash scripts/rom/build_earthos.sh --patch-level 2022-08-01 --out out
+        run: bash scripts/rom/build_earthos.sh --patch-level 2022-08-01 --out "$PWD/out"
       - name: Publish / attach
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
