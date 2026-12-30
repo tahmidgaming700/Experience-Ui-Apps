@@ -131,12 +131,7 @@ jobs:
             echo "Release $TAG already exists, skipping"
             exit 0
           fi
-          ARGS=(
-            "$TAG"
-            --title "Harmony Recovery ${{ inputs.version }}"
-            --target "${{ github.sha }}"
-            --notes "$(cat <<'NOTES'
-          ## Harmony Recovery ${{ inputs.version }} — Custom Android Recovery
+          BODY="## Harmony Recovery ${{ inputs.version }} — Custom Android Recovery
 
           A custom Android recovery built from scratch (not TWRP).
 
@@ -153,9 +148,13 @@ jobs:
 
           ### Target
           - Architecture: aarch64 (ARM64)
-          - Toolchain: aarch64-linux-gnu-gcc, static linking
-          NOTES
-          )"
+          - Toolchain: aarch64-linux-gnu-gcc, static linking"
+          ARGS=(
+            "$TAG"
+            --title "Harmony Recovery ${{ inputs.version }}"
+            --target "${{ github.sha }}"
+            --notes "$BODY"
+          )
           for f in release-assets/*; do
             [ -f "$f" ] && ARGS+=("$f")
           done
@@ -219,27 +218,26 @@ jobs:
             echo "Release $TAG already exists, skipping"
             exit 0
           fi
-          ARGS=(
-            "$TAG"
-            --title "EarthOS SU Integration ${{ inputs.version }}"
-            --target "${{ github.sha }}"
-            --notes "$(cat <<'NOTES'
-          ## EarthOS SU Integration ${{ inputs.version }}
+          BODY="## EarthOS SU Integration ${{ inputs.version }}
 
           Custom su binary for PixelOS 12 and PixelOS 13 builds.
 
           ### Features
           - Custom su binary with UID checking and logging
-          - SELinux policy module (`superuser-policy.te`)
+          - SELinux policy module (superuser-policy.te)
           - Per-ROM configuration (pixelos12.conf, pixelos13.conf)
           - Installer script for automated integration
           - Cross-compiled for aarch64, statically linked
 
           ### Supported ROMs
           - PixelOS 12 (Android 12)
-          - PixelOS 13 (Android 13)
-          NOTES
-          )"
+          - PixelOS 13 (Android 13)"
+          ARGS=(
+            "$TAG"
+            --title "EarthOS SU Integration ${{ inputs.version }}"
+            --target "${{ github.sha }}"
+            --notes "$BODY"
+          )
           for f in release-assets/*; do
             [ -f "$f" ] && ARGS+=("$f")
           done
