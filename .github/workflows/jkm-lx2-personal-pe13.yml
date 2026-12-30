@@ -10,7 +10,7 @@ name: JKM-LX2 personal build - Pixel Experience 13 (keeps data)
 # What it builds (docs/releases/jkm-lx2-personal-pe13.md):
 #   * system.img: ponces' Pixel Experience 13 slim GSI (treble_build_pe v2023.09.14, the last PE 13
 #     build), SHA-256 pinned, with NOTHING added (no Experience apps, overlays, properties or
-#     phh-su). Only what the 2,508,193,792-byte system partition needs is removed
+#     phh-su). Only what the original 2,508,193,792-byte system partition needed is removed
 #     (scripts/gsi/devices/jkm-lx2/remove-pe13.txt: VNDK v29-v32 and the touch gestures app), then
 #     deduplicated and fitted with at least 48 MiB free (fit-device-image.py --pure-base).
 #     verify-system-image.py --base-profile pe13-pure --base-image checks that every other path of
@@ -53,12 +53,16 @@ on:
           - "beta"
           - "stable"
         default: "stable and beta"
+      su:
+        description: "Add phh su (root) - a SEPARATE release family (tag jkm-lx2-personal-pe13-su*); the zip ships the same PE 13 image with phh-su integrated"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: jkm-lx2-personal-pe13
+  group: jkm-lx2-personal-pe13${{ inputs.su && '-su' || '' }}
   cancel-in-progress: false
 
 env:
@@ -67,10 +71,17 @@ env:
   PE_BYTES: "1055338332"
   PE_SHA256: 61ad25bcbb451214983284ff88c1fb7289314b36c5d7881fdf2d1ec2d4a03067
   SECURITY_PATCH: "2023-08-05"
-  PARTITION_BYTES: "2508193792"
+  # The owner's JKM-LX2 system partition, REPARTITIONED (stock: 2508193792 bytes, which cannot
+  # install this build). The image is exactly this size; the zip holds it as 128 MiB pieces.
+  PARTITION_BYTES: "22573744128"
   MIN_FREE_MB: "48"
-  NAME: ExperienceUpdate-jkm-lx2-pe13-personal
-  DOC: docs/releases/jkm-lx2-personal-pe13.md
+  # su (input): same PE 13 image with phh-su (root) added, a separate release family. The plain
+  # build and the su build never share a tag, name, doc or OTA version string.
+  SU: ${{ inputs.su && 'true' || 'false' }}
+  TAG: ${{ inputs.su && inputs.tag == 'jkm-lx2-personal-pe13' && 'jkm-lx2-personal-pe13-su' || inputs.tag }}
+  NAME: ${{ inputs.su && 'ExperienceUpdate-jkm-lx2-pe13-su-personal' || 'ExperienceUpdate-jkm-lx2-pe13-personal' }}
+  DOC: ${{ inputs.su && 'docs/releases/jkm-lx2-personal-pe13-su.md' || 'docs/releases/jkm-lx2-personal-pe13.md' }}
+  MANIFEST_VERSION: ${{ inputs.su && 'Pixel Experience 13 (phh su)' || 'Pixel Experience 13' }}
   OTA_MANIFEST: pixel-experience-jkm-lx2.json
   WORK: /mnt/jkm-pe13
 
@@ -78,15 +89,19 @@ jobs:
   build:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
-      - name: Release tag is this build's own personal tag (jkm-lx2-personal-pe13*)
-        env:
-          TAG: ${{ inputs.tag }}
+      - name: Release tag is this build's own personal tag (jkm-lx2-personal-pe13*; plain and su are separate families)
         run: |
           # publish-release.sh deletes every asset of the release that is not in this build's
-          # assets: a reused tag such as "ota" or "experience-ui-2.0-jkm-lx2" would wipe it.
-          [[ "$TAG" =~ ^jkm-lx2-personal-pe13([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-personal-pe13 or jkm-lx2-personal-pe13.<suffix> / -<suffix> (got '$TAG'): another build's release would lose its zip"; exit 1; }
+          # assets: a reused tag such as "ota" or "experience-ui-2.0-jkm-lx2" would wipe it. The
+          # plain build and the su build are separate families, so neither can take the other's release.
+          if [[ "$SU" == true ]]; then
+            [[ "$TAG" =~ ^jkm-lx2-personal-pe13-su([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::with su the tag must be jkm-lx2-personal-pe13-su or -su.<suffix> / -<suffix> (got '$TAG'): the plain build's release would lose its zip"; exit 1; }
+          else
+            [[ "$TAG" =~ ^jkm-lx2-personal-pe13([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-personal-pe13 or jkm-lx2-personal-pe13.<suffix> / -<suffix> (got '$TAG'): another build's release would lose its zip"; exit 1; }
+            [[ ! "$TAG" =~ ^jkm-lx2-personal-pe13-su([.-]|$) ]] || { echo "::error::$TAG is the su build's tag family: dispatch with su, or use another tag"; exit 1; }
+          fi
 
       - uses: actions/checkout@v5
 
@@ -96,6 +111,10 @@ jobs:
           sudo apt-get install -y -qq e2fsprogs xz-utils libext2fs-dev comerr-dev gcc unzip shellcheck > /dev/null
           sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
           df -h /mnt
+          # The fitted image is a sparse 22 GB file (about 2.5 GB of it allocated): the base, the
+          # image, the trees verify-system-image.py compares, the zip and its signed copy need
+          # roughly 14 GB here (the fitted image's unused 20 GB are never allocated).
+          (( $(df --output=avail -B1G "$WORK" | tail -1) >= 18 )) || { echo "::error::less than 18 GB free in $WORK"; exit 1; }
 
       - name: Download and verify the Pixel Experience 13 base (size and SHA-256 pinned)
         run: |
@@ -149,6 +168,19 @@ jobs:
           python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["free_bytes"] >= int(sys.argv[2]) << 20, m["free_bytes"]' "$m" "$MIN_FREE_MB"
           rm -f "$WORK/pe.img"
 
+      # The pure image is verified ABOVE first; phh-su is then added as an explicit, pinned change
+      # on top (scripts/gsi/phh-su). The ext4 image has >= MIN_FREE_MB free, so adding the su files
+      # does not change its byte size (still PARTITION_BYTES). No attestation/SafetyNet spoofing.
+      - name: Add phh su (root)
+        if: ${{ inputs.su }}
+        run: |
+          set -euo pipefail
+          python3 -I scripts/gsi/add-phh-su.py apply --image "$WORK/out/system.img" \
+            --repack-manifest "$WORK/out/repack-manifest.json"
+          python3 -I scripts/gsi/add-phh-su.py verify --image "$WORK/out/system.img"
+          test "$(stat -c %s "$WORK/out/system.img")" = "$PARTITION_BYTES"
+          e2fsck -fn "$WORK/out/system.img"
+
       - name: Build the TWRP zip (AOSP test key)
         run: |
           set -euo pipefail
@@ -160,8 +192,8 @@ jobs:
           openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
             -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
           python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
-            --out "$WORK/zip" --name "$NAME" --title "Pixel Experience 13 (keeps data)" \
-            --update-binary scripts/gsi/devices/jkm-lx2/update-binary-pe13 \
+            --out "$WORK/zip" --name "$NAME" --title "${{ inputs.su && 'Pixel Experience 13 + phh su (root, keeps data)' || 'Pixel Experience 13 (keeps data)' }}" \
+            --update-binary scripts/gsi/devices/jkm-lx2/update-binary-pe13 --split-mib 128 \
             --readme scripts/gsi/devices/jkm-lx2/README-pe13.txt \
             --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
             --manifest "$WORK/out/repack-manifest.json"
@@ -254,8 +286,8 @@ jobs:
           notes += f"- Build number (for the updater only; not written into the image): `{m['build_number']}`\n"
           notes += f"- Base: `{m['base_image']}` (SHA-256 `{m['base_image_sha256']}`), unmodified except the removals below\n"
           notes += f"- Fingerprint (the base's, unchanged): `{m['base_fingerprint']}`; security patch `{m['security_patch']}`\n"
-          notes += f"- system.img: {m['image_bytes']:,} bytes = the JKM-LX2 system partition; {m['free_bytes'] / 2**20:.1f} MiB free; SHA-256 `{m['image_sha256']}`\n"
-          notes += "- Removed to fit this phone:\n"
+          notes += f"- system.img: {m['image_bytes']:,} bytes = the repartitioned JKM-LX2 system partition (stock JKM-LX2: 2,508,193,792 bytes, cannot install it); {m['free_bytes'] / 2**20:.1f} MiB free; SHA-256 `{m['image_sha256']}` (in the zip as system.img.000 ... pieces)\n"
+          notes += "- Removed (the list made to fit the stock 2,508,193,792-byte partition, kept as it was):\n"
           for r in m.get("removed_for_device", []):
               notes += f"  - `{r['path']}` ({r['bytes'] / 2**20:.1f} MiB): {reasons.get(r['path']) or vndk}\n"
           hooks = v.get("info", {}).get("base_identity_hooks") or {}
@@ -295,7 +327,7 @@ jobs:
           base=(--base-manifest "live/$OTA_MANIFEST")
           # boot_tested stays false: make-pe-manifest.py writes true only with --boot-tested.
           python3 -I scripts/rom/make-pe-manifest.py --file "$zip" --url "$url" --channels "$channels" \
-            --version "Pixel Experience 13" --android-version 13 --sdk 33 --build-number "$bn" \
+            --version "$MANIFEST_VERSION" --android-version 13 --sdk 33 --build-number "$bn" \
             --changelog "$(cat changelog.txt)" --data keep --from-sdk 32,33 --not-from-experience-ui --build-prop assets/system-build.prop \
             --extra-flash "The zip does not restart the phone: when the recovery says Done, tap Reboot system now. If Android 13 then keeps restarting: recovery > Factory data reset (erases the phone) > Reboot system now." \
             "${base[@]}" --out "$OTA_MANIFEST"
@@ -332,7 +364,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          title="Personal build for the owner's Huawei Y9 2019 (JKM-LX2): Pixel Experience 13 - keeps data - not boot-tested (pre-release)"
+          if [[ "$SU" == true ]]; then
+            title="Personal build for the owner's Huawei Y9 2019 (JKM-LX2): Pixel Experience 13 with phh su (root) - keeps data - not boot-tested (pre-release)"
+          else
+            title="Personal build for the owner's Huawei Y9 2019 (JKM-LX2): Pixel Experience 13 - keeps data - not boot-tested (pre-release)"
+          fi
           # publish-release.sh deletes every asset of an existing release that is not in this build:
           # never let it remove another build's zip (manifest entries may point at it).
           err="$(mktemp)"
