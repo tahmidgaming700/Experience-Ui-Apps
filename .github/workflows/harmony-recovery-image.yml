@@ -63,6 +63,13 @@ jobs:
             mobile/harmony-recovery/fstab.jkm-lx2 \
             hi-ramdisk.cpio.gz mobile/harmony-recovery/build/rinit
 
+      - name: Trim stock image to payload (drop Huawei signature block)
+        run: |
+          END=$(python3 scripts/twrp/bootimg_v0.py info stock/RECOVERY_RAMDISK.img | sed -n 's/.*payload_end=\([0-9]*\).*/\1/p')
+          echo "payload_end=$END (was $(stat -c%s stock/RECOVERY_RAMDISK.img) bytes)"
+          [ -n "$END" ] || { echo "could not read payload_end"; exit 1; }
+          truncate -s "$END" stock/RECOVERY_RAMDISK.img
+
       - name: Repack into the stock recovery boot image (keep stock kernel + header)
         run: |
           python3 scripts/twrp/bootimg_v0.py repack stock/RECOVERY_RAMDISK.img hr-ramdisk.cpio.gz harmony-recovery.img
