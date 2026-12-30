@@ -1,0 +1,285 @@
+name: EarthOS S Full Release Suite
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version (e.g. 1.0)"
+        required: true
+        default: "1.0"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Run EarthOS tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install pytest Pillow jsonschema
+
+      - name: Run EarthOS test suite
+        run: |
+          python -m pytest \
+            tests/rom/test_earthos_branding.py \
+            tests/rom/test_dualboot.py \
+            tests/rom/test_su_integration.py \
+            tests/desktopos/test_bootloader.py \
+            tests/desktopos/test_root_updater.py \
+            tests/y9kernel/test_harmony_recovery.py \
+            -q --tb=short
+
+  release-desktop:
+    name: Release EarthOS S Desktop
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="earthos-s-desktop-${{ inputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, skipping"
+            exit 0
+          fi
+          gh release create "$TAG" \
+            --title "EarthOS S Desktop ${{ inputs.version }}" \
+            --target "${{ github.sha }}" \
+            --notes "$(cat <<'NOTES'
+          ## EarthOS S Desktop ${{ inputs.version }}
+
+          Rebranded from Experience Desktop OS. Based on BlissOS 16.9.7 FOSS (Android 13, x86_64).
+
+          ### What's New
+          - Full rebrand: Experience Desktop OS → EarthOS S Desktop
+          - KernelSU root-based system updater integration
+          - Updated boot configs, scripts, and build pipeline
+          - ISO naming: `EarthOSDesktop-<version>-x86_64.iso`
+
+          ### Build
+          - **Base:** BlissOS 16.9.7 FOSS (Android 13, x86_64)
+          - **Root:** KernelSU (CONFIG_KSU=y)
+          - **Bootloader:** Harmony Boot (custom UEFI, replaces GRUB)
+          NOTES
+          )"
+
+  release-bootloader:
+    name: Release Harmony Boot
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="harmony-boot-${{ inputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, skipping"
+            exit 0
+          fi
+          gh release create "$TAG" \
+            --title "Harmony Boot ${{ inputs.version }}" \
+            --target "${{ github.sha }}" \
+            --notes "$(cat <<'NOTES'
+          ## Harmony Boot ${{ inputs.version }} — Custom UEFI Bootloader
+
+          A custom UEFI bootloader replacing GRUB for EarthOS S Desktop and Altura OS.
+
+          ### Features
+          - Gradient background with rounded-rect card menu
+          - Keyboard navigation (arrow keys, Enter, Escape)
+          - Auto-boot countdown with configurable timeout
+          - Config file parser (`boot.cfg`)
+          - Supports: kernel boot, chainload, reboot, power off, firmware setup
+          - Embedded bitmap font rendering
+          - Built with gnu-efi
+
+          ### Configs Included
+          - `desktop-os/bootloader/boot.cfg` — EarthOS S Desktop (8 entries)
+          - `altura/bootloader/boot.cfg` — Altura OS Linux (6 entries)
+          NOTES
+          )"
+
+  release-recovery:
+    name: Release Harmony Recovery
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package recovery
+        run: |
+          mkdir -p release-assets
+          if [ -f mobile/harmony-recovery/build/harmony-recovery ]; then
+            cp mobile/harmony-recovery/build/harmony-recovery release-assets/
+          fi
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="harmony-recovery-${{ inputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, skipping"
+            exit 0
+          fi
+          ARGS=(
+            "$TAG"
+            --title "Harmony Recovery ${{ inputs.version }}"
+            --target "${{ github.sha }}"
+            --notes "$(cat <<'NOTES'
+          ## Harmony Recovery ${{ inputs.version }} — Custom Android Recovery
+
+          A custom Android recovery built from scratch (not TWRP).
+
+          ### Features
+          - Framebuffer touch UI with Material 3 buttons
+          - 7-item main menu (Reboot, Install ZIP, Wipe, Backup, Restore, ADB Sideload, Power Off)
+          - ZIP installer with META-INF/update-binary execution and recovery API pipe
+          - ADB sideload via USB gadget config
+          - Partition backup/restore with SHA-256 verification (dd + gzip)
+          - Partition scanner: scans by-name symlinks, mount/format ext4/f2fs/vfat
+          - Double-buffered framebuffer rendering with embedded 8x16 bitmap font
+          - Multi-touch input via /dev/input/event*
+          - Cross-compiled for aarch64, statically linked (~729 KB)
+
+          ### Target
+          - Architecture: aarch64 (ARM64)
+          - Toolchain: aarch64-linux-gnu-gcc, static linking
+          NOTES
+          )"
+          for f in release-assets/*; do
+            [ -f "$f" ] && ARGS+=("$f")
+          done
+          gh release create "${ARGS[@]}"
+
+  release-dualboot:
+    name: Release Dual-Boot ZIP
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="earthos-dualboot-${{ inputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, skipping"
+            exit 0
+          fi
+          gh release create "$TAG" \
+            --title "EarthOS Dual-Boot System ${{ inputs.version }}" \
+            --target "${{ github.sha }}" \
+            --notes "$(cat <<'NOTES'
+          ## EarthOS Dual-Boot System ${{ inputs.version }}
+
+          Flashable ZIP for dual-booting Android alongside EarthOS S.
+
+          ### Features
+          - Automated partition resizing and EarthOS installation
+          - Volume-key boot menu for OS selection at startup
+          - Standalone partition management tool
+          - Compatible with Harmony Recovery and TWRP
+
+          ### Contents
+          - `update-binary` — 300-line shell installer
+          - `dualboot-menu.sh` — Boot-time OS selection via volume keys
+          - `partition-tool.sh` — Standalone partition management
+          - `earthos-system.list` — System image manifest
+          NOTES
+          )"
+
+  release-su:
+    name: Release SU Integration
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package SU binary
+        run: |
+          mkdir -p release-assets
+          if [ -f mobile/earthos/su-integration/su ]; then
+            cp mobile/earthos/su-integration/su release-assets/
+          fi
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="earthos-su-${{ inputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, skipping"
+            exit 0
+          fi
+          ARGS=(
+            "$TAG"
+            --title "EarthOS SU Integration ${{ inputs.version }}"
+            --target "${{ github.sha }}"
+            --notes "$(cat <<'NOTES'
+          ## EarthOS SU Integration ${{ inputs.version }}
+
+          Custom su binary for PixelOS 12 and PixelOS 13 builds.
+
+          ### Features
+          - Custom su binary with UID checking and logging
+          - SELinux policy module (`superuser-policy.te`)
+          - Per-ROM configuration (pixelos12.conf, pixelos13.conf)
+          - Installer script for automated integration
+          - Cross-compiled for aarch64, statically linked
+
+          ### Supported ROMs
+          - PixelOS 12 (Android 12)
+          - PixelOS 13 (Android 13)
+          NOTES
+          )"
+          for f in release-assets/*; do
+            [ -f "$f" ] && ARGS+=("$f")
+          done
+          gh release create "${ARGS[@]}"
+
+  release-security-patches:
+    name: Release Security Patch Infrastructure
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="earthos-security-infra-${{ inputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, skipping"
+            exit 0
+          fi
+          gh release create "$TAG" \
+            --title "EarthOS Security Patch Infrastructure ${{ inputs.version }}" \
+            --target "${{ github.sha }}" \
+            --notes "$(cat <<'NOTES'
+          ## EarthOS Security Patch Infrastructure ${{ inputs.version }}
+
+          Monthly security patch release system for EarthOS S, modeled after Google/Samsung patch cycles.
+
+          ### Coverage
+          - 29 monthly patches tracked (2022-08 through 2024-12)
+          - Base: Android 13, lowest patch level 2022-08-01
+          - Manufacturer: Harmony
+
+          ### Infrastructure
+          - `patch-tracker.json` — Tracks all patch levels with version mapping
+          - `build_earthos.sh` — 200-line build script
+          - `earthos-security-patch.yml` — CI workflow for automated monthly releases
+          - Framework and Settings overlays for branding
+
+          ### How to Release a Patch
+          Trigger the `EarthOS S Security Patch` workflow with a patch level (e.g. `2023-01-05`).
+          NOTES
+          )"
