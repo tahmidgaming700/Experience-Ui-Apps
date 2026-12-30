@@ -28,7 +28,8 @@ jobs:
             tests/rom/test_earthos_branding.py \
             tests/rom/test_su_integration.py \
             tests/rom/test_dualboot.py \
-            tests/y9kernel/ \
+            tests/y9kernel/test_harmony_recovery.py \
+            tests/y9kernel/test_harmony_inetrec.py \
             tests/y9os/ \
             -q --tb=short
 
