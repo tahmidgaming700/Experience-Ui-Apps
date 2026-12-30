@@ -125,7 +125,7 @@ customize() {
 	cp "$CONF"/hooks/*.sh "$root/tmp/altura-y9-hooks/"
 	for h in "$root"/tmp/altura-y9-hooks/*.sh; do
 		log "hook ${h##*/}"
-		chroot "$root" /bin/sh -eu "/tmp/altura-y9-hooks/${h##*/}"
+		chroot "$root" env ALTURA_EDITION="${ALTURA_EDITION:-phosh}" /bin/sh -eu "/tmp/altura-y9-hooks/${h##*/}"
 	done
 	rm -rf "$root/tmp/altura-y9-hooks"
 
@@ -133,6 +133,16 @@ customize() {
 		| LC_ALL=C sort > "$out/rootfs-packages.txt"
 	log "customize: $(wc -l < "$out/rootfs-packages.txt") packages installed"
 }
+
+# Edition selector (phosh default keeps the historical image byte-for-byte:
+# packages-base ∪ packages-phosh == packages.txt). Exported so the --customize
+# re-invocation and the in-chroot hooks (50-shell.sh) see it.
+EDITION="${ALTURA_EDITION:-phosh}"
+case "$EDITION" in
+	phosh|plasma) ;;
+	*) die "unknown ALTURA_EDITION '$EDITION' (want phosh or plasma)" ;;
+esac
+export ALTURA_EDITION="$EDITION"
 
 if [ "${1:-}" = --customize ]; then
 	customize "${2:?}"
@@ -187,7 +197,12 @@ chmod a+r "$STUBDEB"
 PREFS=$OUT/altura-y9-no-bootimage
 cp "$CONF/overlay/etc/apt/preferences.d/altura-y9-no-bootimage" "$PREFS"
 
-INCLUDE=$(grep -v '^[[:space:]]*#' "$CONF/packages.txt" | awk 'NF {print $1}' | sort -u)
+if [ -f "$CONF/packages-base.txt" ] && [ -f "$CONF/packages-$EDITION.txt" ]; then
+	log "package set: base + $EDITION"
+	INCLUDE=$(grep -hv '^[[:space:]]*#' "$CONF/packages-base.txt" "$CONF/packages-$EDITION.txt" | awk 'NF {print $1}' | sort -u)
+else
+	INCLUDE=$(grep -v '^[[:space:]]*#' "$CONF/packages.txt" | awk 'NF {print $1}' | sort -u)
+fi
 PINS=$(lock_pins | awk '{print $1 "=" $2}')
 PINNED_NAMES=$(lock_pins | awk '{print $1}')
 LIST=""
