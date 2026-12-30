@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ink">#0C171D</color>
+    <color name="ink_raised">#1A2B33</color>
+    <color name="ink_line">#2C424B</color>
+    <color name="sand">#F4EDE0</color>
+    <color name="sand_dim">#A9B4B4</color>
+    <color name="copper">#F2A56E</color>
+    <color name="mint">#8CDFC0</color>
+</resources>

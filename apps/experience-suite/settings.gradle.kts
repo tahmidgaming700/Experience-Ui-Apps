@@ -37,6 +37,7 @@ experienceTvApps.filter { file(it).isDirectory }.forEach { include(":$it") }
 // Standalone apps that are never part of any ROM image (not in experienceApps, so they are not
 // cross-checked against Android.bp / collect-app-prebuilts.sh): Experience Updater is a normal
 // user app installed by hand on the owner's JKM-LX2 (Pixel Experience 12.1 / 13, Android 14).
-// Released by .github/workflows/experience-updater-release.yml.
-val experienceStandaloneApps = listOf("updater")
+// Released by .github/workflows/experience-updater-release.yml. Experience Glide is a light home app
+// for phones with little RAM, also installed by hand.
+val experienceStandaloneApps = listOf("updater", "glide")
 experienceStandaloneApps.filter { file(it).isDirectory }.forEach { include(":$it") }
