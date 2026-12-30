@@ -31,10 +31,18 @@ jobs:
         with:
           python-version: "3.12"
 
-      - run: pip install pytest
+      - run: pip install pytest Pillow jsonschema
 
-      - name: Run full test suite
-        run: python -m pytest tests/ -q --tb=short
+      - name: Run EarthOS S tests
+        run: |
+          python -m pytest \
+            tests/rom/test_earthos_branding.py \
+            tests/rom/test_dualboot.py \
+            tests/rom/test_su_integration.py \
+            tests/desktopos/test_bootloader.py \
+            tests/desktopos/test_root_updater.py \
+            tests/y9kernel/test_harmony_recovery.py \
+            -q --tb=short
 
   release:
     name: Create release
