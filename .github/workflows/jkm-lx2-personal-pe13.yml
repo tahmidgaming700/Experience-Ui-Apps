@@ -53,12 +53,16 @@ on:
           - "beta"
           - "stable"
         default: "stable and beta"
+      su:
+        description: "Add phh su (root) - a SEPARATE release family (tag jkm-lx2-personal-pe13-su*); the zip ships the same PE 13 image with phh-su integrated"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: jkm-lx2-personal-pe13
+  group: jkm-lx2-personal-pe13${{ inputs.su && '-su' || '' }}
   cancel-in-progress: false
 
 env:
@@ -71,8 +75,13 @@ env:
   # install this build). The image is exactly this size; the zip holds it as 128 MiB pieces.
   PARTITION_BYTES: "22573744128"
   MIN_FREE_MB: "48"
-  NAME: ExperienceUpdate-jkm-lx2-pe13-personal
-  DOC: docs/releases/jkm-lx2-personal-pe13.md
+  # su (input): same PE 13 image with phh-su (root) added, a separate release family. The plain
+  # build and the su build never share a tag, name, doc or OTA version string.
+  SU: ${{ inputs.su && 'true' || 'false' }}
+  TAG: ${{ inputs.su && inputs.tag == 'jkm-lx2-personal-pe13' && 'jkm-lx2-personal-pe13-su' || inputs.tag }}
+  NAME: ${{ inputs.su && 'ExperienceUpdate-jkm-lx2-pe13-su-personal' || 'ExperienceUpdate-jkm-lx2-pe13-personal' }}
+  DOC: ${{ inputs.su && 'docs/releases/jkm-lx2-personal-pe13-su.md' || 'docs/releases/jkm-lx2-personal-pe13.md' }}
+  MANIFEST_VERSION: ${{ inputs.su && 'Pixel Experience 13 (phh su)' || 'Pixel Experience 13' }}
   OTA_MANIFEST: pixel-experience-jkm-lx2.json
   WORK: /mnt/jkm-pe13
 
@@ -82,13 +91,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
-      - name: Release tag is this build's own personal tag (jkm-lx2-personal-pe13*)
-        env:
-          TAG: ${{ inputs.tag }}
+      - name: Release tag is this build's own personal tag (jkm-lx2-personal-pe13*; plain and su are separate families)
         run: |
           # publish-release.sh deletes every asset of the release that is not in this build's
-          # assets: a reused tag such as "ota" or "experience-ui-2.0-jkm-lx2" would wipe it.
-          [[ "$TAG" =~ ^jkm-lx2-personal-pe13([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-personal-pe13 or jkm-lx2-personal-pe13.<suffix> / -<suffix> (got '$TAG'): another build's release would lose its zip"; exit 1; }
+          # assets: a reused tag such as "ota" or "experience-ui-2.0-jkm-lx2" would wipe it. The
+          # plain build and the su build are separate families, so neither can take the other's release.
+          if [[ "$SU" == true ]]; then
+            [[ "$TAG" =~ ^jkm-lx2-personal-pe13-su([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::with su the tag must be jkm-lx2-personal-pe13-su or -su.<suffix> / -<suffix> (got '$TAG'): the plain build's release would lose its zip"; exit 1; }
+          else
+            [[ "$TAG" =~ ^jkm-lx2-personal-pe13([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-personal-pe13 or jkm-lx2-personal-pe13.<suffix> / -<suffix> (got '$TAG'): another build's release would lose its zip"; exit 1; }
+            [[ ! "$TAG" =~ ^jkm-lx2-personal-pe13-su([.-]|$) ]] || { echo "::error::$TAG is the su build's tag family: dispatch with su, or use another tag"; exit 1; }
+          fi
 
       - uses: actions/checkout@v5
 
@@ -155,6 +168,19 @@ jobs:
           python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["free_bytes"] >= int(sys.argv[2]) << 20, m["free_bytes"]' "$m" "$MIN_FREE_MB"
           rm -f "$WORK/pe.img"
 
+      # The pure image is verified ABOVE first; phh-su is then added as an explicit, pinned change
+      # on top (scripts/gsi/phh-su). The ext4 image has >= MIN_FREE_MB free, so adding the su files
+      # does not change its byte size (still PARTITION_BYTES). No attestation/SafetyNet spoofing.
+      - name: Add phh su (root)
+        if: ${{ inputs.su }}
+        run: |
+          set -euo pipefail
+          python3 -I scripts/gsi/add-phh-su.py apply --image "$WORK/out/system.img" \
+            --repack-manifest "$WORK/out/repack-manifest.json"
+          python3 -I scripts/gsi/add-phh-su.py verify --image "$WORK/out/system.img"
+          test "$(stat -c %s "$WORK/out/system.img")" = "$PARTITION_BYTES"
+          e2fsck -fn "$WORK/out/system.img"
+
       - name: Build the TWRP zip (AOSP test key)
         run: |
           set -euo pipefail
@@ -166,7 +192,7 @@ jobs:
           openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
             -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
           python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
-            --out "$WORK/zip" --name "$NAME" --title "Pixel Experience 13 (keeps data)" \
+            --out "$WORK/zip" --name "$NAME" --title "${{ inputs.su && 'Pixel Experience 13 + phh su (root, keeps data)' || 'Pixel Experience 13 (keeps data)' }}" \
             --update-binary scripts/gsi/devices/jkm-lx2/update-binary-pe13 --split-mib 128 \
             --readme scripts/gsi/devices/jkm-lx2/README-pe13.txt \
             --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
@@ -301,7 +327,7 @@ jobs:
           base=(--base-manifest "live/$OTA_MANIFEST")
           # boot_tested stays false: make-pe-manifest.py writes true only with --boot-tested.
           python3 -I scripts/rom/make-pe-manifest.py --file "$zip" --url "$url" --channels "$channels" \
-            --version "Pixel Experience 13" --android-version 13 --sdk 33 --build-number "$bn" \
+            --version "$MANIFEST_VERSION" --android-version 13 --sdk 33 --build-number "$bn" \
             --changelog "$(cat changelog.txt)" --data keep --from-sdk 32,33 --not-from-experience-ui --build-prop assets/system-build.prop \
             --extra-flash "The zip does not restart the phone: when the recovery says Done, tap Reboot system now. If Android 13 then keeps restarting: recovery > Factory data reset (erases the phone) > Reboot system now." \
             "${base[@]}" --out "$OTA_MANIFEST"
@@ -338,7 +364,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          title="Personal build for the owner's Huawei Y9 2019 (JKM-LX2): Pixel Experience 13 - keeps data - not boot-tested (pre-release)"
+          if [[ "$SU" == true ]]; then
+            title="Personal build for the owner's Huawei Y9 2019 (JKM-LX2): Pixel Experience 13 with phh su (root) - keeps data - not boot-tested (pre-release)"
+          else
+            title="Personal build for the owner's Huawei Y9 2019 (JKM-LX2): Pixel Experience 13 - keeps data - not boot-tested (pre-release)"
+          fi
           # publish-release.sh deletes every asset of an existing release that is not in this build:
           # never let it remove another build's zip (manifest entries may point at it).
           err="$(mktemp)"

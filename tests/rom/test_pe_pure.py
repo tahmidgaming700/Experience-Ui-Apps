@@ -1065,14 +1065,20 @@ class WorkflowAndDocTest(unittest.TestCase):
             self.assertIn("github.event_name == 'workflow_dispatch'", job["if"])
         self.assertIs(self.wf["concurrency"]["cancel-in-progress"], False)
         self.assertEqual(self.wf["env"]["PE_SHA256"], "4029b9bec3d8b93fb3271ea124f586811b341c79d46f6406f725a8d39426d126")
-        self.assertEqual(self.wf["env"]["NAME"], "ExperienceUpdate-jkm-lx2-pe12.1-personal")
+        # NAME is su-aware (plain name is the non-su branch); an su build uses -su-personal.
+        self.assertIn("ExperienceUpdate-jkm-lx2-pe12.1-personal", self.wf["env"]["NAME"])
 
     def test_build_steps(self):
         fit = self.step("build", "Fit to the JKM-LX2 system partition (pure base, nothing added)")["run"]
         self.assertIn("--pure-base", fit)
         self.assertIn('--min-free-mb "$MIN_FREE_MB"', fit)
         self.assertNotIn("--ota-manifest-url", fit)
-        self.assertNotIn("add-phh-su", self.text)
+        # phh-su is added only on an su build (the step is gated on inputs.su); a plain build
+        # adds nothing. The step runs after the pure image is verified.
+        su_step = self.step("build", "Add phh su (root)")
+        self.assertEqual(su_step.get("if"), "${{ inputs.su }}")
+        self.assertIn("add-phh-su.py apply --image", su_step["run"])
+        self.assertIn("add-phh-su.py verify --image", su_step["run"])
         self.assertNotIn("repack-gsi.py", self.text)
         chk = self.step("build", "Static image checks (identical to the base except the removals)")["run"]
         self.assertIn("--base-profile pe12-pure", chk)

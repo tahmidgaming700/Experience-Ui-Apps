@@ -704,7 +704,7 @@ class WorkflowAndDocTest(unittest.TestCase):
         for want in ("pe-pure-base-manifest.py --profile pe13-pure", "remove-pe13.txt", "--pure-base --dedup",
                      '--min-free-mb "$MIN_FREE_MB"', "--base-profile pe13-pure", "--base-image",
                      "update-binary-pe13", "README-pe13.txt", "check-installer-pe13.sh", "test_pe13.py",
-                     "NAME: ExperienceUpdate-jkm-lx2-pe13-personal", 'MIN_FREE_MB: "48"',
+                     "ExperienceUpdate-jkm-lx2-pe13-personal", 'MIN_FREE_MB: "48"',
                      'PARTITION_BYTES: "22573744128"', "--split-mib 128", "e2fsck -fn"):
             self.assertIn(want, self.text)
         self.assertNotIn("--recovery-image", self.text)
@@ -718,7 +718,7 @@ class WorkflowAndDocTest(unittest.TestCase):
         self.assertIn("select(endswith(\".zip\"))", self.text)
         self.assertIn("OTA_MANIFEST: pixel-experience-jkm-lx2.json", self.text)
         for want in ('scripts/rom/make-pe-manifest.py --file "$zip" --url "$url" --channels "$channels"',
-                     '--version "Pixel Experience 13" --android-version 13 --sdk 33 --build-number "$bn"',
+                     '--version "$MANIFEST_VERSION" --android-version 13 --sdk 33 --build-number "$bn"',
                      '--data keep --from-sdk 32,33 --not-from-experience-ui --build-prop assets/system-build.prop',
                      '"${base[@]}" --out "$OTA_MANIFEST"', 'base=(--base-manifest "live/$OTA_MANIFEST")',
                      'bash scripts/ci/pe-manifest-base.sh "$OTA_MANIFEST" live',
