@@ -1,0 +1,160 @@
+name: EarthOS/Harmony Release v2
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type 'release' to publish all v2 component releases"
+        required: true
+        default: "release"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Test gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest Pillow jsonschema
+      - name: Run component tests
+        run: |
+          python -m pytest \
+            tests/rom/test_earthos_branding.py \
+            tests/rom/test_su_integration.py \
+            tests/rom/test_dualboot.py \
+            tests/y9kernel/ \
+            tests/y9os/ \
+            -q --tb=short
+
+  recovery:
+    name: Release Harmony Recovery 2.0
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="harmony-recovery-2.0"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "exists, skip"; exit 0; fi
+          BODY="## Harmony Recovery 2.0
+
+          Custom Android recovery written from scratch in C (NOT TWRP), rebuilt with:
+          - **Material 3 Expressive** framebuffer UI (tonal color roles, rounded cards, pill selection)
+          - **RSA-2048 PKCS#1v1.5 + SHA-256 signed-package lockdown** — installs only Harmony-signed zips
+          - **Signed partition flash** incl. erecovery_ramdisk (fastboot refuses it; this does it, signature-gated)
+          - **Device profiles:** Huawei Y9 2019 (jkm-lx2) and Huawei Wine
+          - **ROM targets:** EarthOS Mobile and Altura OS Mobile
+          - Accidental-wipe guard still refuses protected partitions
+
+          Static aarch64 binary. Compile-only; not tested on a device."
+          gh release create "$TAG" --title "Harmony Recovery 2.0" --target "${{ github.sha }}" \
+            --notes "$BODY" mobile/harmony-recovery/build/harmony-recovery
+
+  inetrec:
+    name: Release Harmony Internet Recovery 1.0
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="harmony-internet-recovery-1.0"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "exists, skip"; exit 0; fi
+          BODY="## Harmony Internet Recovery 1.0
+
+          Network-enabled, signature-locked variant of Harmony Recovery (NOT TWRP) — reuses the
+          Harmony Recovery engine and adds an online-install layer.
+          - Fetches signed OS images over the network (USB-tether / Wi-Fi), then **verifies the
+            Harmony signature before any install or flash** — unsigned/foreign downloads are refused
+          - **OS/device matrix:** EarthOS Mobile and Altura OS Mobile, each for Huawei Y9 (jkm-lx2)
+            and Huawei Wine
+          - Packable into the erecovery_ramdisk partition (<= 32 MiB), flashed via Harmony Recovery's
+            signed path
+
+          Static aarch64 binary. Compile-only; not tested on a device."
+          gh release create "$TAG" --title "Harmony Internet Recovery 1.0" --target "${{ github.sha }}" \
+            --notes "$BODY" mobile/harmony-recovery/build/harmony-inetrec
+
+  su:
+    name: Release SU Integration 2.0
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="earthos-su-2.0"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "exists, skip"; exit 0; fi
+          BODY="## EarthOS SU Integration 2.0 — SU into everything
+
+          Root (su) integration across **all six ROM targets**:
+          - PixelOS 12, PixelOS 13
+          - PixelExperience 12, PixelExperience 13
+          - EarthOS Mobile, Altura OS Mobile
+
+          Plus device hints for Huawei Y9 (jkm-lx2) and Huawei Wine. Custom su binary (UID checks +
+          logging), SELinux policy module, per-ROM configs, and an installer. Static aarch64 binary.
+          Plain su/root — no attestation spoofing. Compile-only; not tested on a device."
+          gh release create "$TAG" --title "EarthOS SU Integration 2.0" --target "${{ github.sha }}" \
+            --notes "$BODY" mobile/earthos/su-integration/su
+
+  earthos-mobile:
+    name: Release EarthOS Mobile 2.0
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="earthos-s-2.0"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "exists, skip"; exit 0; fi
+          BODY="## EarthOS S 2.0 (Mobile)
+
+          Android 13 mobile ROM, **based on PixelOS**, under the **Harmony** manufacturer brand.
+          - Rebuilt branding (build.prop, Harmony config), framework + Settings overlays
+          - Monthly security-patch tracker (2022-08 through 2024-12), lowest patch 2022-08-01
+          - Root via the EarthOS SU integration; custom Harmony Recovery
+          - Flashable-package build via scripts/rom/build_earthos.sh
+
+          No Play Integrity / fingerprint spoofing. Compile-only; not tested on a device."
+          gh release create "$TAG" --title "EarthOS S 2.0 (Mobile)" --target "${{ github.sha }}" \
+            --notes "$BODY"
+
+  altura-mobile:
+    name: Release Altura Mobile 2.0
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="altura-mobile-2.0"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "exists, skip"; exit 0; fi
+          BODY="## Altura Mobile 2.0 — Phosh + Plasma Mobile editions
+
+          Droidian/Debian-based Linux phone OS for the Huawei Y9 2019 (JKM-LX2), now in **two
+          selectable editions** sharing one base:
+          - **Phosh edition** — GTK/Phosh shell (byte-identical to the historical image)
+          - **Plasma Mobile edition** — KDE Plasma Mobile shell + session
+
+          Edition is chosen at build time (ALTURA_EDITION=phosh|plasma); each produces its own
+          flashable package. Includes an Android (Halium/LXC) container.
+          Compile/QEMU/structure-validation only; not booted on a phone."
+          gh release create "$TAG" --title "Altura Mobile 2.0 (Phosh + Plasma)" --target "${{ github.sha }}" \
+            --notes "$BODY"
