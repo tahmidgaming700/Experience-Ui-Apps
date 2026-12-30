@@ -11,6 +11,12 @@ name: Harmony Recovery flashable image (JKM-LX2)
 # the owner's deliberate signed dev operation (fastboot refuses that partition).
 
 on:
+  # Scoped push trigger registers the workflow so the REST API can dispatch it
+  # (same pattern as jkm-lx2-internet-recovery.yml). The build job is guarded to
+  # run only on workflow_dispatch, so a push just registers and builds nothing.
+  push:
+    paths:
+      - ".github/workflows/harmony-recovery-image.yml"
   workflow_dispatch:
     inputs:
       publish:
@@ -28,6 +34,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
