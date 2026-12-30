@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print the manifest JSON of an Experience Desktop OS build (called by remaster.sh)."""
+"""Print the manifest JSON of an EarthOS S Desktop build (called by remaster.sh)."""
 import argparse
 import hashlib
 import json
@@ -46,7 +46,7 @@ def main():
     parts = sorted(p for p in os.listdir(a.out_dir) if p.startswith(a.name + ".iso.part"))
     m = {
         "format": 1,
-        "product": "Experience Desktop OS",
+        "product": "EarthOS S Desktop",
         "version": a.version,
         "arch": "x86_64",
         "android": base.get("android"),

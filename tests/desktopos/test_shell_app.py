@@ -1,4 +1,4 @@
-"""Static checks of Experience Desktop, the desktop shell of Experience Desktop OS.
+"""Static checks of Experience Desktop, the desktop shell of EarthOS S Desktop.
 
   python3 -m unittest discover -s tests/desktopos -p 'test_shell_app.py' -v
 

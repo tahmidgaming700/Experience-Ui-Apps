@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""QEMU boot test driver for Experience Desktop OS (called by boottest.sh).
+"""QEMU boot test driver for EarthOS S Desktop (called by boottest.sh).
 
 Boots the ISO headless (kernel + initrd taken from the ISO, extra command line so no menu is needed),
 reads the serial console, and once Android's root console shell (androidboot.enable_console=1, a

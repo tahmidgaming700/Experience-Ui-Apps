@@ -1,0 +1,85 @@
+# EarthOS S SELinux policy module for su
+# This policy allows the su binary to transition to a privileged
+# domain and grants the su domain full system access.
+#
+# Install into /system/etc/selinux/ alongside plat_sepolicy.cil.
+
+# ── type declarations ────────────────────────────────────────────
+type su, domain;
+type su_exec, exec_type, file_type;
+
+# ── domain transitions ───────────────────────────────────────────
+# shell and apps can execute su
+domain_auto_trans(shell, su_exec, su)
+domain_auto_trans(untrusted_app, su_exec, su)
+domain_auto_trans(untrusted_app_27, su_exec, su)
+domain_auto_trans(untrusted_app_29, su_exec, su)
+domain_auto_trans(untrusted_app_30, su_exec, su)
+domain_auto_trans(untrusted_app_32, su_exec, su)
+domain_auto_trans(platform_app, su_exec, su)
+domain_auto_trans(system_app, su_exec, su)
+domain_auto_trans(priv_app, su_exec, su)
+
+# ── su domain permissions ────────────────────────────────────────
+# full capability set
+allow su self:capability ~{};
+allow su self:capability2 ~{};
+
+# process operations
+allow su self:process { fork signal_peer setcurrent setpgid setrlimit
+                        setsched getsched setcap execmem transition
+                        ptrace sigchld sigkill sigstop };
+
+# file access — read/write everything
+allow su {fs_type file_type dev_type}:dir *;
+allow su {fs_type file_type dev_type}:file *;
+allow su {fs_type file_type dev_type}:lnk_file *;
+allow su {fs_type file_type dev_type}:chr_file *;
+allow su {fs_type file_type dev_type}:blk_file *;
+allow su {fs_type file_type dev_type}:fifo_file *;
+allow su {fs_type file_type dev_type}:sock_file *;
+
+# network
+allow su self:tcp_socket *;
+allow su self:udp_socket *;
+allow su self:rawip_socket *;
+allow su self:unix_stream_socket *;
+allow su self:unix_dgram_socket *;
+allow su self:netlink_socket *;
+allow su self:packet_socket *;
+allow su node_type:tcp_socket node_bind;
+allow su node_type:udp_socket node_bind;
+allow su port_type:tcp_socket { name_connect name_bind };
+allow su port_type:udp_socket name_bind;
+
+# property service
+allow su property_type:property_service set;
+allow su property_type:file { read open getattr map };
+
+# binder
+allow su servicemanager:binder { call transfer };
+allow su service_manager_type:service_manager { find add };
+
+# exec any binary
+allow su exec_type:file { execute execute_no_trans read open getattr map };
+allow su system_file:file { execute execute_no_trans read open getattr map };
+allow su toolbox_exec:file { execute execute_no_trans };
+
+# logging
+allow su su:dir { search read write add_name create };
+allow su su:file { create write append read open getattr };
+allow su data_file_type:dir { search read write add_name create };
+allow su data_file_type:file { create write append read open getattr };
+
+# mount/unmount
+allow su self:capability { sys_admin };
+allow su {fs_type}:filesystem { mount unmount remount };
+
+# misc kernel
+allow su kernel:system { syslog_read syslog_mod module_request };
+allow su self:capability { net_raw net_admin sys_module sys_ptrace
+                           dac_override dac_read_search fowner };
+
+# ── mark su_exec ─────────────────────────────────────────────────
+# /system/xbin/su and /system/bin/su
+type_transition system_file:file su_exec { su };

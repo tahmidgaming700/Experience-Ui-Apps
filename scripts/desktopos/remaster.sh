@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Experience Desktop OS: remaster the BlissOS 16.9.7 FOSS ISO (Android 13, x86_64) into
-# ExperienceDesktopOS-<version>-x86_64.iso. The version is DESKTOP_OS_DIR/VERSION (desktop-os/VERSION, the
+# EarthOS S Desktop: remaster the BlissOS 16.9.7 FOSS ISO (Android 13, x86_64) into
+# EarthOSDesktop-<version>-x86_64.iso. The version is DESKTOP_OS_DIR/VERSION (desktop-os/VERSION, the
 # one source of the product version). Runs unprivileged: the system image is edited with debugfs, never
 # mounted.
 #
@@ -18,7 +18,7 @@
 #                 zstd is 5% larger (1704 vs 1625 MB) and decompresses about 8x faster, which is what
 #                 the live system reads its system image through
 #
-# Writes to OUT_DIR: ExperienceDesktopOS-<version>-x86_64.iso, ...manifest.json, ...sources.tar.xz,
+# Writes to OUT_DIR: EarthOSDesktop-<version>-x86_64.iso, ...manifest.json, ...sources.tar.xz,
 # checks/ (El Torito, system area, file listing, system image verification) and SHA256SUMS.
 set -euo pipefail
 
@@ -50,8 +50,8 @@ LOCK=${LOCK:-$CONFIG/base.lock}
 [[ -f $CONFIG/VERSION ]] || { echo "remaster: $CONFIG/VERSION is missing" >&2; exit 2; }
 VERSION=$(tr -d '[:space:]' < "$CONFIG/VERSION")
 [[ $VERSION =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || { echo "remaster: VERSION '$VERSION' is not a dotted version" >&2; exit 2; }
-NAME=ExperienceDesktopOS-$VERSION-x86_64
-VOLID=EXPERIENCE_DESKTOP_${VERSION//./_}
+NAME=EarthOSDesktop-$VERSION-x86_64
+VOLID=EARTHOS_DESKTOP_${VERSION//./_}
 case $SFS_COMP in xz|zstd) ;; *) echo "remaster: --sfs-comp xz|zstd" >&2; exit 2 ;; esac
 for v in BASE APKS BRANDING OUT; do
   [[ -n ${!v} ]] || { echo "remaster: --${v,,} is required" >&2; exit 2; }
@@ -250,7 +250,7 @@ if grep -qiE '\.cfg$' "$OUT/checks/efi-img.txt"; then
   while read -r f; do
     mcopy -n -i "$ISO/boot/grub/efi.img" "$f" "$T/efi.cfg"
     if grep -q 'BlissOS' "$T/efi.cfg"; then
-      sed -i "s/BlissOS-16\\.9\\.7 [0-9-]*/Experience Desktop OS $VERSION/g; s/BlissOS/Experience Desktop OS/g" "$T/efi.cfg"
+      sed -i "s/BlissOS-16\\.9\\.7 [0-9-]*/EarthOS S Desktop $VERSION/g; s/BlissOS/EarthOS S Desktop/g" "$T/efi.cfg"
       mcopy -o -i "$ISO/boot/grub/efi.img" "$T/efi.cfg" "$f"
       log "efi.img: rebranded $f"
     fi

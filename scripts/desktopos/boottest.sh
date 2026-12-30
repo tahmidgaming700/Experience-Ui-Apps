@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# Boot an Experience Desktop OS ISO in QEMU (headless) and grade how far it gets.
+# Boot an EarthOS S Desktop ISO in QEMU (headless) and grade how far it gets.
 #
-#   boottest.sh --iso ExperienceDesktopOS-<version>-x86_64.iso --out DIR [--accel auto|kvm|tcg]
+#   boottest.sh --iso EarthOSDesktop-<version>-x86_64.iso --out DIR [--accel auto|kvm|tcg]
 #               [--mem MiB] [--smp N] [--vga std|virtio] [--extra "KEY=VALUE ..."] [--deadline SECONDS]
 #               [--menu-shots]
 #
@@ -96,7 +96,7 @@ fi
 timeout 300 xorriso -osirrox on -indev "$ISO" -extract /kernel "$RUN/kernel" -extract /initrd.img "$RUN/initrd.img" \
   >/dev/null 2>&1 || { echo "boottest: cannot extract kernel/initrd from the ISO" >&2; exit 2; }
 
-# The ISO's default entry is "Experience Desktop OS <version> (Live)": root=/dev/ram0 quiet SRC= DATA= PC_MODE=1.
+# The ISO's default entry is "EarthOS S Desktop <version> (Live)": root=/dev/ram0 quiet SRC= DATA= PC_MODE=1.
 # For QEMU's emulated VGA (no GPU acceleration) HWACCEL=0 is added, like the ISO's VM menu entry, and
 # "quiet" is dropped so the kernel banner reaches the serial log. Serial console: ttyS0.
 CMDLINE="root=/dev/ram0 SRC= DATA= PC_MODE=1 HWACCEL=0 console=tty0 console=ttyS0,115200 androidboot.console=ttyS0 androidboot.enable_console=1 $EXTRA"
@@ -146,9 +146,9 @@ A = r.get("android", {})
 adb = A.get("adb", {})
 ver = (A.get("props") or {}).get("ro.experience.desktop.version") or ""
 if not ver:
-    m = re.search(r"ExperienceDesktopOS-([0-9.]+)-x86_64", iso)
+    m = re.search(r"EarthOSDesktop-([0-9.]+)-x86_64", iso)
     ver = m.group(1) if m else ""
-lines = [f"# Experience Desktop OS {ver} - QEMU boot test".replace("  ", " "), "",
+lines = [f"# EarthOS S Desktop {ver} - QEMU boot test".replace("  ", " "), "",
          f"Result: **{'PASS' if r.get('passed') else 'FAIL'}** after {r.get('elapsed_seconds', '?')} s "
          f"(QEMU, {r.get('accel', '?')}; emulated VGA without GPU acceleration).", "",
          "| Milestone | Reached | At (s) |", "|---|---|---|"]

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# GPL corresponding source of the kernel Experience Desktop OS ships (the base's, unmodified):
+# GPL corresponding source of the kernel EarthOS S Desktop ships (the base's, unmodified):
 # a git archive of the commit pinned in desktop-os/base.lock (kernel_source_url, kernel_source_ref), plus
 # a git archive of every git submodule of that commit at the commit the kernel tree records (KernelSU,
 # built in with CONFIG_KSU=y, is one: base.lock pins it as kernelsu_source_url/kernelsu_source_ref, and a
@@ -12,7 +12,7 @@
 # extracted (scripts/desktopos/ikconfig.py, same method as the kernel's scripts/extract-ikconfig) and
 # written next to the tarball.
 #
-# Writes DIR/ExperienceDesktopOS-<version>-kernel-source-<kernel_release>.tar.xz (version: the VERSION file
+# Writes DIR/EarthOSDesktop-<version>-kernel-source-<kernel_release>.tar.xz (version: the VERSION file
 # next to the lock, i.e. desktop-os/VERSION) and checks that the archived
 # Makefile is the release the base kernel reports (VERSION.PATCHLEVEL.SUBLEVEL) and that its
 # localversion file matches.
@@ -49,7 +49,7 @@ mk=$(sed -n '1,8p' "$G/Makefile.pinned")
 v=$(awk '/^VERSION =/{print $3}' <<<"$mk").$(awk '/^PATCHLEVEL =/{print $3}' <<<"$mk").$(awk '/^SUBLEVEL =/{print $3}' <<<"$mk")
 lv=$(git -C "$G" show "$ref:localversion" 2>/dev/null | tr -d '\n' || true)
 [[ $rel == "$v"* && $rel == *"$lv" ]] || { echo "kernel_source: $ref is $v$lv, the base kernel is $rel" >&2; exit 1; }
-name=ExperienceDesktopOS-$VERSION-kernel-source-$rel
+name=EarthOSDesktop-$VERSION-kernel-source-$rel
 git -C "$G" archive --format=tar --prefix="$name/" -o "$G/src.tar" "$ref"
 # submodules: git archive leaves them out (an empty directory), so archive each one at its recorded commit
 git -C "$G" show "$ref:.gitmodules" > "$G/gitmodules" 2>/dev/null || : > "$G/gitmodules"
@@ -95,7 +95,7 @@ if [[ -n $KERNEL ]]; then
   cfgnote="$name.config (the configuration embedded in the shipped kernel, CONFIG_IKCONFIG)"
 fi
 cat > "$OUT/$name.txt" <<EOF
-Kernel source for Experience Desktop OS $VERSION (base kernel $rel, shipped unmodified)
+Kernel source for EarthOS S Desktop $VERSION (base kernel $rel, shipped unmodified)
 repository: $url
 commit:     $ref ($(get kernel_source_branch))
 archive:    git archive of that commit ($name.tar.xz)

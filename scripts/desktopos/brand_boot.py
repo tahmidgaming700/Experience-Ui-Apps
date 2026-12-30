@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebrand the base's initrd and installer scripts for Experience Desktop OS (text only).
+"""Rebrand the base's initrd and installer scripts for EarthOS S Desktop (text only).
 
   brand_boot.py init      IN OUT --banner banner.txt   initrd /init: the BlissOS ASCII art and tagline in
                                                        text_art() become our banner; the GPL header, the
@@ -25,8 +25,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import version as product_version  # noqa: E402
 
-OS_TITLE = "Experience Desktop OS"
-EFI_LABEL = "ExperienceDesktop"
+OS_TITLE = "EarthOS S Desktop"
+EFI_LABEL = "EarthOS"
 
 
 def fail(msg):
@@ -56,7 +56,7 @@ def brand_init(text, banner):
         fail("GPL header/credits missing")
     text = text.replace("# Modified by BlissLabs & Contributors\n",
                         "# Modified by BlissLabs & Contributors\n"
-                        "# Banner changed for Experience Desktop OS (scripts/desktopos/brand_boot.py)\n", 1)
+                        "# Banner changed for EarthOS S Desktop (scripts/desktopos/brand_boot.py)\n", 1)
     return text
 
 
@@ -89,9 +89,9 @@ def brand_installer(text, os_ver=None):
 def grub_template(live_cfg):
     t = live_cfg
     t = sub_once(r"linux \$kd/kernel root=/dev/ram0 \$src \$@", "linux $kd/kernel CMDLINE $src $@", t, "linux line")
-    t = sub_once(r'set title="Experience Desktop OS [0-9]+(?:\.[0-9]+){1,3} \$1"', 'set title="OS_TITLE VER $1"', t, "title line")
+    t = sub_once(r'set title="EarthOS S Desktop [0-9]+(?:\.[0-9]+){1,3} \$1"', 'set title="OS_TITLE VER $1"', t, "title line")
     # the live menu's entry for an installed system (and its comment) would chainload itself here
-    t = sub_once(r'\n(?:#[^\n]*\n)*add_os_if_exists /EFI/ExperienceDesktop/\$\{grub\}\.efi "[^"]*" os\n', "\n", t,
+    t = sub_once(r'\n(?:#[^\n]*\n)*add_os_if_exists /EFI/EarthOS/\$\{grub\}\.efi "[^"]*" os\n', "\n", t,
                  "installed-system entry")
     # the installer substitutes the first VER/OS_TITLE/CMDLINE of each line; keep them out of comments
     for i, ln in enumerate(t.splitlines()):

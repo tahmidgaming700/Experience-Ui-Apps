@@ -1,12 +1,12 @@
-# Experience Desktop OS: ISO pipeline
+# EarthOS S Desktop: ISO pipeline
 
-Experience Desktop OS (version in `desktop-os/VERSION`, now 1.0.1) is the BlissOS 16.9.7 FOSS ISO (Android 13, x86_64, no Google apps) remastered
-with Experience Desktop (`com.experience.desktopos`), Experience apps and Experience branding. Everything
+EarthOS S Desktop (version in `desktop-os/VERSION`, now 1.0.1) is the BlissOS 16.9.7 FOSS ISO (Android 13, x86_64, no Google apps) remastered
+with Experience Desktop (`com.experience.desktopos`), Experience apps and EarthOS branding. Everything
 here runs unprivileged: the system image is edited with `debugfs`, never mounted.
 
 | File | What it does |
 |---|---|
-| `remaster.sh` | base ISO + signed APKs + branding output -> `ExperienceDesktopOS-<version>-x86_64.iso`, manifest, sources tarball, `SHA256SUMS`, `checks/` |
+| `remaster.sh` | base ISO + signed APKs + branding output -> `EarthOSDesktop-<version>-x86_64.iso`, manifest, sources tarball, `SHA256SUMS`, `checks/` |
 | `sysimg.py` | plan / edit / verify the ext4 `system.img` (remove, install, label, replace files, the one property override, `ro.adb.secure=1`, append `ro.experience.*` properties) |
 | `fonts_prune.py` | drop the families of `fonts_customization.xml` whose font files `remove.txt` removes |
 | `cpio_patch.py` | replace or delete members of `initrd.img` / `install.img` (gzip newc cpio) keeping everything else byte for byte |
@@ -47,16 +47,16 @@ their source is), `overlay/` (copied into the system image as is) and `boot/` (G
    for every read; `--sfs-comp xz` for the smaller one), which the base initrd mounts before
    `system.efs`; `system.efs` is dropped from the ISO (GitHub release assets must stay under 2 GiB).
 5. initrd `/init`: the BlissOS ASCII art and tagline become `banner.txt` (GPL header and credits kept);
-   `scripts/00-ver` names the OS. `install.img`: EFI/volume label `ExperienceDesktop`, the GRUB
+   `scripts/00-ver` names the OS. `install.img`: EFI/volume label `EarthOS`, the GRUB
    template installed systems get (made from `desktop-os/boot/android.cfg`, without the live menu's
    entry for an installed system), and rEFInd deleted (its icons and themes are other systems' logos;
    the installer then offers GRUB only on UEFI). `checks/install-img.txt` lists what is left.
-6. Boot menus from `desktop-os/boot/` (templates: `@VERSION@` is filled in from `desktop-os/VERSION`; default entry "Experience Desktop OS <version> (Live)" with
+6. Boot menus from `desktop-os/boot/` (templates: `@VERSION@` is filled in from `desktop-os/VERSION`; default entry "EarthOS S Desktop <version> (Live)" with
    `PC_MODE=1 quiet`, GRUB timeout 5 s, isolinux 5 s), the branding GRUB theme replaces the base's whole
    theme, isolinux backgrounds, `/.disk/info`. `efi.img` holds only EFI binaries (checked every build).
 7. xorriso rebuilds both boot paths exactly like the base: BIOS isolinux (no emulation, boot-info-table,
    the base's own isohybrid MBR) and UEFI `efi.img` with GPT (`-isohybrid-gpt-basdat`), volume id
-   `EXPERIENCE_DESKTOP_<version, dots as underscores>` (`EXPERIENCE_DESKTOP_1_0_1`); the result is checked with `-report_el_torito` / `-report_system_area`
+   `EARTHOS_DESKTOP_<version, dots as underscores>` (`EARTHOS_DESKTOP_1_0_1`); the result is checked with `-report_el_torito` / `-report_system_area`
    and by reading files back. An ISO of 2 GiB or more fails unless `--split`.
 
 8. Sources tarball: our initrd/installer scripts with the base versions, the remaster tooling,

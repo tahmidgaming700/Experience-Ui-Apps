@@ -1,6 +1,6 @@
-name: Experience Desktop OS (x86_64 ISO)
+name: EarthOS S Desktop (x86_64 ISO)
 
-# Builds Experience Desktop OS (version: desktop-os/VERSION, the one source of the product version, read
+# Builds EarthOS S Desktop (version: desktop-os/VERSION, the one source of the product version, read
 # by every job below and by scripts/desktopos): the BlissOS 16.9.7 FOSS ISO (Android 13, x86_64), pinned by size and
 # SHA-256 in desktop-os/base.lock, remastered with Experience Desktop (com.experience.desktopos), the
 # Experience apps and Experience branding (scripts/desktopos/remaster.sh). The ISO is then booted in QEMU
@@ -59,8 +59,8 @@ jobs:
         run: |
           set -euo pipefail
           v=$(python3 scripts/desktopos/version.py)
-          { echo "VERSION=$v"; echo "NAME=ExperienceDesktopOS-$v-x86_64"; } >> "$GITHUB_ENV"
-          echo "Experience Desktop OS $v"
+          { echo "VERSION=$v"; echo "NAME=EarthOSDesktop-$v-x86_64"; } >> "$GITHUB_ENV"
+          echo "EarthOS S Desktop $v"
 
       # The publish job checks these again; checking them here fails a wrong dispatch in seconds
       # instead of after the build, the remaster and the boot test.
@@ -150,7 +150,7 @@ jobs:
           pw=$(openssl rand -hex 16)
           keytool -genkeypair -keystore "$RUNNER_TEMP/edos.jks" -storepass "$pw" -keypass "$pw" \
             -alias experience -keyalg RSA -keysize 3072 -validity 10000 \
-            -dname "CN=Experience Desktop OS $VERSION, O=Experience" >/dev/null 2>&1
+            -dname "CN=EarthOS S Desktop $VERSION, O=Experience" >/dev/null 2>&1
           mkdir -p apks
           sed 's/#.*//' desktop-os/apps.txt | awk 'NF==3 {print $1, $3}' | while read -r m name; do
             in="apps/experience-suite/$m/build/outputs/apk/release/$m-release-unsigned.apk"
@@ -184,8 +184,8 @@ jobs:
         run: |
           set -euo pipefail
           v=$(python3 scripts/desktopos/version.py)
-          { echo "VERSION=$v"; echo "NAME=ExperienceDesktopOS-$v-x86_64"; } >> "$GITHUB_ENV"
-          echo "Experience Desktop OS $v"
+          { echo "VERSION=$v"; echo "NAME=EarthOSDesktop-$v-x86_64"; } >> "$GITHUB_ENV"
+          echo "EarthOS S Desktop $v"
 
       - name: Disk space (work on /mnt)
         run: |
@@ -303,8 +303,8 @@ jobs:
         run: |
           set -euo pipefail
           v=$(python3 scripts/desktopos/version.py)
-          { echo "VERSION=$v"; echo "NAME=ExperienceDesktopOS-$v-x86_64"; } >> "$GITHUB_ENV"
-          echo "Experience Desktop OS $v"
+          { echo "VERSION=$v"; echo "NAME=EarthOSDesktop-$v-x86_64"; } >> "$GITHUB_ENV"
+          echo "EarthOS S Desktop $v"
 
       - name: Enable KVM
         run: |
@@ -367,8 +367,8 @@ jobs:
         run: |
           set -euo pipefail
           v=$(python3 scripts/desktopos/version.py)
-          { echo "VERSION=$v"; echo "NAME=ExperienceDesktopOS-$v-x86_64"; } >> "$GITHUB_ENV"
-          echo "Experience Desktop OS $v"
+          { echo "VERSION=$v"; echo "NAME=EarthOSDesktop-$v-x86_64"; } >> "$GITHUB_ENV"
+          echo "EarthOS S Desktop $v"
 
       - name: The tag names this version
         env:
@@ -398,8 +398,8 @@ jobs:
           notes_src=docs/releases/experience-desktop-os-$VERSION.md
           test -s "$notes_src" || { echo "::error::$notes_src is missing"; exit 1; }
           R="$WORK/release"; mkdir -p "$R"
-          cp "$WORK/iso/$NAME.iso" "$WORK/iso/$NAME.manifest.json" "$WORK/iso/ExperienceDesktopOS-$VERSION-sources.tar.xz" "$R/"
-          cp "$WORK/iso/NOTICE.txt" "$R/ExperienceDesktopOS-$VERSION-NOTICE.txt"
+          cp "$WORK/iso/$NAME.iso" "$WORK/iso/$NAME.manifest.json" "$WORK/iso/EarthOSDesktop-$VERSION-sources.tar.xz" "$R/"
+          cp "$WORK/iso/NOTICE.txt" "$R/EarthOSDesktop-$VERSION-NOTICE.txt"
           cp "$WORK"/kernel-source/* "$R/"
           cp "$WORK/boot-test/boot-test.json" "$WORK/boot-test/boot-test.md" "$R/"
           logs=()
@@ -455,5 +455,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::release $TAG already exists; publish this build under a new tag"; exit 1
           fi
-          bash scripts/ci/publish-assets-addonly.sh "$TAG" "Experience Desktop OS $VERSION (x86_64, Android 13) - pre-release" \
+          bash scripts/ci/publish-assets-addonly.sh "$TAG" "EarthOS S Desktop $VERSION (x86_64, Android 13) - pre-release" \
             "$RUNNER_TEMP/notes.md" "$WORK/release"

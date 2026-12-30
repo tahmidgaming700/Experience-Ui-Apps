@@ -1,0 +1,24 @@
+{
+  "updater_root_integration": {
+    "enabled": true,
+    "root_method": "kernelsu",
+    "update_script": "/system/etc/root_update.sh",
+    "backup_dir": "/data/local/tmp/earthos-backup",
+    "supported_actions": [
+      "apply_system_update",
+      "verify_iso",
+      "backup_current",
+      "rollback"
+    ],
+    "iso_search_paths": [
+      "/sdcard/Download",
+      "/storage/emulated/0/Download",
+      "/data/media/0/Download"
+    ],
+    "require_battery_percent": 50,
+    "require_charger": true,
+    "verify_sha256": true,
+    "auto_reboot_after_update": false,
+    "notes": "BlissOS 16.9.7 ships KernelSU (CONFIG_KSU=y). The updater detects root via ksud and uses it to apply system updates directly instead of showing USB upgrade steps."
+  }
+}

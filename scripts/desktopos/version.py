@@ -1,4 +1,4 @@
-"""The Experience Desktop OS product version: desktop-os/VERSION, its one source.
+"""The EarthOS S Desktop product version: desktop-os/VERSION, its one source.
 
 remaster.sh, the workflow, the branding and the tests all read that file. A version is two to four
 dotted numbers (1.0, 1.0.1); the ISO volume id writes the dots as underscores.
@@ -24,11 +24,11 @@ def read(path=VERSION_FILE):
 
 
 def iso_name(v):
-    return f"ExperienceDesktopOS-{v}-x86_64"
+    return f"EarthOSDesktop-{v}-x86_64"
 
 
 def volume_id(v):
-    return "EXPERIENCE_DESKTOP_" + v.replace(".", "_")
+    return "EARTHOS_DESKTOP_" + v.replace(".", "_")
 
 
 if __name__ == "__main__":

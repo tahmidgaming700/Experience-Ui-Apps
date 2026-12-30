@@ -1,0 +1,44 @@
+# EarthOS S System Image Manifest
+# Files installed to the earthos_system partition.
+# Paths are relative to the system root.
+# Lines starting with # are comments; blank lines are ignored.
+#
+# The installer reads this list when no system.img or system.tar.gz
+# is present in the zip, and copies files from the zip's system/
+# directory into the EarthOS system partition.
+
+# Core
+build.prop
+etc/fstab.earthos
+etc/init/earthos.rc
+
+# Framework
+framework/framework.jar
+framework/services.jar
+framework/ext.jar
+
+# Root binaries
+bin/sh
+bin/toybox
+bin/linker64
+xbin/su
+
+# EarthOS apps
+priv-app/EarthOSLauncher/EarthOSLauncher.apk
+priv-app/EarthOSSettings/EarthOSSettings.apk
+priv-app/EarthOSSetupWizard/EarthOSSetupWizard.apk
+app/EarthOSFiles/EarthOSFiles.apk
+app/EarthOSCalculator/EarthOSCalculator.apk
+app/EarthOSClock/EarthOSClock.apk
+app/EarthOSNotes/EarthOSNotes.apk
+app/EarthOSGallery/EarthOSGallery.apk
+
+# Root access
+xbin/su
+etc/init/su-daemon.rc
+
+# SELinux policy
+etc/selinux/plat_sepolicy.cil
+etc/selinux/mapping/
+etc/selinux/plat_file_contexts
+etc/selinux/plat_property_contexts

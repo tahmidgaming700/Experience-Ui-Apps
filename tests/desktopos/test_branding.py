@@ -1,4 +1,4 @@
-"""Checks for scripts/desktopos/make_branding.py (Experience Desktop OS boot menus, boot animation, wallpapers).
+"""Checks for scripts/desktopos/make_branding.py (EarthOS S Desktop boot menus, boot animation, wallpapers).
 
   python3 -m unittest discover -s tests/desktopos -p 'test_branding.py' -v
 
@@ -290,7 +290,7 @@ class BrandingOutput(unittest.TestCase):
         txt = self.text("info.txt")
         self.assertTrue(txt.endswith("\n"))
         self.assertEqual(len(txt.splitlines()), 1)
-        self.assertIn("Experience Desktop OS " + open(os.path.join(REPO, "desktop-os", "VERSION")).read().strip() + " x86_64", txt)
+        self.assertIn("EarthOS S Desktop " + open(os.path.join(REPO, "desktop-os", "VERSION")).read().strip() + " x86_64", txt)
 
     def test_no_vendor_names(self):
         texts = {rel: self.text(rel) for rel in self.files

@@ -1,0 +1,489 @@
+#!/sbin/sh
+# EarthOS S Dual-Boot Installer — update-binary
+# Standard shell-based update-binary for Android recovery.
+#
+# Arguments supplied by recovery:
+#   $1 = API version (unused)
+#   $2 = fd for status pipe (stdout of recovery)
+#   $3 = path to the zip being installed
+#
+# BOOT_TEST_RESULT: Not tested on any phone.  QEMU / compile only.
+
+OUTFD="/proc/self/fd/$2"
+ZIPFILE="$3"
+TMPDIR=/tmp/dualboot
+LOGFILE=/tmp/dualboot-install.log
+
+# ── helpers ──────────────────────────────────────────────────────
+ui_print() {
+    echo "ui_print $1" > "$OUTFD"
+    echo "ui_print"    > "$OUTFD"
+    echo "[$(date '+%H:%M:%S')] $1" >> "$LOGFILE"
+}
+
+set_progress() {
+    echo "set_progress $1" > "$OUTFD"
+}
+
+abort() {
+    ui_print "ERROR: $1"
+    ui_print "Installation failed — rolling back."
+    rollback
+    exit 1
+}
+
+# ── extract payload ──────────────────────────────────────────────
+extract_payload() {
+    rm -rf "$TMPDIR"
+    mkdir -p "$TMPDIR"
+    cd "$TMPDIR" || abort "Cannot create work directory"
+
+    unzip -o "$ZIPFILE" -d "$TMPDIR" >> "$LOGFILE" 2>&1 \
+        || abort "Failed to extract zip"
+    chmod -R 0755 "$TMPDIR/tools"
+}
+
+# ── partition helpers ────────────────────────────────────────────
+BACKUP_TABLE=""
+ORIG_USERDATA_SIZE=0
+EARTHOS_SYSTEM_PART=""
+EARTHOS_DATA_PART=""
+DEVICE_SUPER=""
+
+find_block_device() {
+    # find the backing block device for a named partition
+    local name="$1"
+    local path=""
+    # try by-name symlinks first
+    for dir in /dev/block/by-name /dev/block/platform/*/by-name \
+               /dev/block/platform/*/*/by-name; do
+        if [ -L "$dir/$name" ]; then
+            path="$(readlink -f "$dir/$name")"
+            break
+        fi
+    done
+    # fall back to /dev/block/mapper (dynamic partitions)
+    if [ -z "$path" ] && [ -L "/dev/block/mapper/$name" ]; then
+        path="$(readlink -f "/dev/block/mapper/$name")"
+    fi
+    echo "$path"
+}
+
+detect_partition_layout() {
+    ui_print "Scanning partition table..."
+    DEVICE_SUPER="$(find_block_device super)"
+    local userdata_blk
+    userdata_blk="$(find_block_device userdata)"
+
+    if [ -z "$userdata_blk" ]; then
+        abort "Cannot find userdata partition"
+    fi
+
+    # dynamic-partition device (super)?
+    if [ -n "$DEVICE_SUPER" ]; then
+        ui_print "  Dynamic partitions (super) detected"
+        # use lptools / lpdump if available
+        if command -v lpdump >/dev/null 2>&1; then
+            lpdump "$DEVICE_SUPER" > "$TMPDIR/lpdump.txt" 2>&1
+        fi
+    fi
+
+    # get userdata size in bytes via blockdev
+    ORIG_USERDATA_SIZE=$(blockdev --getsize64 "$userdata_blk" 2>/dev/null || echo 0)
+    if [ "$ORIG_USERDATA_SIZE" -eq 0 ]; then
+        abort "Cannot determine userdata size"
+    fi
+    local size_gb=$(( ORIG_USERDATA_SIZE / 1073741824 ))
+    ui_print "  userdata: ${size_gb} GB ($userdata_blk)"
+
+    # save partition table for rollback
+    if command -v sgdisk >/dev/null 2>&1; then
+        local disk
+        disk="$(echo "$userdata_blk" | sed 's/[0-9]*$//')"
+        sgdisk --backup="$TMPDIR/gpt-backup.bin" "$disk" >> "$LOGFILE" 2>&1
+        BACKUP_TABLE="$TMPDIR/gpt-backup.bin"
+        ui_print "  GPT backup saved"
+    fi
+}
+
+calculate_split() {
+    # reserve 8 GB for EarthOS (4 GB system + 4 GB data) or 40% of
+    # userdata, whichever is smaller
+    local reserve=$(( 8 * 1073741824 ))
+    local forty_pct=$(( ORIG_USERDATA_SIZE * 40 / 100 ))
+    if [ "$forty_pct" -lt "$reserve" ]; then
+        reserve=$forty_pct
+    fi
+    # ensure at least 4 GB remains for Android
+    local android_min=$(( 4 * 1073741824 ))
+    local remaining=$(( ORIG_USERDATA_SIZE - reserve ))
+    if [ "$remaining" -lt "$android_min" ]; then
+        abort "Not enough space.  Need ${android_min} bytes for Android, have ${remaining}."
+    fi
+    local new_userdata_mb=$(( remaining / 1048576 ))
+    local earthos_sys_mb=$(( reserve / 2 / 1048576 ))
+    local earthos_data_mb=$(( reserve / 2 / 1048576 ))
+    ui_print "  New userdata: ${new_userdata_mb} MB"
+    ui_print "  EarthOS system: ${earthos_sys_mb} MB"
+    ui_print "  EarthOS data: ${earthos_data_mb} MB"
+    # write plan for partition-tool
+    cat > "$TMPDIR/split-plan.conf" <<PLAN
+NEW_USERDATA_MB=$new_userdata_mb
+EARTHOS_SYS_MB=$earthos_sys_mb
+EARTHOS_DATA_MB=$earthos_data_mb
+PLAN
+}
+
+resize_and_create() {
+    ui_print "Unmounting userdata..."
+    umount /data 2>/dev/null
+    umount /data 2>/dev/null  # twice on purpose
+
+    local userdata_blk
+    userdata_blk="$(find_block_device userdata)"
+
+    if [ -n "$DEVICE_SUPER" ]; then
+        # dynamic partitions: use lptools to resize+create inside super
+        resize_dynamic_partitions
+    else
+        # classic GPT: resize via sgdisk + resize2fs
+        resize_classic_partitions "$userdata_blk"
+    fi
+}
+
+resize_dynamic_partitions() {
+    # source the split plan
+    . "$TMPDIR/split-plan.conf"
+
+    # lptools binary (bundled or on-device)
+    local lp=""
+    if [ -x "$TMPDIR/tools/lptools" ]; then
+        lp="$TMPDIR/tools/lptools"
+    elif command -v lptools >/dev/null 2>&1; then
+        lp="lptools"
+    else
+        abort "lptools not found — cannot modify dynamic partitions"
+    fi
+
+    ui_print "Resizing userdata in super..."
+    $lp resize userdata $(( NEW_USERDATA_MB * 1048576 )) >> "$LOGFILE" 2>&1 \
+        || abort "Failed to resize userdata"
+
+    ui_print "Creating earthos_system partition..."
+    $lp create earthos_system $(( EARTHOS_SYS_MB * 1048576 )) >> "$LOGFILE" 2>&1 \
+        || abort "Failed to create earthos_system"
+    EARTHOS_SYSTEM_PART="$(find_block_device earthos_system)"
+
+    ui_print "Creating earthos_data partition..."
+    $lp create earthos_data $(( EARTHOS_DATA_MB * 1048576 )) >> "$LOGFILE" 2>&1 \
+        || abort "Failed to create earthos_data"
+    EARTHOS_DATA_PART="$(find_block_device earthos_data)"
+
+    if [ -z "$EARTHOS_SYSTEM_PART" ] || [ -z "$EARTHOS_DATA_PART" ]; then
+        abort "Cannot locate newly created EarthOS partitions"
+    fi
+    ui_print "  earthos_system: $EARTHOS_SYSTEM_PART"
+    ui_print "  earthos_data:   $EARTHOS_DATA_PART"
+}
+
+resize_classic_partitions() {
+    local userdata_blk="$1"
+    . "$TMPDIR/split-plan.conf"
+
+    local disk
+    disk="$(echo "$userdata_blk" | sed 's/[0-9]*$//')"
+    local partnum
+    partnum="$(echo "$userdata_blk" | grep -o '[0-9]*$')"
+
+    # check filesystem first
+    e2fsck -fy "$userdata_blk" >> "$LOGFILE" 2>&1
+
+    # shrink ext4 filesystem
+    ui_print "Shrinking userdata filesystem..."
+    resize2fs "$userdata_blk" "${NEW_USERDATA_MB}M" >> "$LOGFILE" 2>&1 \
+        || abort "resize2fs failed"
+
+    # shrink partition via sgdisk
+    ui_print "Resizing GPT partition..."
+    local end_sector=$(( NEW_USERDATA_MB * 2048 ))
+    sgdisk --delete="$partnum" "$disk" >> "$LOGFILE" 2>&1
+    sgdisk --new="${partnum}::+${NEW_USERDATA_MB}M" \
+           --change-name="${partnum}:userdata" \
+           --typecode="${partnum}:0FC63DAF-8483-4772-8E79-3D69D8477DE4" \
+           "$disk" >> "$LOGFILE" 2>&1 \
+        || abort "sgdisk resize failed"
+
+    # create earthos_system
+    local sysnum=$(( partnum + 1 ))
+    ui_print "Creating earthos_system (partition $sysnum)..."
+    sgdisk --new="${sysnum}::+${EARTHOS_SYS_MB}M" \
+           --change-name="${sysnum}:earthos_system" \
+           --typecode="${sysnum}:0FC63DAF-8483-4772-8E79-3D69D8477DE4" \
+           "$disk" >> "$LOGFILE" 2>&1 \
+        || abort "Cannot create earthos_system"
+    EARTHOS_SYSTEM_PART="${disk}${sysnum}"
+
+    # create earthos_data
+    local datnum=$(( sysnum + 1 ))
+    ui_print "Creating earthos_data (partition $datnum)..."
+    sgdisk --new="${datnum}::+${EARTHOS_DATA_MB}M" \
+           --change-name="${datnum}:earthos_data" \
+           --typecode="${datnum}:0FC63DAF-8483-4772-8E79-3D69D8477DE4" \
+           "$disk" >> "$LOGFILE" 2>&1 \
+        || abort "Cannot create earthos_data"
+    EARTHOS_DATA_PART="${disk}${datnum}"
+
+    # re-read partition table
+    blockdev --rereadpt "$disk" 2>/dev/null
+    partprobe "$disk" 2>/dev/null
+
+    ui_print "  earthos_system: $EARTHOS_SYSTEM_PART"
+    ui_print "  earthos_data:   $EARTHOS_DATA_PART"
+}
+
+format_earthos_partitions() {
+    ui_print "Formatting earthos_system (ext4)..."
+    mke2fs -t ext4 -L earthos_system "$EARTHOS_SYSTEM_PART" >> "$LOGFILE" 2>&1 \
+        || abort "Cannot format earthos_system"
+
+    ui_print "Formatting earthos_data (ext4)..."
+    mke2fs -t ext4 -L earthos_data "$EARTHOS_DATA_PART" >> "$LOGFILE" 2>&1 \
+        || abort "Cannot format earthos_data"
+}
+
+install_system_image() {
+    ui_print "Mounting earthos_system..."
+    mkdir -p /tmp/earthos_system
+    mount -t ext4 "$EARTHOS_SYSTEM_PART" /tmp/earthos_system \
+        || abort "Cannot mount earthos_system"
+
+    if [ -f "$TMPDIR/system.img" ]; then
+        # raw image: dd directly
+        ui_print "Writing system image (block-level)..."
+        umount /tmp/earthos_system 2>/dev/null
+        dd if="$TMPDIR/system.img" of="$EARTHOS_SYSTEM_PART" \
+           bs=4M status=none >> "$LOGFILE" 2>&1 \
+            || abort "dd system.img failed"
+        # re-mount to verify
+        mount -t ext4 "$EARTHOS_SYSTEM_PART" /tmp/earthos_system \
+            || abort "Cannot mount after dd"
+    elif [ -f "$TMPDIR/system.tar.gz" ]; then
+        # tarball extraction
+        ui_print "Extracting system files..."
+        tar xzf "$TMPDIR/system.tar.gz" -C /tmp/earthos_system \
+            >> "$LOGFILE" 2>&1 \
+            || abort "tar extract failed"
+    elif [ -f "$TMPDIR/earthos-system.list" ]; then
+        # file-by-file from zip (small installs / updates)
+        ui_print "Installing system files from manifest..."
+        while IFS= read -r entry; do
+            [ -z "$entry" ] && continue
+            case "$entry" in \#*) continue ;; esac
+            local src="$TMPDIR/system/$entry"
+            local dst="/tmp/earthos_system/$entry"
+            mkdir -p "$(dirname "$dst")"
+            if [ -f "$src" ]; then
+                cp -a "$src" "$dst"
+            fi
+        done < "$TMPDIR/earthos-system.list"
+    else
+        abort "No system image found in zip"
+    fi
+
+    # write EarthOS build.prop
+    cat > /tmp/earthos_system/build.prop <<BPROP
+ro.build.display.id=EarthOS_S-1.0
+ro.build.version.release=13
+ro.build.version.sdk=33
+ro.build.version.security_patch=2022-12-05
+ro.product.manufacturer=Harmony
+ro.product.brand=Harmony
+ro.product.model=EarthOS S
+ro.product.name=earthos_s
+ro.earthos.version=1.0
+ro.earthos.dualboot=true
+persist.sys.root_access=3
+BPROP
+
+    sync
+    umount /tmp/earthos_system 2>/dev/null
+    ui_print "System image installed."
+}
+
+patch_boot_image() {
+    ui_print "Patching boot image for dual-boot menu..."
+    local boot_blk
+    boot_blk="$(find_block_device boot)"
+    if [ -z "$boot_blk" ]; then
+        ui_print "  WARN: Cannot find boot partition, skipping boot patch"
+        return 0
+    fi
+
+    # back up current boot.img
+    dd if="$boot_blk" of="$TMPDIR/boot-backup.img" bs=4M status=none \
+        >> "$LOGFILE" 2>&1
+
+    # unpack boot image
+    if [ -x "$TMPDIR/tools/magiskboot" ]; then
+        cd "$TMPDIR" || return 1
+        "$TMPDIR/tools/magiskboot" unpack boot-backup.img >> "$LOGFILE" 2>&1
+    elif command -v magiskboot >/dev/null 2>&1; then
+        cd "$TMPDIR" || return 1
+        magiskboot unpack boot-backup.img >> "$LOGFILE" 2>&1
+    else
+        ui_print "  No magiskboot — injecting init script directly"
+        # inject dualboot-menu.sh into ramdisk using cpio
+        mkdir -p "$TMPDIR/ramdisk"
+        cd "$TMPDIR/ramdisk" || return 1
+        gzip -dc "$TMPDIR/boot-backup.img" 2>/dev/null | cpio -i 2>/dev/null
+        cp "$TMPDIR/tools/dualboot-menu.sh" init.dualboot.sh
+        chmod 0755 init.dualboot.sh
+        # patch init.rc to call our script
+        if [ -f init.rc ]; then
+            if ! grep -q "init.dualboot.sh" init.rc; then
+                sed -i '/^on early-init/a\    exec -- /init.dualboot.sh boot-select' \
+                    init.rc
+            fi
+        fi
+        find . | cpio -o -H newc 2>/dev/null | gzip > "$TMPDIR/new-ramdisk.img"
+        cd "$TMPDIR" || return 1
+    fi
+
+    # if magiskboot was used, patch the ramdisk it extracted
+    if [ -f "$TMPDIR/ramdisk.cpio" ]; then
+        mkdir -p "$TMPDIR/ramdisk"
+        cd "$TMPDIR/ramdisk" || return 1
+        cpio -i < "$TMPDIR/ramdisk.cpio" 2>/dev/null
+        cp "$TMPDIR/tools/dualboot-menu.sh" init.dualboot.sh
+        chmod 0755 init.dualboot.sh
+        if [ -f init.rc ] && ! grep -q "init.dualboot.sh" init.rc; then
+            sed -i '/^on early-init/a\    exec -- /init.dualboot.sh boot-select' \
+                init.rc
+        fi
+        find . | cpio -o -H newc > "$TMPDIR/ramdisk.cpio" 2>/dev/null
+        cd "$TMPDIR" || return 1
+        "$TMPDIR/tools/magiskboot" repack boot-backup.img >> "$LOGFILE" 2>&1 \
+            && dd if="$TMPDIR/new-boot.img" of="$boot_blk" bs=4M status=none \
+                >> "$LOGFILE" 2>&1
+    elif [ -f "$TMPDIR/new-ramdisk.img" ]; then
+        # direct ramdisk replace (simple devices)
+        dd if="$TMPDIR/new-ramdisk.img" of="$boot_blk" bs=4M status=none \
+            >> "$LOGFILE" 2>&1
+    fi
+
+    ui_print "  Boot image patched."
+}
+
+setup_shared_storage() {
+    ui_print "Configuring shared storage..."
+    # mount data briefly to drop config
+    local userdata_blk
+    userdata_blk="$(find_block_device userdata)"
+    mkdir -p /tmp/userdata_mnt
+    mount -t ext4 "$userdata_blk" /tmp/userdata_mnt 2>/dev/null
+
+    mkdir -p /tmp/userdata_mnt/earthos
+    cat > /tmp/userdata_mnt/earthos/dualboot.conf <<CONF
+# EarthOS S Dual-Boot Configuration
+# Written by installer — do not edit manually.
+EARTHOS_SYSTEM_PART=$EARTHOS_SYSTEM_PART
+EARTHOS_DATA_PART=$EARTHOS_DATA_PART
+DEFAULT_OS=android
+TIMEOUT_SECS=5
+SHARED_MEDIA=/data/media/0
+CONF
+
+    sync
+    umount /tmp/userdata_mnt 2>/dev/null
+    ui_print "  Shared storage configured."
+}
+
+modify_fstab() {
+    ui_print "Updating fstab for dual-boot..."
+    # write an earthos fstab overlay
+    mkdir -p /tmp/earthos_sys_mnt
+    mount -t ext4 "$EARTHOS_SYSTEM_PART" /tmp/earthos_sys_mnt 2>/dev/null
+    mkdir -p /tmp/earthos_sys_mnt/etc
+    cat > /tmp/earthos_sys_mnt/etc/fstab.earthos <<FSTAB
+# EarthOS S fstab — auto-generated by dual-boot installer
+$EARTHOS_SYSTEM_PART  /system  ext4  ro,barrier=1  wait
+$EARTHOS_DATA_PART    /data    ext4  noatime,nosuid,nodev,barrier=1,noauto_da_alloc  wait,check,encryptable=footer
+FSTAB
+    sync
+    umount /tmp/earthos_sys_mnt 2>/dev/null
+}
+
+rollback() {
+    ui_print "Rolling back changes..."
+    # restore boot image if backed up
+    if [ -f "$TMPDIR/boot-backup.img" ]; then
+        local boot_blk
+        boot_blk="$(find_block_device boot)"
+        if [ -n "$boot_blk" ]; then
+            dd if="$TMPDIR/boot-backup.img" of="$boot_blk" bs=4M status=none 2>/dev/null
+            ui_print "  Boot image restored."
+        fi
+    fi
+    # restore partition table if backed up
+    if [ -n "$BACKUP_TABLE" ] && [ -f "$BACKUP_TABLE" ]; then
+        local userdata_blk
+        userdata_blk="$(find_block_device userdata)"
+        local disk
+        disk="$(echo "$userdata_blk" | sed 's/[0-9]*$//')"
+        sgdisk --load-backup="$BACKUP_TABLE" "$disk" 2>/dev/null
+        ui_print "  Partition table restored."
+    fi
+    ui_print "Rollback complete."
+}
+
+# ── main ─────────────────────────────────────────────────────────
+: > "$LOGFILE"
+ui_print "========================================"
+ui_print "  EarthOS S Dual-Boot Installer v1.0"
+ui_print "  Manufacturer: Harmony"
+ui_print "========================================"
+ui_print ""
+
+set_progress 0.0
+
+ui_print "[1/8] Extracting installer files..."
+extract_payload
+set_progress 0.10
+
+ui_print "[2/8] Detecting partition layout..."
+detect_partition_layout
+set_progress 0.15
+
+ui_print "[3/8] Calculating partition split..."
+calculate_split
+set_progress 0.20
+
+ui_print "[4/8] Resizing and creating partitions..."
+resize_and_create
+set_progress 0.35
+
+ui_print "[5/8] Formatting EarthOS partitions..."
+format_earthos_partitions
+set_progress 0.45
+
+ui_print "[6/8] Installing EarthOS system image..."
+install_system_image
+set_progress 0.65
+
+ui_print "[7/8] Patching boot for dual-boot..."
+patch_boot_image
+modify_fstab
+set_progress 0.85
+
+ui_print "[8/8] Setting up shared storage..."
+setup_shared_storage
+set_progress 0.95
+
+ui_print ""
+ui_print "========================================"
+ui_print "  Installation complete!"
+ui_print "  Reboot and use Volume keys to pick OS."
+ui_print "========================================"
+ui_print ""
+set_progress 1.0
+exit 0

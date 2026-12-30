@@ -1,4 +1,4 @@
-"""Experience Updater in Experience Desktop OS: static checks of the image integration and the app.
+"""Experience Updater in EarthOS S Desktop: static checks of the image integration and the app.
 
   python3 -m unittest discover -s tests/desktopos -p 'test_updater_desktop.py' -v
 
@@ -83,10 +83,10 @@ class UpdaterInDesktopOs(unittest.TestCase):
         r = read(SRC, "desktop", "DesktopReleases.kt")
         self.assertIn('const val OWNER_REPO = "tahmidgaming700/Experience-Ui-Apps"', r)
         self.assertIn('const val TAG_PREFIX = "experience-desktop-os-"', r)
-        self.assertIn('fun isoName(version: String) = "ExperienceDesktopOS-$version-x86_64.iso"', r)
+        self.assertIn('fun isoName(version: String) = "EarthOSDesktop-$version-x86_64.iso"', r)
         self.assertIn('const val SUMS = "SHA256SUMS"', r)
         v = product_version.read()
-        self.assertEqual(product_version.iso_name(v) + ".iso", f"ExperienceDesktopOS-{v}-x86_64.iso")
+        self.assertEqual(product_version.iso_name(v) + ".iso", f"EarthOSDesktop-{v}-x86_64.iso")
         # remaster.sh splits as <iso>.partNN (two digits), which the app joins in order
         self.assertIn('split -b 2000M -d -a 2 "$OUT/$NAME.iso" "$OUT/$NAME.iso.part"', read(REPO, "scripts", "desktopos", "remaster.sh"))
         self.assertIn('PART = Regex("^\\\\.part(\\\\d{2,3})$")', r)

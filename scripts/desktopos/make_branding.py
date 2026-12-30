@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Experience Desktop OS branding: boot menus, boot animation, wallpapers, console banner.
+"""EarthOS S Desktop branding: boot menus, boot animation, wallpapers, console banner.
 
   make_branding.py --out DIR [--inter DIR] [--preview DIR]
 
@@ -51,7 +51,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import version as product_version  # noqa: E402
 
-PRODUCT = "Experience Desktop OS"
+PRODUCT = "EarthOS S Desktop"
 VERSION = product_version.read()  # desktop-os/VERSION
 BASE_CREDIT = "based on BlissOS 16.9.7 FOSS"
 ANDROID = "Android 13"
@@ -598,7 +598,7 @@ def rounded_rect_pts(x0, y0, x1, y1, r, n=24):
 
 
 def header(img, fonts, cx, y_mid, scale=1.0):
-    """Mark + 'Experience Desktop OS' wordmark, centred on cx; y_mid is the mark's centre."""
+    """Mark + 'EarthOS S Desktop' wordmark, centred on cx; y_mid is the mark's centre."""
     big = fonts.get("semibold", int(round(32 * scale)))
     mark_px = 54 * scale
     gap = 16 * scale
@@ -794,7 +794,7 @@ GRUB_SAMPLE_ENTRIES = [
     ("Virtual machine options -> ", "forward"),
     ("Debugging -> ", "forward"),
     ("Advanced options -> ", "forward"),
-    ("Experience Desktop OS (installed) at hd0,gpt1 ->", "os"),
+    ("EarthOS S Desktop (installed) at hd0,gpt1 ->", "os"),
 ]
 
 
@@ -898,8 +898,8 @@ def render_isolinux_preview(bg_path):
     d = ImageDraw.Draw(img)
     f = preview_font(14, mono=True)
     d.text((320, 24), f"{PRODUCT} {VERSION} Live & Installation", font=f, anchor="mm", fill=rgb(TEXT))
-    rows = ["Live - Run Experience Desktop OS without installation", "PC-Mode (Intel)", "PC-Mode (Intel) w/ FFMPEG",
-            "Installation - Install Experience Desktop OS to harddisk", "", "VM and other options...",
+    rows = ["Live - Run EarthOS S Desktop without installation", "PC-Mode (Intel)", "PC-Mode (Intel) w/ FFMPEG",
+            "Installation - Install EarthOS S Desktop to harddisk", "", "VM and other options...",
             "Debugging options...", "Advanced options..."]
     for i, r in enumerate(rows):
         y = 56 + i * 16

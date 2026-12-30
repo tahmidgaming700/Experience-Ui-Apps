@@ -1,0 +1,18 @@
+# EarthOS S 1.0
+ro.product.manufacturer=Harmony
+ro.product.brand=harmony
+ro.product.model=EarthOS S
+ro.product.device=earthos
+ro.product.name=earthos_arm64
+ro.build.display.id=EarthOS-S-1.0
+ro.build.version.incremental=1
+ro.build.version.sdk=33
+ro.build.version.release=13
+ro.build.version.security_patch=2022-08-01
+ro.build.type=userdebug
+ro.build.flavor=earthos_arm64-userdebug
+ro.harmony.version=1.0
+ro.harmony.codename=Genesis
+ro.harmony.manufacturer=Harmony
+ro.earthos.variant=S
+ro.earthos.base_android=13

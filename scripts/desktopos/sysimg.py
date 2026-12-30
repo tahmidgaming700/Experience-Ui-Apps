@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Edit and verify an Android ext4 system image without mounting it (Experience Desktop OS).
+"""Edit and verify an Android ext4 system image without mounting it (EarthOS S Desktop).
 
 Everything goes through debugfs, so it runs unprivileged (CI and tests) and never touches the host:
 
@@ -35,7 +35,7 @@ import sys
 import tempfile
 
 SAFE = re.compile(r"^[A-Za-z0-9._+@,=:~-]+$")
-# The only base property Experience Desktop OS changes: adb needs authorization (ro.adb.secure=1). The base
+# The only base property EarthOS S Desktop changes: adb needs authorization (ro.adb.secure=1). The base
 # ships ro.adb.secure=0, and on this debuggable build init always turns adb on (persist.sys.usb.config gets
 # "adb" whatever the prop files say), so without a USB gadget adbd listens on TCP port 5555 and, with
 # ro.adb.secure=0, gives anyone on the network a shell without asking. With ro.adb.secure=1 a computer
@@ -301,7 +301,7 @@ def cmd_edit(a):
                 if not k.startswith("ro.experience.") or k in keys:
                     die(f"refusing to set {k} (only new ro.experience.* properties may be added)")
             add += pa["lines"]
-        e[2] = e[2] + ("" if e[2].endswith("\n") else "\n") + "\n# Experience Desktop OS\n" + "\n".join(add) + "\n"
+        e[2] = e[2] + ("" if e[2].endswith("\n") else "\n") + "\n# EarthOS S Desktop\n" + "\n".join(add) + "\n"
     for n, (dst, (st, old, new)) in enumerate(sorted(edits.items())):
         if new == old:
             continue

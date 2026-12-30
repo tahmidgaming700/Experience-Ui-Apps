@@ -320,8 +320,8 @@ def build_branding(out):
     stored_zip(os.path.join(out, "media/bootanimation.zip"),
                [("desc.txt", "1920 1080 30\np 0 0 part0\n"), ("part0/00000.png", "experience-frame")])
     v = open(os.path.join(REPO, "desktop-os", "VERSION")).read().strip()
-    open(os.path.join(out, "banner.txt"), "w").write(f"  EXPERIENCE DESKTOP OS {v}\n  (mock banner)\n")
-    open(os.path.join(out, "info.txt"), "w").write(f"Experience Desktop OS {v} x86_64\n")
+    open(os.path.join(out, "banner.txt"), "w").write(f"  EARTHOS S DESKTOP {v}\n  (mock banner)\n")
+    open(os.path.join(out, "info.txt"), "w").write(f"EarthOS S Desktop {v} x86_64\n")
 
 
 def build_config(dst):

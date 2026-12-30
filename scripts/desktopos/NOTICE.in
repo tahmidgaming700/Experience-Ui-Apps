@@ -1,7 +1,7 @@
-Experience Desktop OS @VERSION@ (x86_64) - notices and source code
+EarthOS S Desktop @VERSION@ (x86_64) - notices and source code
 ==============================================================
 
-Experience Desktop OS @VERSION@ is a remaster of BlissOS 16.9.7 FOSS (Android 13, x86_64), an Android-x86
+EarthOS S Desktop @VERSION@ is a remaster of BlissOS 16.9.7 FOSS (Android 13, x86_64), an Android-x86
 derivative made by BlissLabs and contributors. It is not made, endorsed or supported by BlissLabs or the
 Android-x86 project. The base ISO used, exactly:
 
@@ -9,7 +9,7 @@ Android-x86 project. The base ISO used, exactly:
   @BASE_URL@
   sha256 @BASE_SHA256@
 
-What Experience Desktop OS changes (everything else is the base, unmodified):
+What EarthOS S Desktop changes (everything else is the base, unmodified):
   - system image: removes the base's updater, its About app, microG and the Aurora store client,
     FFUpdater, the BlissOS wallpapers, the base's desktop shells (Taskbar, Smart Dock), fonts and theme
     overlays named after other companies (and their families in fonts_customization.xml); adds
@@ -31,10 +31,10 @@ Security of the base (kept as it is; read before installing)
     /system/etc/user_app.
   - The framework keeps microG's signature-spoofing permission (see below).
   - adb: adbd still starts at every boot and listens on TCP port 5555 (Android's init turns adb on for
-    debuggable builds); Experience Desktop OS makes it require the user's approval (see above).
+    debuggable builds); EarthOS S Desktop makes it require the user's approval (see above).
 
 Licences
-  - The Linux kernel (/kernel and the modules inside the system image) is GPL-2.0. Experience Desktop OS
+  - The Linux kernel (/kernel and the modules inside the system image) is GPL-2.0. EarthOS S Desktop
     ships the base kernel unmodified: release @KERNEL_RELEASE@. Its corresponding source is the
     android-generic/kernel_common repository at commit @KERNEL_REF@
       @KERNEL_URL@/tree/@KERNEL_REF@
@@ -43,7 +43,7 @@ Licences
     together with its git submodule KernelSU (built in, CONFIG_KSU=y) at commit @KERNELSU_REF@
       @KERNELSU_URL@/tree/@KERNELSU_REF@
     A tarball of both (git archive of each commit, KernelSU in KernelSU/) is attached to the release as
-    ExperienceDesktopOS-@VERSION@-kernel-source-@KERNEL_RELEASE@.tar.xz, with the kernel's configuration.
+    EarthOSDesktop-@VERSION@-kernel-source-@KERNEL_RELEASE@.tar.xz, with the kernel's configuration.
     Out-of-tree drivers and firmware inside the system image are the base's, unmodified; their sources
     are published by the BlissOS and Android-generic projects at the revisions of the manifest named
     below (https://github.com/BlissOS, https://github.com/android-generic).
@@ -60,7 +60,7 @@ Licences
     preinstalled from desktop-os/apps.txt) are in repo/ of this tarball (Apache-2.0).
 
 Signature spoofing: the base Android framework has microG's signature-spoofing permission
-(android.permission.FAKE_PACKAGE_SIGNATURE). Experience Desktop OS removes microG, ships no app that
+(android.permission.FAKE_PACKAGE_SIGNATURE). EarthOS S Desktop removes microG, ships no app that
 requests it and adds nothing that spoofs; removing the permission from the framework itself would need
 the framework rebuilt from source, which this version does not do.
 

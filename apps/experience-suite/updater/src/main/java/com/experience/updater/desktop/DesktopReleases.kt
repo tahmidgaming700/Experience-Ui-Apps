@@ -9,7 +9,7 @@ import java.time.Instant
 data class ReleaseFile(val name: String, val url: String, val size: Long)
 
 /**
- * The installation image of a release: ExperienceDesktopOS-<version>-x86_64.iso as one asset, or,
+ * The installation image of a release: EarthOSDesktop-<version>-x86_64.iso as one asset, or,
  * when the ISO was 2 GiB or larger (GitHub's per-asset limit), its parts <iso>.part00, .part01, ...
  * that are joined in order (remaster.sh --split).
  */
@@ -71,7 +71,7 @@ object DesktopReleases {
     private val PART = Regex("^\\.part(\\d{2,3})$")
     private val HEX64 = Regex("^[0-9a-fA-F]{64}$")
 
-    fun isoName(version: String) = "ExperienceDesktopOS-$version-x86_64.iso"
+    fun isoName(version: String) = "EarthOSDesktop-$version-x86_64.iso"
 
     /**
      * The Desktop OS releases in [json] (the API's array), newest version first. Drafts, other

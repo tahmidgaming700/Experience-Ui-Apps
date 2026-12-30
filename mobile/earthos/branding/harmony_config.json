@@ -1,0 +1,21 @@
+{
+  "manufacturer": "Harmony",
+  "brand": "EarthOS",
+  "variant": "S",
+  "version": "1.0",
+  "codename": "Genesis",
+  "base_android": 13,
+  "min_security_patch": "2022-08-01",
+  "features": {
+    "custom_recovery": true,
+    "kernelsu": true,
+    "dual_boot": true,
+    "ota_updates": true
+  },
+  "security_patches": {
+    "release_cadence": "monthly",
+    "base_level": "2022-08-01",
+    "current_level": "2022-08-01",
+    "source": "AOSP"
+  }
+}

@@ -1,0 +1,55 @@
+# EarthOS S Dual-Boot Installer — Edify Script
+# This file is parsed by the update-binary shell wrapper, not by
+# Android's native edify interpreter.  The wrapper reads the
+# directives below and executes them through standard shell tooling.
+#
+# Supported targets: ARM64 devices with A-only or A/B partition
+# layouts, Android 12-13, unlocked bootloader.
+
+assert(getprop("ro.product.cpu.abi") == "arm64-v8a" ||
+       getprop("ro.product.cpu.abi") == "armeabi-v7a");
+
+ui_print("==========================================");
+ui_print("   EarthOS S Dual-Boot Installer v1.0");
+ui_print("   Manufacturer: Harmony");
+ui_print("==========================================");
+ui_print("");
+ui_print("WARNING: This will resize your userdata");
+ui_print("partition and create new partitions for");
+ui_print("EarthOS S.  Back up your data first.");
+ui_print("");
+
+show_progress(0.05, 5);
+ui_print("[1/7] Checking device compatibility...");
+run_program("/tmp/dualboot/tools/partition-tool.sh", "detect");
+
+show_progress(0.15, 10);
+ui_print("[2/7] Preparing partition layout...");
+run_program("/tmp/dualboot/tools/partition-tool.sh", "calculate");
+
+show_progress(0.30, 30);
+ui_print("[3/7] Resizing userdata partition...");
+run_program("/tmp/dualboot/tools/partition-tool.sh", "resize");
+
+show_progress(0.45, 20);
+ui_print("[4/7] Creating EarthOS partitions...");
+run_program("/tmp/dualboot/tools/partition-tool.sh", "create");
+
+show_progress(0.65, 40);
+ui_print("[5/7] Installing EarthOS S system image...");
+run_program("/tmp/dualboot/tools/partition-tool.sh", "install");
+
+show_progress(0.80, 15);
+ui_print("[6/7] Patching boot image for dual-boot...");
+run_program("/tmp/dualboot/tools/dualboot-menu.sh", "install");
+
+show_progress(0.95, 5);
+ui_print("[7/7] Setting up shared storage...");
+run_program("/tmp/dualboot/tools/partition-tool.sh", "shared-storage");
+
+show_progress(1.0, 0);
+ui_print("");
+ui_print("==========================================");
+ui_print("   Installation complete!");
+ui_print("   Reboot and use Volume keys to pick OS.");
+ui_print("==========================================");

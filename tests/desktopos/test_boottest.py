@@ -1,4 +1,4 @@
-"""Experience Desktop OS boot test driver: parsing and grading (no QEMU needed).
+"""EarthOS S Desktop boot test driver: parsing and grading (no QEMU needed).
 
   python3 -m unittest discover -s tests/desktopos -p 'test_boottest.py' -v
 """
