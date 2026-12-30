@@ -52,7 +52,7 @@ jobs:
           python3 -I scripts/twrp/jkm_stock.py fetch stock
           ls -la stock/
 
-      - name: Pack Harmony ramdisks (complete rootfs: init + binary + fstab)
+      - name: "Pack Harmony ramdisks (complete rootfs - init + binary + fstab)"
         run: |
           bash mobile/harmony-recovery/tools/pack-ramdisk.sh \
             mobile/harmony-recovery/build/harmony-recovery \
