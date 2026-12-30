@@ -80,9 +80,9 @@ class TvPreviewScreenshots {
     @Test
     fun updatesAvailable() = render("settings_tv_updates_available") {
         val build = ChannelBuild(
-            version = "1.0.1", buildNumber = "EXP1.0.1.202612061609.userdebug", display = "Experience UI 1.0.1",
+            version = "1.0.1", buildNumber = "EXP1.0.1.202612061609.userdebug", display = "EarthOS 1.0.1",
             date = "2026-12-06", variant = "tv-a64_bgN", url = "https://example.org/ExperienceUI-1.0.1-tv-a64_bgN.img.xz",
-            size = 469_099_816, sha256 = "0".repeat(64), changelog = "Experience UI 1.0.1 for Android TV.", bootTested = false,
+            size = 469_099_816, sha256 = "0".repeat(64), changelog = "EarthOS 1.0.1 for Android TV.", bootTested = false,
         )
         ExperienceTheme(darkTheme = true) {
             Row {

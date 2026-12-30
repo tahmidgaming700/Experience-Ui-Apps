@@ -207,7 +207,7 @@ fun GlassCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, cont
 
 /**
  * Large hero card at the top of hub screens: glass over the brand gradient (the
- * Experience pink -> violet), so it stays recognisably "ours" in any accent colour.
+ * EarthOS pink -> violet), so it stays recognisably "ours" in any accent colour.
  */
 @Composable
 fun HeroCard(title: String, body: String, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: (() -> Unit)? = null) {

@@ -11,7 +11,7 @@ data class SetupState(
     val freeformSupport: String?,
     val forceResizable: String?,
     val nonResizableMultiWindow: String?,
-    /** The Experience wallpaper was already set once by the shell. */
+    /** The EarthOS wallpaper was already set once by the shell. */
     val wallpaperDone: Boolean,
     /** Default pins (taskbar, desktop, Start) were already chosen once. */
     val defaultsDone: Boolean,
@@ -27,7 +27,7 @@ data class SetupState(
     val ownAssistComponent: String,
     /**
      * The freeform switches were turned on once already. They are not written again, so a user who
-     * turns them off in Developer options keeps that choice (Experience Desktop settings can turn
+     * turns them off in Developer options keeps that choice (EarthOS Desktop settings can turn
      * them back on).
      */
     val windowSetupDone: Boolean = false,
@@ -40,7 +40,7 @@ enum class SetupAction {
     ENABLE_FORCE_RESIZABLE,
     /** Settings.Global enable_non_resizable_multi_window = 1 (Android 12+): non-resizable apps too. */
     ENABLE_NON_RESIZABLE_MULTI_WINDOW,
-    /** Set the Experience wallpaper (WallpaperManager; SET_WALLPAPER is a normal permission). */
+    /** Set the EarthOS wallpaper (WallpaperManager; SET_WALLPAPER is a normal permission). */
     SET_WALLPAPER,
     /** Pin the default apps (taskbar, desktop icons, Start). */
     PIN_DEFAULTS,
@@ -111,14 +111,14 @@ object Capabilities {
     fun canShutDown(g: Grants) = g.shutdown
     fun canForceStop(g: Grants) = g.forceStop
 
-    private const val SYSTEM_HINT = "It is granted when Experience Desktop is installed as a privileged system app (/system/priv-app), as in Experience Desktop OS."
+    private const val SYSTEM_HINT = "It is granted when EarthOS Desktop is installed as a privileged system app (/system/priv-app), as in EarthOS S Desktop."
 
     fun limitations(g: Grants): List<Limitation> = buildList {
         if (!g.realGetTasks) add(Limitation("Taskbar windows", "Other apps' open windows cannot be listed on the taskbar (needs REAL_GET_TASKS). $SYSTEM_HINT"))
         if (!g.reorderTasks) add(Limitation("Switch windows", "Taskbar buttons cannot bring windows to the front (needs REORDER_TASKS)."))
         if (!g.writeSecureSettings) add(Limitation("Window setup and Meta key", "Freeform windows and the Meta key cannot be set up (needs WRITE_SECURE_SETTINGS). $SYSTEM_HINT"))
         if (!g.freeform) add(Limitation("Freeform windows", "Freeform windows are off, so apps open full screen."))
-        if (!canCountNotifications(g)) add(Limitation("Notification count", "The tray cannot count notifications. Allow notification access for Experience Desktop, or install it as a privileged system app."))
+        if (!canCountNotifications(g)) add(Limitation("Notification count", "The tray cannot count notifications. Allow notification access for EarthOS Desktop, or install it as a privileged system app."))
         if (!g.shutdown) add(Limitation("Shut down", "Shut down and Restart need the SHUTDOWN / REBOOT permissions. $SYSTEM_HINT"))
         if (!g.forceStop) add(Limitation("Force stop", "Apps cannot be force-stopped from the taskbar (needs FORCE_STOP_PACKAGES). $SYSTEM_HINT"))
     }

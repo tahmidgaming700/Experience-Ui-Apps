@@ -253,7 +253,7 @@ which is what the Halium GSI relies on.
 ### What "Altura OS Mobile" would need
 
 ```
-  Altura OS Mobile shell (Experience UI glass, phone layout)
+  Altura OS Mobile shell (EarthOS glass, phone layout)
   Wayland compositor with a hwcomposer backend (phoc as used by Droidian)
   Debian trixie arm64 userland + Droidian adaptation packages
   libhybris (EGL/GLES via Android gralloc/hwcomposer), ofono, pulseaudio-droid

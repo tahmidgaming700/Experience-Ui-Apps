@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Render the Android TV banners of the Experience apps from their launcher icons.
+"""Render the Android TV banners of the EarthOS apps from their launcher icons.
 
 For each module, reads the adaptive icon (res/mipmap-anydpi[-v26]/ic_launcher.xml: a
 colour background and a vector foreground), and draws a 320x180 px (xhdpi, 160x90 dp)
-banner in the Experience glass-design style:
+banner in the EarthOS glass-design style:
 
   - a diagonal gradient built from the icon's background colour, with two soft blooms
     and a specular sheen (the same recipe as core-design's AmbientBackdrop / glass);
@@ -29,7 +29,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 SUITE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 MODULES = ["tvlauncher", "settings", "files", "gallery", "notes", "clock", "calculator", "converter", "calendar"]
-# Banner titles: the launcher label without the "Experience " prefix (the wordmark says it).
+# Banner titles: the launcher label without the "EarthOS " prefix (the wordmark says it).
 TITLES = {"tvlauncher": "TV Home", "settings": "Settings"}
 W, H, SS = 320, 180, 4
 # 160x90 dp at each density, relative to xhdpi (2x)
@@ -336,7 +336,7 @@ def banner(module):
 
     # text
     fonts = os.path.join(SUITE, "core-design", "src", "main", "res", "font")
-    title = TITLES.get(module) or re.sub(r"^Experience\s+", "", app_name(module))
+    title = TITLES.get(module) or re.sub(r"^EarthOS\s+", "", app_name(module))
     d = ImageDraw.Draw(img)
     x0 = tx + tile + 20 * SS
     max_w = w - x0 - 16 * SS

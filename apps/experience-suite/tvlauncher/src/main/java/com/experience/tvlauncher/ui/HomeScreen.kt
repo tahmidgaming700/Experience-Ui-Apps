@@ -113,7 +113,7 @@ private val CardHeight = 90.dp
 private val IconCardWidth = 112.dp
 
 /**
- * Experience TV Home. Stateless apart from UI state (open panel, menu, move mode):
+ * EarthOS TV Home. Stateless apart from UI state (open panel, menu, move mode):
  * [homeSignal] increments when HOME is pressed while the home is already showing, which
  * scrolls back to the top and focuses the first card.
  */
@@ -274,7 +274,7 @@ private fun TopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Experience", style = MaterialTheme.typography.headlineSmall, color = TvHomeColors.OnGlass, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text("EarthOS", style = MaterialTheme.typography.headlineSmall, color = TvHomeColors.OnGlass, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Text(date, style = MaterialTheme.typography.bodyMedium, color = TvHomeColors.OnGlassMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(16.dp))

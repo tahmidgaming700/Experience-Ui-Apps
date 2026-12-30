@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Experience Updater</string>
+    <string name="app_name">EarthOS Updater</string>
     <string name="channel_downloads">Update downloads</string>
-    <string name="channel_desktop_updates">New Experience Desktop OS versions</string>
+    <string name="channel_desktop_updates">New EarthOS S Desktop versions</string>
 </resources>

@@ -144,8 +144,8 @@ class DesktopServices(val context: Context, val scope: CoroutineScope) {
             taskbar = items,
             tray = tray,
             notice = if (dismissed || limits.isEmpty() || grants.systemApp && grants.realGetTasks) null
-            else "Experience Desktop is running as a normal app, so some features are limited: " +
-                limits.joinToString("; ") { it.feature } + ". See Experience Desktop settings.",
+            else "EarthOS Desktop is running as a normal app, so some features are limited: " +
+                limits.joinToString("; ") { it.feature } + ". See EarthOS Desktop settings.",
             canForceStop = Capabilities.canForceStop(grants),
             taskbarPins = pins,
         )

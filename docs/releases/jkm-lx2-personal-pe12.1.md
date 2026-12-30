@@ -1,7 +1,7 @@
 # Personal build for the owner's Huawei Y9 2019 (JKM-LX2): Pixel Experience 12.1 + new recovery
 
 A **personal build for one phone**, the repository owner's Huawei Y9 2019 (JKM-LX2). It is not an
-Experience UI release: it is **pure Pixel Experience 12.1** with **no Experience apps at all**,
+EarthOS release: it is **pure Pixel Experience 12.1** with **no EarthOS apps at all**,
 plus a **new recovery** that looks like a stock Android recovery. Both come in one TWRP zip.
 
 > **Only for a repartitioned JKM-LX2.** This build is for a JKM-LX2 whose system partition was
@@ -30,7 +30,7 @@ plus a **new recovery** that looks like a stock Android recovery. Both come in o
 >   advertised (not on the website, not "latest", not in any stable channel, not in the generic
 >   GSI update manifests), but anyone who looks at the repository's releases can see and
 >   download it. GitHub has no private releases in a public repository. **Any other JKM-LX2
->   phone whose Experience Settings is set to the beta channel is offered this build too**
+>   phone whose EarthOS Settings is set to the beta channel is offered this build too**
 >   (before, the beta channel offered 2.0). It is labelled personal and says that it erases the
 >   phone, but the beta channel cannot be limited to one phone.
 
@@ -47,7 +47,7 @@ plus a **new recovery** that looks like a stock Android recovery. Both come in o
 
 `system.img` is ponces' **Pixel Experience 12.1 slim GSI** (treble_build_pe v416, 2022-11-17,
 Android 12L, `userdebug`), downloaded from its GitHub release and checked against a pinned
-SHA-256. Nothing from Experience UI is added: **no Experience apps (not even Experience
+SHA-256. Nothing from EarthOS is added: **no EarthOS apps (not even EarthOS
 Settings), no overlays, boot animation, sounds, wallpapers or `ro.experience.*` properties, and
 no root** (no phh-su; the slim base has no su). Pixel Experience's own setup wizard and Google
 apps are kept, its fingerprint and security patch level are unchanged, and the static checks
@@ -55,7 +55,7 @@ apps are kept, its fingerprint and security patch level are unchanged, and the s
 base that was not removed is in the image with identical content, type, mode, owner, group and
 extended attributes (SELinux label, file capabilities), and that nothing was added.
 
-Because nothing of Experience UI is on the phone afterwards, **this Settings app and its updater
+Because nothing of EarthOS is on the phone afterwards, **this Settings app and its updater
 are gone too**: later updates are installed by hand in the recovery.
 
 ### What was removed to fit, and why
@@ -89,7 +89,7 @@ and, with the bytes each held, in the release's `repack-manifest.json` (`removed
   Live Caption is gone with Android System Intelligence, see above).
 
 The image is then deduplicated (identical blocks shared, checked file by file) and resized to
-exactly the partition, with **at least 48 MiB free** (measured: 52.8 MiB). Experience UI 2.0
+exactly the partition, with **at least 48 MiB free** (measured: 52.8 MiB). EarthOS 2.0
 kept 64 MiB; reaching that here would mean removing apps that do work on this phone. The image is
 read-only (deduplicated filesystems mount read-only only), so nothing fills that space on the
 phone, and the base is pinned, so it does not grow between builds.
@@ -102,7 +102,7 @@ Photos, the Google app and others): a Pixel 6 Pro, Pixel 5 or Pixel XL, with tho
 release-keys fingerprints, and it blocks hardware key attestation for Play services' DroidGuard.
 The image checks record the fingerprints it uses (`verification.json`, `base_identity_hooks`).
 This build does not add, remove or change it, and spoofs nothing of its own; it is upstream
-behaviour, as described in the [Experience UI 2.0 notes](experience-ui-2.0.md#device-identity).
+behaviour, as described in the [EarthOS 2.0 notes](experience-ui-2.0.md#device-identity).
 
 ### userdebug and ADB
 
@@ -207,18 +207,18 @@ storage) and a JKM-LX2 that already has TWRP (ExperienceTWRP) in `recovery_ramdi
 
 ### From Settings (beta channel)
 
-On the phone's current Experience Settings: **Settings > System updates**, switch the channel to
+On the phone's current EarthOS Settings: **Settings > System updates**, switch the channel to
 **beta**, download "Pixel Experience 12.1 + new recovery (personal, erases the phone)" and
 choose **Install method: TWRP**. Settings saves the zip on the microSD card, asks for root,
 writes the install command for TWRP and restarts into TWRP, which installs the zip; the zip then
 restarts into the new recovery, which erases the phone and starts Pixel Experience.
 
 The offer is in the beta channel of both JKM-LX2 manifests (`experience-ui-12-jkm-lx2.json` for
-Experience UI 2.0, `experience-ui-11-jkm-lx2.json` for 1.x); the stable channels are unchanged.
-Settings was written for Experience UI updates, so **some of its texts are wrong for this
+EarthOS 2.0, `experience-ui-11-jkm-lx2.json` for 1.x); the stable channels are unchanged.
+Settings was written for EarthOS updates, so **some of its texts are wrong for this
 build**, whatever its version:
 
-- "Updating Experience UI, including from 1.x to 2.0, keeps your data: don't wipe." and, on 1.x,
+- "Updating EarthOS, including from 1.x to 2.0, keeps your data: don't wipe." and, on 1.x,
   a "Coming from a different ROM? Wipe data" step: **this update erases the phone by itself**;
   do not wipe by hand.
 - "When TWRP shows the result, tap Reboot System.": normally the zip restarts the phone on its
@@ -243,7 +243,7 @@ This changes nothing else and erases nothing. Never flash it to `erecovery_ramdi
 ## Going back
 
 There is no data to go back to: the phone is erased and TWRP cannot back up Data. To return to
-Experience UI 2.0 (or 1.x), copy that build's TWRP zip to the microSD card, install it from the
+EarthOS 2.0 (or 1.x), copy that build's TWRP zip to the microSD card, install it from the
 new recovery, then Format Data (2.0's zip does not erase by itself). To put the previous
 recovery back: `fastboot flash recovery_ramdisk ExperienceTWRP-jkm-lx2.img` (from the
 `twrp-jkm-lx2` release) or your stock `recovery_ramdisk` backup.
@@ -252,7 +252,7 @@ recovery back: `fastboot flash recovery_ramdisk ExperienceTWRP-jkm-lx2.img` (fro
 
 `.github/workflows/jkm-lx2-personal-pe-pure.yml` (dispatch only): downloads and verifies the
 base, `scripts/gsi/pe-pure-base-manifest.py`, `scripts/gsi/fit-device-image.py --pure-base`
-(unshares the base's blocks as the Experience repack does, removes the list above, deduplicates
+(unshares the base's blocks as the EarthOS repack does, removes the list above, deduplicates
 and fits), `scripts/rom/verify-system-image.py --base-profile pe12-pure --base-image`,
 `e2fsck -fn`, `scripts/twrp/make-stock-style.sh`, `scripts/gsi/make-flashable-zip.py
 --recovery-image` with `scripts/gsi/devices/jkm-lx2/update-binary-pe-pure`, the installer checks

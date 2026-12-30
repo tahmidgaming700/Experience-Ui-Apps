@@ -74,7 +74,7 @@ class DesktopOsTest {
         )
         assertFalse(r.supported)
         assertTrue(r.desktop)
-        assertTrue(r.message.contains("Experience Desktop OS 1.0.1"))
+        assertTrue(r.message.contains("EarthOS S Desktop 1.0.1"))
         assertEquals(DesktopOs.VERSION_PROP, DeviceGate.DESKTOP_VERSION_KEY)
         // an empty property is a phone as before
         val phone = DeviceGate.evaluate(mapOf("ro.product.vendor.model" to "JKM-LX2", "ro.hardware" to "kirin710", DeviceGate.DESKTOP_VERSION_KEY to ""), "kirin710")
@@ -87,7 +87,7 @@ class DesktopOsTest {
         val all = (steps + DesktopGuide.caveats).joinToString("\n")
         assertTrue(steps.first().startsWith("Back up"))
         assertTrue(all.contains("ExperienceDesktopOS-1.0.1-x86_64.iso"))
-        assertTrue(all.contains("\"Experience Desktop OS 1.0.1 - Install to hard disk\""))
+        assertTrue(all.contains("\"EarthOS S Desktop 1.0.1 - Install to hard disk\""))
         assertTrue(all.contains("Do not re-format"))
         assertTrue(all.contains("Would you like to upgrade it?"))
         assertTrue(all.contains("data.img"))

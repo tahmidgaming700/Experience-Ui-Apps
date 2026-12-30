@@ -125,9 +125,9 @@ class MessageNotifier(private val context: Context) {
         val n = NotificationCompat.Builder(context, CH_MMS)
             .setSmallIcon(R.drawable.ic_stat_message)
             .setContentTitle("Multimedia message from $who")
-            .setContentText("Experience Messages can't download MMS yet$size.")
+            .setContentText("EarthOS Messages can't download MMS yet$size.")
             .setStyle(NotificationCompat.BigTextStyle().bigText(
-                "A multimedia message$size arrived from $who. Downloading MMS is not supported by Experience Messages yet, so its content can't be shown."))
+                "A multimedia message$size arrived from $who. Downloading MMS is not supported by EarthOS Messages yet, so its content can't be shown."))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setContentIntent(openThread(threadId))
             .setAutoCancel(true)

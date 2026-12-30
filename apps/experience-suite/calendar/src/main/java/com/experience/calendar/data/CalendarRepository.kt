@@ -59,7 +59,7 @@ class CalendarRepository(context: Context) {
     private val resolver: ContentResolver = context.contentResolver
 
     companion object {
-        const val LOCAL_ACCOUNT_NAME = "Experience"
+        const val LOCAL_ACCOUNT_NAME = "EarthOS"
         const val LOCAL_COLOR = 0xFF4355B9.toInt()
 
         /** Calendars URI that acts as a sync adapter for the local account (needed to create calendars). */
@@ -93,7 +93,7 @@ class CalendarRepository(context: Context) {
         resolver.update(ContentUris.withAppendedId(Calendars.CONTENT_URI, calendarId), cv, null, null)
     }
 
-    /** Creates the on-device "Experience" calendar when no writable calendar exists. Returns its id. */
+    /** Creates the on-device "EarthOS" calendar when no writable calendar exists. Returns its id. */
     fun ensureWritableCalendar(displayName: String): Long? {
         calendars().firstOrNull { it.writable }?.let { return it.id }
         val cv = ContentValues().apply {

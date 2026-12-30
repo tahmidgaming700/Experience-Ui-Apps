@@ -25,7 +25,7 @@ import java.text.DateFormat
 import java.util.Date
 
 /**
- * About Experience UI. Every value comes from build properties or Build fields;
+ * About EarthOS. Every value comes from build properties or Build fields;
  * values a build does not set are labelled as such instead of being guessed.
  */
 @Composable
@@ -35,15 +35,15 @@ fun AboutPage(onBack: (() -> Unit)?) {
     fun orUnset(v: String) = v.ifBlank { "Not set in this build" }
     val buildDate = SystemInfo.experienceBuildDate.ifBlank { DateFormat.getDateInstance(DateFormat.LONG).format(Date(Build.TIME)) }
 
-    PageScaffold("About Experience UI", onBack) {
+    PageScaffold("About EarthOS", onBack) {
         HeroCard(
             title = SystemInfo.experienceDisplayVersion,
             body = "$deviceName · Android ${SystemInfo.androidVersion}",
             icon = Icons.Outlined.PhoneAndroid,
             modifier = Modifier.padding(top = 8.dp),
         )
-        Group("Experience UI") {
-            row { i, n -> InfoRow("Experience UI version", SystemInfo.experienceVersion, i, n) }
+        Group("EarthOS") {
+            row { i, n -> InfoRow("EarthOS version", SystemInfo.experienceVersion, i, n) }
             row { i, n -> InfoRow("Build number", SystemInfo.experienceBuildNumber, i, n) }
             row { i, n -> InfoRow("Release channel", SystemInfo.experienceReleaseChannel, i, n) }
             row { i, n -> InfoRow("Build date", buildDate, i, n) }

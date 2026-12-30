@@ -19,7 +19,7 @@ import org.json.JSONObject
  *           "url": "https://.../X.zip", "size": 123, "sha256": "<64 hex>",
  *           "changelog": "...", "boot_tested": false, "data": "keep" | "erase",
  *           "requires": { "from_sdk": [32, 33],          (must include "sdk")
- *                         "experience_ui": false },     (optional: never offered to Experience UI)
+ *                         "experience_ui": false },     (optional: never offered to EarthOS)
  *           "system_build_date_utc": 1668678761,      (optional)
  *           "self_erasing": true,                     (optional, only with "data": "erase")
  *           "extra_flash": ["..."] }                  (optional)
@@ -37,7 +37,7 @@ object Manifests {
 
     fun fileName(source: Source, sdk: Int): String = when (source) {
         Source.PixelExperience -> PE_MANIFEST
-        // Experience UI 1.x (Android 11) phones read the Android 11 manifest (it offers 2.0);
+        // EarthOS 1.x (Android 11) phones read the Android 11 manifest (it offers 2.0);
         // anything newer reads the Android 12 one (2.0), also from Android 13/14 (a downgrade).
         Source.ExperienceUi -> if (sdk <= 30) "experience-ui-11-jkm-lx2.json" else "experience-ui-12-jkm-lx2.json"
     }
@@ -133,7 +133,7 @@ object Manifests {
      * when it is a .zip, else its "recovery_zip". A channel without either (not published, or a
      * GSI image only) is left out.
      *
-     * Data: a channel may say "data"; otherwise an Experience UI zip keeps data (its installers
+     * Data: a channel may say "data"; otherwise an EarthOS zip keeps data (its installers
      * never wipe), and the personal pure Pixel Experience build (build number ending ".pe") erases
      * the phone, as its release notes say.
      */
@@ -175,7 +175,7 @@ object Manifests {
         return OsBuild(
             source = source,
             channel = name,
-            label = c.optString("display", "").ifBlank { "Experience UI ${req("version")}" },
+            label = c.optString("display", "").ifBlank { "EarthOS ${req("version")}" },
             androidVersion = android,
             sdk = sdk,
             buildNumber = buildNumber,

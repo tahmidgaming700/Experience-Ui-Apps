@@ -7,7 +7,7 @@ Run on GitHub Actions against the exact file the updater offers (968,418,104 byt
 | Static image verification | 71 of 71 checks passed |
 | Apps on an Android 11 emulator (the published APKs) | all 15 launch and keep running; launcher drawer, Desktop preview and System updates against the live manifest work |
 | OTA manifest (own format) vs this release's file | size and SHA-256 match |
-| LineageOS Updater format | a document *derived* from the manifest validates against a schema reconstructed from the lineage-18.1 Updater parser. The published manifest is Experience UI's own format and is not a LineageOS document. The LineageOS Updater is not shipped and cannot install a raw `.img.xz` |
+| LineageOS Updater format | a document *derived* from the manifest validates against a schema reconstructed from the lineage-18.1 Updater parser. The published manifest is EarthOS's own format and is not a LineageOS document. The LineageOS Updater is not shipped and cannot install a raw `.img.xz` |
 | Treble compatibility with an Android 11 arm64 vendor (Google emulator image), static | compatible (5 of 5 rules) |
 | Treble compatibility with the LineageOS 24.0 UTM VM vendor (Android 17), static | **incompatible**, as Treble requires: a GSI may be newer than its vendor, never older |
 

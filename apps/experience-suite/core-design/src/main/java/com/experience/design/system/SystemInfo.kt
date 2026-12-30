@@ -4,10 +4,10 @@ import android.annotation.SuppressLint
 import android.os.Build
 
 /**
- * Reads Experience UI build identity from system properties.
+ * Reads EarthOS build identity from system properties.
  *
- * android.os.SystemProperties is a hidden API; Experience apps are platform-signed
- * system apps on Experience UI, and on any other system the lookup falls back to
+ * android.os.SystemProperties is a hidden API; EarthOS apps are platform-signed
+ * system apps on EarthOS, and on any other system the lookup falls back to
  * public [Build] fields, so the apps still run (for example during development on
  * an emulator).
  */
@@ -20,7 +20,7 @@ object SystemInfo {
 
     val isExperienceUi: Boolean get() = prop("ro.experience.version").isNotEmpty()
     val experienceVersion: String get() = prop("ro.experience.version", "—")
-    val experienceDisplayVersion: String get() = prop("ro.experience.display.version", "Not running on Experience UI")
+    val experienceDisplayVersion: String get() = prop("ro.experience.display.version", "Not running on EarthOS")
     val experienceBuildNumber: String get() = prop("ro.experience.build.number", Build.DISPLAY)
     val experienceReleaseChannel: String get() = prop("ro.experience.release.channel", "development")
     val experienceBuildDate: String get() = prop("ro.experience.build.date", "")
@@ -32,7 +32,7 @@ object SystemInfo {
     val kernel: String get() = System.getProperty("os.version") ?: ""
     val vendorSecurityPatch: String get() = prop("ro.vendor.build.security_patch", "")
     val isGsi: Boolean get() = prop("ro.experience.gsi") == "1"
-    /** Experience UI variant ("tv" on the Android TV GSI; empty on phone builds). */
+    /** EarthOS variant ("tv" on the Android TV GSI; empty on phone builds). */
     val experienceVariant: String get() = prop("ro.experience.variant", "")
     /** A television build: the TV GSI, or any image with ro.build.characteristics=tv. */
     val isTvBuild: Boolean get() = experienceVariant == "tv" || prop("ro.build.characteristics").split(',').contains("tv")

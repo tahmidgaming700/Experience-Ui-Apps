@@ -258,7 +258,7 @@ fun StylePage(onBack: (() -> Unit)?) {
             }
         } else if (!canWrite) {
             Text(
-                "System-wide accent, icon shape and font overlays are applied when Experience Settings runs as part of Experience UI.",
+                "System-wide accent, icon shape and font overlays are applied when EarthOS Settings runs as part of EarthOS.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp),
             )

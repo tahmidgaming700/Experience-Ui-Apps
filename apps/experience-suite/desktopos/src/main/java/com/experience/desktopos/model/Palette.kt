@@ -1,7 +1,7 @@
 package com.experience.desktopos.model
 
 /**
- * Experience colours (same values as the Desktop Kit, desktopkit/logic/Palette.kt): the mark and
+ * EarthOS colours (same values as the Desktop Kit, desktopkit/logic/Palette.kt): the mark and
  * wallpaper tones of scripts/rom/generate-assets.py (INDIGO / VIOLET / TEAL / CORAL / NEUTRAL).
  */
 object Palette {

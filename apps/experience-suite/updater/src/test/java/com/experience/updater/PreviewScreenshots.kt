@@ -158,7 +158,7 @@ class PreviewScreenshots {
         }
     }
 
-    // ---- Experience Desktop OS mode ---------------------------------------------------------
+    // ---- EarthOS S Desktop mode ---------------------------------------------------------
 
     private val desktopReleases = DesktopReleases.parse(DesktopFixtures.releases())
     private val desktop = DesktopOs.detect { mapOf(DesktopOs.VERSION_PROP to "1.0", DesktopOs.BASE_PROP to "BlissOS-16.9.7-foss-20241011")[it] ?: "" }!!

@@ -49,13 +49,13 @@ class UpdatesLayoutTest {
     private val build = ChannelBuild(
         version = "1.0.1",
         buildNumber = "EXP1.0.1.202612061609.userdebug",
-        display = "Experience UI 1.0.1",
+        display = "EarthOS 1.0.1",
         date = "2026-12-06",
         variant = "tv-a64_bgN",
         url = "https://example.org/ExperienceUI-1.0.1-tv-a64_bgN.img.xz",
         size = 469_099_816,
         sha256 = "97cc8bb0b1e139fda8c0c40d3a4c91d2a37314e50339920b39c210eaebc6fa4e",
-        changelog = "Experience UI 1.0.1 for Android TV.",
+        changelog = "EarthOS 1.0.1 for Android TV.",
         bootTested = false,
     )
     private val available = CheckState.Done(UpdateStatus.Available(build), System.currentTimeMillis())
@@ -131,7 +131,7 @@ class UpdatesLayoutTest {
     }
 
     private val major = build.copy(
-        version = "2.0", buildNumber = "EXP2.0.202612080000.userdebug", display = "Experience UI 2.0", variant = "arm64_bgS",
+        version = "2.0", buildNumber = "EXP2.0.202612080000.userdebug", display = "EarthOS 2.0", variant = "arm64_bgS",
         url = "https://example.org/ExperienceUI-2.0-arm64_bgS.img.xz", androidVersion = "12L", sdk = 32,
     )
 

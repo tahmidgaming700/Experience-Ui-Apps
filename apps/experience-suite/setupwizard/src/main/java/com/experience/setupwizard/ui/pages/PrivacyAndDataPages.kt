@@ -58,20 +58,20 @@ import com.experience.setupwizard.ui.tryStart
 fun PrivacyPage(vm: SetupViewModel) {
     val context = LocalContext.current
     val s by vm.systemState.collectAsState()
-    PageLayout(Icons.Outlined.PrivacyTip, "Your privacy", "Experience UI is built to keep your data on your device.") {
+    PageLayout(Icons.Outlined.PrivacyTip, "Your privacy", "EarthOS is built to keep your data on your device.") {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             if (vm.googleServices.playServicesInstalled) {
                 // GApps edition: be accurate about what is on the device.
                 HeroCard(
-                    "No Experience telemetry",
-                    "Experience UI itself contains no telemetry or analytics. This edition includes Google Play services; " +
+                    "No EarthOS telemetry",
+                    "EarthOS itself contains no telemetry or analytics. This edition includes Google Play services; " +
                         "Google's apps and services handle data under Google's own privacy policy and settings.",
                     icon = Icons.Outlined.Shield,
                 )
             } else {
                 HeroCard(
                     "No telemetry. No Google services.",
-                    "The Vanilla edition of Experience UI contains no telemetry, analytics or Google services. " +
+                    "The Vanilla edition of EarthOS contains no telemetry, analytics or Google services. " +
                         "Nothing is sent anywhere unless an app you install does so.",
                     icon = Icons.Outlined.Shield,
                 )
@@ -106,7 +106,7 @@ fun CopyDataPage(vm: SetupViewModel) {
             HeroCard(
                 "No cloud restore",
                 if (vm.googleServices.playServicesInstalled) {
-                    "Experience Setup doesn't restore cloud backups. Contacts saved to your Google Account sync once you're signed in; " +
+                    "EarthOS Setup doesn't restore cloud backups. Contacts saved to your Google Account sync once you're signed in; " +
                         "you can also export them as a .vcf file on your old phone and copy it to this one."
                 } else {
                     "Restoring a backup from the cloud needs Google services, which this edition does not include. " +

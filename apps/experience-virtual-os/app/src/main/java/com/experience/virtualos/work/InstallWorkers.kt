@@ -77,7 +77,7 @@ abstract class ProgressWorker(context: Context, params: WorkerParameters) : Coro
 }
 
 class RuntimeInstallWorker(context: Context, params: WorkerParameters) : ProgressWorker(context, params) {
-    override val title = "Installing Experience Virtual OS runtime"
+    override val title = "Installing EarthOS Virtual OS runtime"
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val graph = applicationContext.graph

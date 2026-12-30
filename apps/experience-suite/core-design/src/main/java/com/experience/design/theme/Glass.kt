@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Experience glass-design material (second generation, Experience UI 1.0.3).
+ * EarthOS glass-design material (second generation, EarthOS 1.0.3).
  *
  * Android 11 has no window-level blur for apps (RenderEffect arrives in 12), so the
  * glass is built from what every supported API level can draw, in the order light
@@ -52,7 +52,7 @@ import androidx.compose.ui.unit.dp
  * again bottom-right. Over [AmbientBackdrop] or a wallpaper this reads as clear,
  * refractive glass; on a flat surface it degrades to a clean tonal card.
  *
- * Experience UI 2.0 (Android 12+) adds real blur where the platform allows it (see
+ * EarthOS 2.0 (Android 12+) adds real blur where the platform allows it (see
  * [ExperienceBlur]): the ambient blooms are diffused with RenderEffect, and dialogs,
  * sheets and the launcher drawer blur what is behind their window
  * ([rememberDialogBlurBehind], [rememberWindowBackgroundBlur]). The drawn glass above is

@@ -64,12 +64,12 @@ class RootTest {
     @Test fun rootHelpFollowsTheImage() {
         // 2.0 sets ro.experience.su=phh: Superuser is built in, nothing to install, no Magisk.
         val v2 = Root.helpText("phh")
-        assertTrue(v2.contains("Experience UI 2.0 includes phh's su and phh's Superuser app"))
+        assertTrue(v2.contains("EarthOS 2.0 includes phh's su and phh's Superuser app"))
         assertTrue(v2.contains("Magisk isn't included and isn't needed"))
         assertFalse(v2.contains("F-Droid"))
         // 1.x sets no ro.experience.su: install the Superuser app.
         val v1 = Root.helpText("")
-        assertTrue(v1.contains("Experience UI arm64_bgS includes phh's su"))
+        assertTrue(v1.contains("EarthOS arm64_bgS includes phh's su"))
         assertTrue(v1.contains("F-Droid"))
         assertTrue(v1.contains("Magisk isn't needed"))
         for (text in listOf(v1, v2)) {

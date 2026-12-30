@@ -1,6 +1,6 @@
-# Experience UI 1.0.2 Beta — root (Magisk)
+# EarthOS 1.0.2 Beta — root (Magisk)
 
-**Beta.** This release adds root to Experience UI 1.0.2 with **Magisk @MAGISK_VERSION@**. Experience UI
+**Beta.** This release adds root to EarthOS 1.0.2 with **Magisk @MAGISK_VERSION@**. EarthOS
 itself does not change: install the normal 1.0.2 build first, then add Magisk with one of the
 files below.
 
@@ -23,7 +23,7 @@ file name: `.zip` installs, a name containing `uninstall` removes. SHA-256 `@MAG
 2. In the same TWRP session, flash `Magisk-@MAGISK_VERSION@.zip`, then reboot.
 3. Open the Magisk app. If it asks to finish setup, let it.
 
-Every Experience UI update rewrites the boot partition, so **flash the Magisk zip again after each
+Every EarthOS update rewrites the boot partition, so **flash the Magisk zip again after each
 update**, before you reboot.
 
 ## Phones (Android 11 GSI)
@@ -41,18 +41,18 @@ If you have TWRP for your phone you can flash `Magisk-@MAGISK_VERSION@.zip` inst
 ## Before you root
 
 - Keep the stock `boot.img` (phones) or your LineageOS zip and TWRP (tablet) to recover.
-- Rooting can break apps that check device integrity (banking, some games). Experience UI does not hide root.
+- Rooting can break apps that check device integrity (banking, some games). EarthOS does not hide root.
 - To remove root, flash `Magisk-uninstall.zip` in TWRP, or flash your stock `boot.img`.
 
 ## How this beta is tested
 
 The workflow checks that the Magisk file matches the digest GitHub reports for the upstream asset
 (when GitHub has one), that it is a correctly signed APK, and that it contains the recovery installer and the 32-bit and
-64-bit ARM binaries the tablet and the GSI need. **Not tested: rooting Experience UI on a real
+64-bit ARM binaries the tablet and the GSI need. **Not tested: rooting EarthOS on a real
 device or emulator.** That is why this is a beta.
 
 ## Licensing
 
 Magisk is © topjohnwu and contributors, licensed **GPL-3.0**. Source code:
 [github.com/topjohnwu/Magisk](https://github.com/topjohnwu/Magisk) (the @MAGISK_VERSION@ tag).
-Experience UI is not affiliated with the Magisk project.
+EarthOS is not affiliated with the Magisk project.

@@ -1,7 +1,7 @@
 package com.experience.desktopkit.logic
 
 /**
- * Experience colours. The accent seeds are the light (M3 tone 40) accents of
+ * EarthOS colours. The accent seeds are the light (M3 tone 40) accents of
  * scripts/rom/gen-accent-overlays.py PALETTE; the mark and wallpaper tones come from
  * scripts/rom/generate-assets.py (INDIGO / VIOLET / TEAL / CORAL / NEUTRAL).
  */

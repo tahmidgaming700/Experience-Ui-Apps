@@ -141,7 +141,7 @@ object DefaultApps {
     val GALLERY = listOf("com.experience.gallery", "com.android.gallery3d")
     val CONVERTER = listOf("com.experience.converter")
 
-    /** Experience Updater (Desktop OS updates), on the desktop of a new installation. */
+    /** EarthOS Updater (Desktop OS updates), on the desktop of a new installation. */
     val UPDATER = listOf("com.experience.updater")
     val MUSIC = listOf("player.phonograph.plus", "com.android.music", "org.lineageos.eleven")
     val STORE = listOf("com.machiav3lli.fdroid", "org.fdroid.fdroid")
@@ -167,7 +167,7 @@ object DefaultApps {
 
     /**
      * The one-time addition for a desktop set up by the 1.0 shell (kept by an upgrade): [pins] with
-     * Experience Updater appended, unless it is already there or not installed.
+     * EarthOS Updater appended, unless it is already there or not installed.
      */
     fun withUpdater(pins: List<AppId>, apps: List<AppInfo>): List<AppId> =
         first(UPDATER, apps)?.id?.let { PinnedList.pin(pins, it) } ?: pins

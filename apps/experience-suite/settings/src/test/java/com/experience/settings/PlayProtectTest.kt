@@ -218,10 +218,10 @@ class PlayProtectTest {
         assertEquals(PlayProtect.IDENTITY_NOTE, PlayProtect.identityNote("LineageOS 18.1 (AndyYan arm64_bgS)"))
         assertEquals(PlayProtect.IDENTITY_NOTE, PlayProtect.identityNote("pe12-something"))
         assertEquals(PlayProtect.IDENTITY_NOTE_PE12, PlayProtect.identityNote("pe12"))
-        assertTrue(PlayProtect.IDENTITY_NOTE.startsWith("Experience UI doesn't disguise this device as another model"))
+        assertTrue(PlayProtect.IDENTITY_NOTE.startsWith("EarthOS doesn't disguise this device as another model"))
         assertTrue(PlayProtect.IDENTITY_NOTE_PE12.contains("reports a Pixel device identity to Google Play services"))
         assertTrue(PlayProtect.IDENTITY_NOTE_PE12.contains("limits key attestation for SafetyNet/Play Integrity"))
-        assertTrue(PlayProtect.IDENTITY_NOTE_PE12.contains("Experience UI doesn't add or change this, and doesn't change the security patch level"))
+        assertTrue(PlayProtect.IDENTITY_NOTE_PE12.contains("EarthOS doesn't add or change this, and doesn't change the security patch level"))
         assertFalse(PlayProtect.IDENTITY_NOTE_PE12.contains("disguise"))
     }
 

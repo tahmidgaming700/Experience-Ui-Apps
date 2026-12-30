@@ -397,14 +397,14 @@ fun AccessGate(onGrant: () -> Unit, settingsAvailable: Boolean = true, onCheckAg
                 EmptyState(
                     Icons.Outlined.FolderOpen,
                     "Allow access to manage all files",
-                    "Experience Files needs “All files access” to browse, copy, move and delete files on internal storage and SD cards.",
+                    "EarthOS Files needs “All files access” to browse, copy, move and delete files on internal storage and SD cards.",
                 ) { Button(onClick = onGrant, modifier = Modifier.initialFocus()) { Text("Open settings") } }
             } else {
                 EmptyState(
                     Icons.Outlined.FolderOpen,
                     "All files access can't be turned on here",
-                    "This TV's Settings app has no “All files access” screen. On the Experience UI TV system image, " +
-                        "Experience Files gets this access automatically. Elsewhere, connect a computer and run:\n" +
+                    "This TV's Settings app has no “All files access” screen. On the EarthOS TV system image, " +
+                        "EarthOS Files gets this access automatically. Elsewhere, connect a computer and run:\n" +
                         "adb shell appops set com.experience.files MANAGE_EXTERNAL_STORAGE allow",
                 ) { Button(onClick = onCheckAgain, modifier = Modifier.initialFocus()) { Text("Check again") } }
             }

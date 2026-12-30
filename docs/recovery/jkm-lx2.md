@@ -1,6 +1,6 @@
 # ExperienceTWRP for the Huawei Y9 2019 (JKM-LX2)
 
-**Unofficial Experience build of TWRP 3.7.0_11.** This is not an official TWRP (TeamWin) release
+**Unofficial EarthOS build of TWRP 3.7.0_11.** This is not an official TWRP (TeamWin) release
 and has nothing to do with Huawei. It is built from public source in GitHub Actions and is
 published as a **pre-release**.
 
@@ -127,8 +127,8 @@ package of your build number).
   partition; no kernel is included.
 - One Huawei binary: `vendor/lib64/libc_secshared.so`, copied unmodified from the official
   9.1.0.373 firmware during the build (sha256-checked), because the stock touch daemon needs it.
-- Experience theme: EMUI-style dark colours, the Experience logo on the splash screen and the
-  line "Unofficial Experience build of TWRP"; the version reads `3.7.0_11-Experience-unofficial`.
+- EarthOS theme: EMUI-style dark colours, the EarthOS logo on the splash screen and the
+  line "Unofficial EarthOS build of TWRP"; the version reads `3.7.0_11-Experience-unofficial`.
   Only theme files under `/twres` differ from the plain build (the splash version line is
   recoloured to stay readable); layout is stock TWRP. The one functional change is the /data
   wipe guard described above (`patches/0002` to bootable/recovery).

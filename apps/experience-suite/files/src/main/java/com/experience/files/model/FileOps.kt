@@ -57,7 +57,7 @@ typealias ProgressListener = (doneBytes: Long, current: String) -> Unit
 class FileOpException(message: String) : IOException(message)
 
 /**
- * File-system operations used by Experience Files. All long operations are
+ * File-system operations used by EarthOS Files. All long operations are
  * suspend functions that check for coroutine cancellation between chunks, so the
  * user's Cancel button stops them promptly; a partially written file is removed.
  */

@@ -396,9 +396,9 @@ class Script(unittest.TestCase):
 
     def test_closing_note_uses_the_app_label(self):
         label = re.search(r'<string name="app_name">([^<]+)</string>', slurp(STRINGS)).group(1)
-        self.assertEqual(label, "Experience UI Desktop Kit")
+        self.assertEqual(label, "EarthOS Desktop Kit")
         self.assertIn('open "%s"' % label, self.text)
-        self.assertNotIn('"Experience Desktop Kit"', self.text)
+        self.assertNotIn('"Experience UI Desktop Kit"', self.text)
 
     def test_no_root_mounts_or_identity_changes(self):
         code = "\n".join(code_lines(self.text))

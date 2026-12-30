@@ -146,7 +146,7 @@ private fun TrafficLight(color: Color, onClick: () -> Unit) {
 private fun AboutPanel() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text(
-            if (SystemInfo.isExperienceUi) SystemInfo.experienceDisplayVersion else "Experience UI",
+            if (SystemInfo.isExperienceUi) SystemInfo.experienceDisplayVersion else "EarthOS",
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -154,7 +154,7 @@ private fun AboutPanel() {
         InfoRow("Device", Build.MODEL)
         InfoRow("Manufacturer", Build.MANUFACTURER)
         InfoRow("Android", "${SystemInfo.androidVersion} (API ${SystemInfo.sdkInt})")
-        InfoRow("Experience build", SystemInfo.experienceBuildNumber)
+        InfoRow("EarthOS build", SystemInfo.experienceBuildNumber)
         InfoRow("Security patch", SystemInfo.securityPatch)
         InfoRow("Kernel", SystemInfo.kernel)
     }

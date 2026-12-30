@@ -50,9 +50,9 @@ object Fixtures {
     /** The live experience-ui-12-jkm-lx2.json shape (schema 1). */
     val EUI12_MANIFEST = """
         {
-          "schema_version": 1, "product": "Experience UI", "android_version": "12", "sdk": 32, "target": "jkm-lx2",
+          "schema_version": 1, "product": "EarthOS", "android_version": "12", "sdk": 32, "target": "jkm-lx2",
           "channels": {
-            "stable": {"version": "2.0.0", "build_number": "EXP2.0.0.202612081634.userdebug", "display": "Experience UI 2.0",
+            "stable": {"version": "2.0.0", "build_number": "EXP2.0.0.202612081634.userdebug", "display": "EarthOS 2.0",
               "date": "2026-12-08", "variant": "jkm-lx2",
               "url": "$DL/experience-ui-2.0-jkm-lx2/ExperienceUI-2.0-jkm-lx2.zip",
               "size": 1202841510, "sha256": "$SHA_C", "changelog": "2.0", "boot_tested": false},

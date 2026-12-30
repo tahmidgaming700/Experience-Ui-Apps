@@ -18,7 +18,7 @@ import org.robolectric.shadows.ShadowSystemProperties
  * Which OTA manifest Settings > System updates reads ("Update source").
  * Pure selection logic first, then [Updater.manifestUrl] on Robolectric devices: a phone,
  * a device with FEATURE_LEANBACK, a television UI mode, and images carrying the
- * Experience OTA props.
+ * EarthOS OTA props.
  */
 @RunWith(RobolectricTestRunner::class)
 class ManifestSelectionTest {
@@ -55,7 +55,7 @@ class ManifestSelectionTest {
         assertEquals(tv, UpdateLogic.selectManifestUrl("", "tv", "", deviceIsTv = false))
         assertEquals(tv, UpdateLogic.selectManifestUrl("", "", "tv", deviceIsTv = false))
         assertEquals(tv, UpdateLogic.selectManifestUrl("", "", "nosdcard,tv", deviceIsTv = false))
-        // An Experience build that names a non-TV variant is not overridden by the device.
+        // An EarthOS build that names a non-TV variant is not overridden by the device.
         assertEquals(gsi, UpdateLogic.selectManifestUrl("", "gsi", "", deviceIsTv = true))
         assertEquals(gsi, UpdateLogic.selectManifestUrl("", "gsi", "", deviceIsTv = false))
     }

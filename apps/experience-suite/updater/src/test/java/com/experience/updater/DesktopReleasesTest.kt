@@ -105,9 +105,9 @@ class DesktopReleasesTest {
 
     @Test fun releaseNotesAsPlainLines() {
         val lines = ReleaseNotes.lines(DesktopFixtures.NOTES_101)
-        assertEquals(ReleaseNotes.Line(ReleaseNotes.Kind.Heading, "Experience Desktop OS 1.0.1"), lines[0])
+        assertEquals(ReleaseNotes.Line(ReleaseNotes.Kind.Heading, "EarthOS S Desktop 1.0.1"), lines[0])
         assertTrue(lines.none { it.text.contains("internal") || it.text.contains("**") || it.text.contains("`") || it.text.contains("](") })
-        assertTrue(lines.contains(ReleaseNotes.Line(ReleaseNotes.Kind.Bullet, "Experience Updater is preinstalled, with a Desktop OS mode.")))
+        assertTrue(lines.contains(ReleaseNotes.Line(ReleaseNotes.Kind.Bullet, "EarthOS Updater is preinstalled, with a Desktop OS mode.")))
         assertTrue(lines.contains(ReleaseNotes.Line(ReleaseNotes.Kind.Bullet, "See the guide and SHA256SUMS.")))
         assertTrue(lines.contains(ReleaseNotes.Line(ReleaseNotes.Kind.Text, "ExperienceDesktopOS-1.0.1-x86_64.iso · the image")))
         assertTrue(lines.contains(ReleaseNotes.Line(ReleaseNotes.Kind.Text, "Not tested on a real PC.")))

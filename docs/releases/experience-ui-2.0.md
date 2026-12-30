@@ -1,13 +1,13 @@
-# Experience UI 2.0 — Android 12L GSI on Pixel Experience 12.1 (ARM64, A/B)
+# EarthOS 2.0 — Android 12L GSI on Pixel Experience 12.1 (ARM64, A/B)
 
-Experience UI 2.0 moves the One UI × glass design system from LineageOS 18.1 (Android 11) to
+EarthOS 2.0 moves the One UI × glass design system from LineageOS 18.1 (Android 11) to
 **Android 12L**, on **ponces' Pixel Experience 12.1 GSI**: stock Pixel system UI with the
-Experience launcher, Settings, Setup Wizard and the other Experience apps on top, delivered as
+EarthOS launcher, Settings, Setup Wizard and the other EarthOS apps on top, delivered as
 a **generic system image (GSI)** for Project Treble devices.
 
 > **Read this first**
 > - **Your data is kept.** The installers write only the system partition and never wipe or
->   format anything. Upgrading from Experience UI 1.x keeps your apps and data, but it is a
+>   format anything. Upgrading from EarthOS 1.x keeps your apps and data, but it is a
 >   *dirty upgrade* from Android 11 (LineageOS 18.1 base) to Android 12 (Pixel Experience 12.1
 >   base) that **has not been tested** and is done at your own risk: **back up first** and
 >   **do not wipe** (see [Upgrading from 1.x](#upgrading-from-experience-ui-1x-keeps-data)).
@@ -16,10 +16,10 @@ a **generic system image (GSI)** for Project Treble devices.
 > - **Security patch level: 2022-11-05.** That is the last Pixel Experience 12.1 GSI build
 >   (v416, 2022-11-17). Android 12L and this base are **end of life upstream**: 2.0 does not
 >   contain any Android security patch newer than November 2022 — older than the patch level
->   of many phones' stock firmware. Experience UI does not change the patch level or the build
+>   of many phones' stock firmware. EarthOS does not change the patch level or the build
 >   fingerprint.
 > - **The Pixel Experience base reports a Pixel identity to some Google apps** (see
->   [Device identity](#device-identity)). Experience UI does not add, remove or change this.
+>   [Device identity](#device-identity)). EarthOS does not add, remove or change this.
 > - **USB debugging is on and needs no authorization** (a `userdebug` build, see
 >   [Security](#security-userdebug-and-usb-debugging)). Turn it off if others can reach the phone.
 > - **Not boot-tested.** No device or emulator has booted this image yet. Keep your stock images.
@@ -29,10 +29,10 @@ a **generic system image (GSI)** for Project Treble devices.
 - **Android 12L base** (Pixel Experience 12.1, phh TrebleDroid), with the Android 12 privacy
   dashboard, microphone/camera indicators and toggles, approximate location, and Material You.
 - **Material You colours.** On Android 12 the system accent comes from your wallpaper
-  (Settings › Wallpaper & style). Experience UI's own shapes and radii still apply.
-- **Pixel system UI** under the Experience apps: the Experience launcher is the home app, the
+  (Settings › Wallpaper & style). EarthOS's own shapes and radii still apply.
+- **Pixel system UI** under the EarthOS apps: the EarthOS launcher is the home app, the
   Pixel Launcher provides recents (Overview) as LineageOS's did in 1.x.
-- Same 15 Experience apps as 1.0.3, built as version 2.0.0.
+- Same 15 EarthOS apps as 1.0.3, built as version 2.0.0.
 - **phh-su built in** (phh's Superuser, exactly as phh's own Android 12L build ships it), so
   Settings › System updates can install updates through TWRP as on 1.x. No Magisk.
 - **Upgrades from 1.x keep your data**: the installers never wipe (untested; back up first).
@@ -70,16 +70,16 @@ adb reboot fastboot                          # fastbootd
 fastboot flash system ExperienceUI-2.0-arm64_bgS.img
 fastboot reboot                              # data is kept
 
-# Only when switching from a different ROM (not from Experience UI 1.x): fastboot -w before the
+# Only when switching from a different ROM (not from EarthOS 1.x): fastboot -w before the
 # reboot. It ERASES all user data.
 
 # If it doesn't boot, disable verified boot with your device's stock vbmeta:
 fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img
 ```
 
-### Upgrading from Experience UI 1.x (keeps data)
+### Upgrading from EarthOS 1.x (keeps data)
 
-Experience UI 1.x is Android 11 on LineageOS 18.1; 2.0 is Android 12 on Pixel Experience 12.1.
+EarthOS 1.x is Android 11 on LineageOS 18.1; 2.0 is Android 12 on Pixel Experience 12.1.
 Flashing 2.0 over 1.x without wiping is a **dirty upgrade** to a newer Android version on a
 different base. Android is designed to migrate app data from an older version on first boot,
 and the installers do not touch data, but **this upgrade has not been tested on any device**:
@@ -95,7 +95,7 @@ it may not boot, or some apps may misbehave, and you do it at your own risk.
 3. Install 2.0: from **Settings › System updates** (when 2.0 is offered on the beta channel,
    choose *Install method: TWRP*; Settings uses phh-su to hand the zip to TWRP), or by hand in
    TWRP (Install › the zip), or with fastboot as above **without** `-w`. The Settings path
-   needs Experience UI **1.0.3** (the Settings app that shipped with 1.0.2 has no TWRP install
+   needs EarthOS **1.0.3** (the Settings app that shipped with 1.0.2 has no TWRP install
    method), a microSD card with room for the zip (about 1.6 GB) when your TWRP cannot read the
    encrypted internal storage, and phh's **Superuser** app: 1.x has phh's su but not its
    Superuser app, so install *Phh's SuperUser* (`me.phh.superuser`) from F-Droid or
@@ -115,7 +115,7 @@ vendors.
 
 ## Root
 
-ponces' Pixel Experience GSI has no su, so Experience UI 2.0 adds **phh-su**, exactly as phh's
+ponces' Pixel Experience GSI has no su, so EarthOS 2.0 adds **phh-su**, exactly as phh's
 own Android 12L build of the same base (TrebleDroid v416, `treble_arm64_bvS`) ships it:
 `/system/bin/phh-su` (the su daemon and client), `/system/xbin/su`, `/system/etc/init/su.rc`
 (starts the daemon) and the **Superuser** app (`me.phh.superuser`), which asks you to allow
@@ -136,13 +136,13 @@ It is also a `userdebug` build, so `adb root` works: see
 
 ## Device identity
 
-Pixel Experience's framework contains **PixelPropsUtils**, and Experience UI 2.0 ships it
+Pixel Experience's framework contains **PixelPropsUtils**, and EarthOS 2.0 ships it
 unchanged. At runtime it reports a different device to some Google apps (Google Play services,
 the Play Store, Google Photos, the Google app, Chrome and others): a Pixel 6 Pro, Pixel 5 or Pixel XL
 with those phones' Android 13 / 10 release-keys fingerprints instead of this build's own. It
 also blocks hardware key attestation for Play services' DroidGuard (the usual SafetyNet / Play
 Integrity workaround on custom ROMs). So the identity Google sees is not the build fingerprint
-in `build.prop` that the image checks confirm unchanged. Experience UI does not add, remove or
+in `build.prop` that the image checks confirm unchanged. EarthOS does not add, remove or
 change this; the image verification records what the base contains
 (`verification.json`, `info.base_identity_hooks`), and the release notes below list the
 identities found.
@@ -152,7 +152,7 @@ identities found.
 The base is a `userdebug` build with `ro.debuggable=1`, `ro.adb.secure=0` and USB debugging on
 by default (`persist.sys.usb.config=adb`), as phh's GSIs are. **Anyone with a USB cable can open
 an adb shell without unlocking the phone or confirming a prompt, and `adb root` works.**
-Experience UI 2.0 does not change these. If other people can reach your phone, turn off
+EarthOS 2.0 does not change these. If other people can reach your phone, turn off
 **USB debugging** in Developer options.
 
 ## Over-the-air updates
@@ -171,7 +171,7 @@ or run fastboot -w"** and repeats the backup and Magisk points and the base's id
 USB-debugging disclosures. A later 1.x GSI publish rewrites the file and withdraws the offer;
 the 2.0 workflow refuses to write it while a 1.x GSI run is queued or running.
 
-Experience Settings can tell the builds apart by `ro.experience.base` (`pe12` on 2.0; the
+EarthOS Settings can tell the builds apart by `ro.experience.base` (`pe12` on 2.0; the
 human-readable base description is in `ro.experience.base.label`).
 
 ## What's inside
@@ -180,10 +180,10 @@ human-readable base description is in `ro.experience.base.label`).
   `PixelExperience_arm64-ab-slim-12.1-20221117-UNOFFICIAL.img.xz` (SHA-256
   `4029b9bec3d8b93fb3271ea124f586811b341c79d46f6406f725a8d39426d126`): Android 12L (API 32),
   built on phh's TrebleDroid, `userdebug`, signed with the public AOSP test keys (the same
-  platform key the Experience apps are signed with; the build checks this). Its build
+  platform key the EarthOS apps are signed with; the build checks this). Its build
   fingerprint, security patch level and Pixel Experience version are unchanged (the identity
   it reports to Google apps at runtime is described under [Device identity](#device-identity)).
-- **15 Experience apps** (Kotlin + Jetpack Compose, platform-signed): Launcher, Settings,
+- **15 EarthOS apps** (Kotlin + Jetpack Compose, platform-signed): Launcher, Settings,
   Setup Wizard, Dialer, Messages, Contacts, Notes, Clock, Calendar, Calculator, Files, Gallery,
   Camera, Converter, Desktop.
 - **Privileged permissions:** as shipped, Pixel Experience does not enforce the
@@ -198,26 +198,26 @@ human-readable base description is in `ro.experience.base.label`).
   (the old brightness-slider and QS-tile sizes) are skipped by the platform. The nine 1.x accent
   colour overlays are **not** shipped: Android 12's SystemUI (ThemeOverlayController) turns off
   any accent overlay it did not choose at every boot and wallpaper change, so they would fight
-  Material You and lose; the fixed Experience accent is likewise left out of the framework
+  Material You and lose; the fixed EarthOS accent is likewise left out of the framework
   overlay so wallpaper colours work. The Launcher3 overlay is not shipped because Pixel
-  Experience has no Launcher3 (its recents provider is the Pixel Launcher).
-- Boot animation (`/product/media`), wallpapers and the Experience ringtone, notification and
+  EarthOS has no Launcher3 (its recents provider is the Pixel Launcher).
+- Boot animation (`/product/media`), wallpapers and the EarthOS ringtone, notification and
   alarm sounds.
 
 ### Replaced and kept apps
 
-The policy is the 1.x GApps one: Experience replaces the setup wizard and the local tools; Google
+The policy is the 1.x GApps one: EarthOS replaces the setup wizard and the local tools; Google
 apps tied to your account or the phone stack stay.
 
-- **Replaced:** Pixel Setup Wizard and Google's setup wizard (→ Experience Setup Wizard, which
-  offers Google sign-in), Google Calendar (→ Experience Calendar), Google Clock (→ Experience
-  Clock), Google Calculator (→ Experience Calculator), Camera2 (→ Experience Camera), Files by
-  Google (→ Experience Files; the system file picker stays).
+- **Replaced:** Pixel Setup Wizard and Google's setup wizard (→ EarthOS Setup Wizard, which
+  offers Google sign-in), Google Calendar (→ EarthOS Calendar), Google Clock (→ EarthOS
+  Clock), Google Calculator (→ EarthOS Calculator), Camera2 (→ EarthOS Camera), Files by
+  Google (→ EarthOS Files; the system file picker stays).
 - **Kept:** Google Contacts, Phone and Messages (Messages remains the SMS app for MMS/RCS),
-  **Google Photos** (cloud backup that Experience Gallery, a local gallery, does not provide),
+  **Google Photos** (cloud backup that EarthOS Gallery, a local gallery, does not provide),
   Play Store and Play services, Chrome/WebView, Gboard, and the Pixel Launcher for recents.
 - **Google Calendar sync:** with Google Calendar removed, your Google account's calendars only
-  sync to the phone (and appear in Experience Calendar) after you install **Google Calendar**
+  sync to the phone (and appear in EarthOS Calendar) after you install **Google Calendar**
   from the Play Store. Any removed Google app can be reinstalled from the Play Store.
 
 ## How this release is tested
@@ -226,7 +226,7 @@ What runs in CI and was also run locally on the base image (2026-12-08):
 
 - **Image verification** (`verification.json`, 90 checks locally): ext4 and system-as-root
   layout, Android 12 / API 32, the base's security patch level and fingerprint unchanged, the
-  Experience 2.0 identity (`ro.experience.base=pe12`, `ro.experience.su=phh`), all 15 apps,
+  EarthOS 2.0 identity (`ro.experience.base=pe12`, `ro.experience.su=phh`), all 15 apps,
   replaced apps removed and the kept Google apps present, the Pixel Launcher for recents,
   overlays (and no accent overlays), permissions files, media, **phh-su** (every file's
   content, mode, owner and SELinux label as pinned, and `su.rc` starting the daemon) and the
@@ -240,9 +240,9 @@ What runs in CI and was also run locally on the base image (2026-12-08):
   release asset's size and SHA-256.
 
 **Not covered:** booting the image (device or emulator), the dirty upgrade from 1.x that keeps
-data, phh-su granting root on a device, the Experience apps' behaviour on
+data, phh-su granting root on a device, the EarthOS apps' behaviour on
 Android 12 (they still target API 30), Google sign-in in the Setup Wizard on this base, and
-Material You with the Experience apps. Settings › System updates shows "Not boot-tested" until
+Material You with the EarthOS apps. Settings › System updates shows "Not boot-tested" until
 a hardware boot has been recorded.
 
 ## Known limitations
@@ -258,9 +258,9 @@ a hardware boot has been recorded.
 - **Window blur** (dialogs, sheets, the drawer over the wallpaper) needs the device to declare
   `ro.surface_flinger.supports_background_blur=1`; 2.0 does not set it, so most devices show the
   drawn glass instead. The in-app backdrop blur works everywhere on Android 12.
-- **Experience Settings' accent picker** has no Experience accents on 2.0; use
+- **EarthOS Settings' accent picker** has no EarthOS accents on 2.0; use
   Settings › Wallpaper & style (Material You).
-- **Experience Messages: SMS only, no MMS** (Google Messages stays for MMS).
+- **EarthOS Messages: SMS only, no MMS** (Google Messages stays for MMS).
 - **Launcher:** no home-screen widgets yet. App UI strings are English-only.
 
 ## Credits & licensing
@@ -272,9 +272,9 @@ projects: [ponces/treble_build_pe](https://github.com/ponces/treble_build_pe),
 [PixelExperience](https://github.com/PixelExperience), [TrebleDroid](https://github.com/TrebleDroid)
 and [AOSP](https://source.android.com/). The base image also contains **Google's proprietary
 apps** (Play services, Play Store and the other Google apps listed above). They are not covered
-by Apache-2.0 or any open-source licence; Experience UI redistributes them as they are included
-in the upstream Pixel Experience image, **without a licence from Google**. Experience UI's code
+by Apache-2.0 or any open-source licence; EarthOS redistributes them as they are included
+in the upstream Pixel Experience image, **without a licence from Google**. EarthOS's code
 and assets are **Apache-2.0**; Poppins is under the SIL Open Font License. Not affiliated with or
-endorsed by Google, Samsung, the Pixel Experience project, ponces or phhusson. Experience UI
+endorsed by Google, Samsung, the Pixel Experience project, ponces or phhusson. EarthOS
 itself performs no device certification, fingerprint or security-patch spoofing; the Pixel
-Experience base's own identity changes are described under [Device identity](#device-identity).
+EarthOS base's own identity changes are described under [Device identity](#device-identity).

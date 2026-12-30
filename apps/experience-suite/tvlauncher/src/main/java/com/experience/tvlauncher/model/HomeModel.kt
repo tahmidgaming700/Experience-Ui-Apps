@@ -21,7 +21,7 @@ data class TvApp(
 /** The rows of the home screen, top to bottom. */
 enum class HomeRow(val id: String, val title: String) {
     FAVOURITES("favourites", "Favourites"),
-    EXPERIENCE("experience", "Experience"),
+    EXPERIENCE("experience", "EarthOS"),
     APPS("apps", "Apps"),
     MORE("more", "More apps"),
 }
@@ -41,7 +41,7 @@ data class RowContent(val row: HomeRow, val apps: List<TvApp>)
 object HomeModel {
     /**
      * - Favourites: pinned apps in pin order, hidden when empty.
-     * - Experience: com.experience.* apps (except this home).
+     * - EarthOS: com.experience.* apps (except this home).
      * - Apps: other LEANBACK_LAUNCHER apps (banner cards).
      * - More apps: apps with only a phone LAUNCHER activity (icon cards).
      * Hidden apps and hidden rows are left out; empty rows are omitted.

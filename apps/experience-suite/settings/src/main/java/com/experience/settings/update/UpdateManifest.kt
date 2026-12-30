@@ -74,7 +74,7 @@ sealed interface UpdateStatus {
 }
 
 /**
- * Parsing and decision logic of the Experience "foundation" updater. Pure (only
+ * Parsing and decision logic of the EarthOS "foundation" updater. Pure (only
  * org.json), unit-tested under Robolectric.
  */
 object UpdateLogic {
@@ -95,11 +95,11 @@ object UpdateLogic {
 
     /**
      * The OTA manifest this device reads, in order:
-     *  1. ro.experience.updater.uri ([updaterUri]), written into every Experience image;
-     *  2. an Experience build that names its variant (ro.experience.variant) or a build with
+     *  1. ro.experience.updater.uri ([updaterUri]), written into every EarthOS image;
+     *  2. an EarthOS build that names its variant (ro.experience.variant) or a build with
      *     ro.build.characteristics containing "tv": the TV manifest for variant "tv" or a tv
      *     build, the phone GSI manifest otherwise;
-     *  3. no Experience OTA prop at all (Experience Settings installed on a stock device):
+     *  3. no EarthOS OTA prop at all (EarthOS Settings installed on a stock device):
      *     the TV manifest on a television (FEATURE_LEANBACK or UI_MODE_TYPE_TELEVISION,
      *     [deviceIsTv]), the phone GSI manifest on anything else.
      * Phones and tablets have neither leanback nor the television UI mode, so they keep the
@@ -146,7 +146,7 @@ object UpdateLogic {
         return ChannelBuild(
             version = req("version"),
             buildNumber = req("build_number"),
-            display = c.optString("display", "").ifBlank { "Experience UI ${req("version")}" },
+            display = c.optString("display", "").ifBlank { "EarthOS ${req("version")}" },
             date = c.optString("date", ""),
             variant = c.optString("variant", ""),
             url = url,
@@ -228,7 +228,7 @@ object UpdateLogic {
         val android = build.androidVersion?.let { "Android $it" } ?: "Android API ${build.sdk}"
         val how = if (viaTwrp) "It installs with TWRP and keeps your apps and data: don't wipe. $BACKUP_FIRST"
         else "It installs from fastbootd (fastboot flash system) and keeps your apps and data: don't run fastboot -w. $BACKUP_FIRST"
-        return "Major upgrade to $android (Experience UI ${build.version}). $how" +
+        return "Major upgrade to $android (EarthOS ${build.version}). $how" +
             (if (!build.bootTested) " This upgrade hasn't been boot-tested." else "")
     }
 
@@ -238,8 +238,8 @@ object UpdateLogic {
      */
     const val BACKUP_FIRST = "Back up your files and app data first; TWRP can't back up encrypted data on many phones."
 
-    /** Said wherever wiping is mentioned: an Experience UI update, 1.x to 2.0 included, never needs one. */
-    const val NO_WIPE_NEEDED = "Updating Experience UI, including from 1.x to 2.0, keeps your data: don't wipe."
+    /** Said wherever wiping is mentioned: an EarthOS update, 1.x to 2.0 included, never needs one. */
+    const val NO_WIPE_NEEDED = "Updating EarthOS, including from 1.x to 2.0, keeps your data: don't wipe."
 
     /** One-line summary of a check result for the log ("available build X", "error: ..."). */
     fun describe(status: UpdateStatus): String = when (status) {
@@ -262,7 +262,7 @@ object UpdateLogic {
         if (compressedName.endsWith(".xz")) steps += "Decompress it: xz -d $compressedName (produces $img)."
         steps += "Reboot this device into fastbootd: adb reboot fastboot"
         steps += "Flash the system image: fastboot flash system $img"
-        steps += "Coming from a ROM other than Experience UI? Wipe data: fastboot -w (this erases all user data). $NO_WIPE_NEEDED"
+        steps += "Coming from a ROM other than EarthOS? Wipe data: fastboot -w (this erases all user data). $NO_WIPE_NEEDED"
         steps += "Reboot: fastboot reboot"
         return steps
     }
@@ -273,7 +273,7 @@ object UpdateLogic {
         if (savedTo != null) "In TWRP choose Install and select $zipName in $savedTo."
         else "In TWRP choose Install and select $zipName.",
         "Or from a computer: choose Apply update › Apply from ADB in recovery, then run adb sideload $zipName.",
-        "Coming from a ROM other than Experience UI? Wipe data and cache in recovery first (this erases all user data). $NO_WIPE_NEEDED",
+        "Coming from a ROM other than EarthOS? Wipe data and cache in recovery first (this erases all user data). $NO_WIPE_NEEDED",
         "Reboot to system. The first boot after an update takes a few minutes.",
     )
 

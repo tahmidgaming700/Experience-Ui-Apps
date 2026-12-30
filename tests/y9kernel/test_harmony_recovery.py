@@ -1,12 +1,15 @@
 """Tests for Harmony Recovery — a from-scratch custom Android recovery.
 
 These assert the real structure of the rebuilt recovery (not TWRP-derived),
-check the safety guarantees in source, and confirm the build is honest about
-never having been booted on a device. If the aarch64 cross toolchain is
-available the test also compiles the recovery and verifies the output is a
-static aarch64 ELF.
+its Material 3 Expressive UI, the OEM-style package signature lockdown, the
+signed erecovery_ramdisk flash path, the Huawei device profiles and the
+EarthOS/Altura ROM targets. They also check the honesty guarantees (never
+booted on a device). Where the toolchains are available the tests compile the
+static aarch64 recovery and prove the signature verifier accepts a validly
+signed package and rejects a tampered or unsigned one.
 """
 
+import os
 import pathlib
 import re
 import shutil
@@ -17,6 +20,8 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 RECOVERY = ROOT / "mobile" / "harmony-recovery"
 SRC = RECOVERY / "src"
+TOOLS = RECOVERY / "tools"
+KEYS = RECOVERY / "keys"
 
 
 def read(path):
@@ -34,6 +39,8 @@ class TestStructure:
         "Makefile",
         "init.rc",
         "fstab.harmony",
+        "fstab.jkm-lx2",
+        "fstab.wine",
         "README.md",
     ])
     def test_top_level_file_exists(self, name):
@@ -44,9 +51,13 @@ class TestStructure:
         "framebuffer.c", "framebuffer.h",
         "font8x16.c", "font8x16.h",
         "input.c", "input.h",
+        "theme.c", "theme.h",
         "ui.c", "ui.h",
         "volumes.c", "volumes.h",
         "package.c", "package.h",
+        "verify.c", "verify.h",
+        "flash.c", "flash.h",
+        "devices.c", "devices.h",
         "sideload.c", "sideload.h",
         "snapshot.c", "snapshot.h",
         "sha256.c", "sha256.h",
@@ -57,11 +68,7 @@ class TestStructure:
 
 class TestNotTwrp:
     def test_not_derived_from_twrp(self):
-        """The recovery must be original, not a TWRP fork.
-
-        A disclaimer line that says it is *not* TWRP is allowed; any other
-        mention (an include, a library, a borrowed symbol) is not.
-        """
+        """The recovery must be original, not a TWRP fork."""
         for p in SRC.glob("*.c"):
             for line in read(p).lower().splitlines():
                 if "twrp" in line:
@@ -93,12 +100,22 @@ class TestHonesty:
             assert "boot_tested = true" not in body
             assert "boot tested: true" not in body
 
+    def test_no_integrity_spoofing_claims(self):
+        """Signature verification is of our own packages, not attestation.
+
+        The words may appear only in a negated disclaimer line (e.g. "not Play
+        Integrity / SafetyNet / attestation spoofing").
+        """
+        for p in SRC.glob("*.[ch]"):
+            for line in read(p).lower().splitlines():
+                if "safetynet" in line or "play integrity" in line:
+                    assert "not" in line, f"{p.name}: non-disclaimer integrity claim"
+
 
 class TestFramebuffer:
     def test_double_buffered(self):
         body = read(SRC / "framebuffer.c")
         assert "back" in body and "fb_flip" in body
-        # a back buffer distinct from the mmapped device memory
         assert "mmap" in body
         assert "calloc" in body
 
@@ -110,8 +127,44 @@ class TestFramebuffer:
     def test_font_table_has_printable_ascii(self):
         body = read(SRC / "font8x16.c")
         rows = re.findall(r"\{[^}]*\}", body)
-        # 0x20..0x7e inclusive = 95 glyphs
         assert len(rows) >= 95
+
+    def test_has_rounded_rect_and_scaled_text(self):
+        body = read(SRC / "framebuffer.c")
+        assert "fb_rounded_rect" in body
+        assert "fb_text_scaled" in body
+
+
+class TestMaterial3Theme:
+    def test_theme_defines_m3_color_roles(self):
+        hdr = read(SRC / "theme.h")
+        for role in [
+            "M3_SURFACE", "M3_SURFACE_CONTAINER", "M3_ON_SURFACE",
+            "M3_PRIMARY", "M3_ON_PRIMARY", "M3_PRIMARY_CONTAINER",
+            "M3_SECONDARY_CONTAINER", "M3_TERTIARY", "M3_ERROR", "M3_OUTLINE",
+        ]:
+            assert role in hdr, f"missing M3 role {role}"
+
+    def test_theme_has_expressive_shape_tokens(self):
+        hdr = read(SRC / "theme.h")
+        assert "M3_CORNER_LARGE" in hdr
+        assert "expressive" in hdr.lower()
+
+    def test_theme_provides_blend_and_elevation(self):
+        assert "m3_blend" in read(SRC / "theme.c")
+        assert "m3_elevation" in read(SRC / "theme.c")
+
+    def test_ui_uses_pill_selection_and_elevation(self):
+        body = read(SRC / "ui.c")
+        assert "M3_PRIMARY_CONTAINER" in body
+        assert "m3_elevation" in body
+        # pill = fully rounded (radius == height / 2) for the selected item
+        assert "item_h / 2" in body
+
+    def test_ui_has_header_and_status_chip(self):
+        body = read(SRC / "ui.c")
+        assert "ui_set_status" in body
+        assert "chip" in body.lower()
 
 
 class TestInput:
@@ -149,7 +202,6 @@ class TestVolumes:
     def test_format_refuses_protected(self):
         body = read(SRC / "volumes.c")
         assert "volume_is_protected" in body
-        # format must consult the protection check before wiping
         fmt = body[body.index("int volume_format"):]
         assert "is_protected" in fmt[:400]
 
@@ -166,16 +218,149 @@ class TestPackageInstaller:
         assert "ui_print" in body
         assert "set_progress" in body
 
-    def test_verifies_sha256(self):
+    def test_enforces_signature_before_install(self):
         body = read(SRC / "package.c")
-        assert "sha256" in body.lower()
+        assert "harmony_verify_file" in body
+        # the signature check must appear before the installer is forked
+        idx_verify = body.index("harmony_verify_file")
+        idx_exec = body.index("execv")
+        assert idx_verify < idx_exec
+        assert "PACKAGE_ERR_UNSIGNED" in body
+        assert "PACKAGE_ERR_BAD_SIGNATURE" in body
 
 
-class TestSideload:
-    def test_configures_usb_gadget_and_adbd(self):
-        body = read(SRC / "sideload.c")
-        assert "adbd" in body
-        assert "gadget" in body.lower() or "android_usb" in body
+class TestSignatureVerifier:
+    def test_self_contained_no_openssl_link(self):
+        body = read(SRC / "verify.c")
+        assert "openssl" not in body.lower().replace("no openssl", "")
+        # a real RSA verify: modexp + PKCS#1 structure check
+        assert "modexp" in body
+        assert "pkcs" in body.lower() or "0x01" in body
+
+    def test_embeds_rsa_public_key(self):
+        body = read(SRC / "verify.c")
+        assert "HARMONY_RSA_N" in body
+        assert "65537" in body
+
+    def test_header_documents_scheme(self):
+        hdr = read(SRC / "verify.h")
+        assert "HARMSIG1" in hdr
+        assert "harmony_verify_file" in hdr
+
+    def test_sign_script_and_keys_present(self):
+        assert (TOOLS / "sign-package.sh").is_file()
+        assert os.access(TOOLS / "sign-package.sh", os.X_OK)
+        assert (KEYS / "harmony_pubkey.pem").is_file()
+
+    def test_committed_private_key_is_marked_dev_only(self):
+        # If a private key is committed, it must be clearly a dev/test key.
+        priv = KEYS / "harmony_signing_key.pem"
+        if priv.is_file():
+            warn = read(KEYS / "README.md").lower()
+            assert "dev" in warn and ("test" in warn or "throwaway" in warn)
+            assert "not" in warn and "production" in warn
+
+    @pytest.mark.skipif(
+        shutil.which("cc") is None or shutil.which("openssl") is None,
+        reason="host cc/openssl not available",
+    )
+    def test_sign_then_verify_accepts_valid_rejects_tampered(self, tmp_path):
+        """End-to-end: openssl-signed package verifies; tamper/unsigned fail."""
+        # Build the host verifier harness from the same sources the recovery uses.
+        vbin = tmp_path / "verify_main"
+        r = subprocess.run(
+            ["cc", "-O2", "-I", str(SRC), str(TOOLS / "verify_main.c"),
+             str(SRC / "verify.c"), str(SRC / "sha256.c"), "-o", str(vbin)],
+            capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+
+        payload = tmp_path / "earthos.zip"
+        payload.write_bytes(b"PK\x03\x04 harmony test payload " + os.urandom(1024))
+        signed = tmp_path / "earthos-signed.zip"
+
+        s = subprocess.run(
+            [str(TOOLS / "sign-package.sh"), str(payload), str(signed)],
+            capture_output=True, text=True)
+        assert s.returncode == 0, s.stderr
+        assert signed.is_file()
+
+        # valid -> exit 0
+        assert subprocess.run([str(vbin), str(signed)]).returncode == 0
+        # unsigned -> nonzero
+        assert subprocess.run([str(vbin), str(payload)]).returncode != 0
+        # tampered payload -> nonzero
+        tampered = tmp_path / "tampered.zip"
+        data = bytearray(signed.read_bytes())
+        data[20] ^= 0xFF
+        tampered.write_bytes(data)
+        assert subprocess.run([str(vbin), str(tampered)]).returncode != 0
+
+
+class TestSignedFlash:
+    def test_flash_allowlist_includes_erecovery_ramdisk(self):
+        body = read(SRC / "flash.c")
+        assert "erecovery_ramdisk" in body
+        assert "flash_partition_allowed" in body
+
+    def test_flash_requires_signature_before_write(self):
+        body = read(SRC / "flash.c")
+        assert "harmony_verify_file" in body
+        iv = body.index("harmony_verify_file")
+        iw = body.index("O_WRONLY")
+        assert iv < iw, "signature must be checked before opening for write"
+
+    def test_flash_header_notes_fastboot_cannot(self):
+        hdr = read(SRC / "flash.h")
+        assert "fastboot" in hdr.lower()
+        assert "erecovery_ramdisk" in hdr
+
+    def test_main_exposes_flash_menu(self):
+        body = read(SRC / "recovery_main.c")
+        assert "Flash signed image to partition" in body
+        assert "flash_signed_image" in body or "flash_menu" in body
+
+
+class TestDeviceProfiles:
+    def test_profiles_include_y9_and_wine(self):
+        body = read(SRC / "devices.c")
+        assert "jkm-lx2" in body
+        assert "Huawei Y9 2019" in body
+        assert "wine" in body
+        assert "Huawei Wine" in body
+
+    def test_detects_device_from_cmdline(self):
+        body = read(SRC / "devices.c")
+        assert "androidboot.device" in body
+        assert "/proc/cmdline" in body
+
+    @pytest.mark.parametrize("fstab", ["fstab.jkm-lx2", "fstab.wine"])
+    def test_device_fstabs_map_erecovery_ramdisk(self, fstab):
+        body = read(RECOVERY / fstab)
+        assert "erecovery_ramdisk" in body
+        assert "by-name/boot" in body
+
+
+class TestRomTargets:
+    def test_rom_targets_are_earthos_and_altura(self):
+        body = read(SRC / "devices.c")
+        assert "EarthOS Mobile" in body
+        assert "Altura OS Mobile" in body
+
+    def test_roms_signed_by_harmony(self):
+        body = read(SRC / "devices.c")
+        assert "Harmony" in body
+
+
+class TestSha256:
+    def test_self_contained_no_openssl(self):
+        body = read(SRC / "sha256.c")
+        assert "openssl" not in body.lower()
+        assert "0x6a09e667" in body
+
+    def test_header_exposes_file_hash(self):
+        hdr = read(SRC / "sha256.h")
+        assert "sha256_file" in hdr
+        assert "sha256_hex" in hdr
 
 
 class TestSnapshot:
@@ -190,16 +375,11 @@ class TestSnapshot:
         assert "volume_is_protected" in body
 
 
-class TestSha256:
-    def test_self_contained_no_openssl(self):
-        body = read(SRC / "sha256.c")
-        assert "openssl" not in body.lower()
-        assert "0x6a09e667" in body  # SHA-256 init constant
-
-    def test_header_exposes_file_hash(self):
-        hdr = read(SRC / "sha256.h")
-        assert "sha256_file" in hdr
-        assert "sha256_hex" in hdr
+class TestSideload:
+    def test_configures_usb_gadget_and_adbd(self):
+        body = read(SRC / "sideload.c")
+        assert "adbd" in body
+        assert "gadget" in body.lower() or "android_usb" in body
 
 
 class TestBuild:
@@ -207,6 +387,11 @@ class TestBuild:
         body = read(RECOVERY / "Makefile")
         assert "aarch64" in body
         assert "-static" in body
+
+    def test_makefile_builds_new_modules(self):
+        body = read(RECOVERY / "Makefile")
+        for mod in ["verify.c", "flash.c", "devices.c", "theme.c"]:
+            assert mod in body
 
     @pytest.mark.skipif(
         shutil.which("aarch64-linux-gnu-gcc") is None,

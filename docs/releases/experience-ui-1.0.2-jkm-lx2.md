@@ -1,6 +1,6 @@
-# Experience UI 1.0.2 for the Huawei Y9 2019 (JKM-LX2)
+# EarthOS 1.0.2 for the Huawei Y9 2019 (JKM-LX2)
 
-The Experience UI 1.0.2 GSI, **fitted to the JKM-LX2 system partition** (2,508,193,792
+The EarthOS 1.0.2 GSI, **fitted to the JKM-LX2 system partition** (2,508,193,792
 bytes) and packaged as a TWRP zip.
 
 **Do not flash the generic `ExperienceUI-1.0.2-arm64_bgS.zip` on this phone.** Its
@@ -31,7 +31,7 @@ ramdisk, recovery and data are not touched, and nothing is wiped.
 2. **Install ›** `ExperienceUI-1.0.2-jkm-lx2.zip`.
 3. **Reboot System**.
 
-Coming from Experience UI 1.0.1 (which checks the generic GSI manifest), install this zip
+Coming from EarthOS 1.0.1 (which checks the generic GSI manifest), install this zip
 by hand once. From 1.0.2-jkm-lx2 on, the phone's updater reads
 `experience-ui-11-jkm-lx2.json`, so **Settings › System updates › Install method: TWRP**
 only offers builds fitted to this phone.

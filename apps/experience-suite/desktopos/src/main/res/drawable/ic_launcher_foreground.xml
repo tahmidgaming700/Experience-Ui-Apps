@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 108dp adaptive icon foreground: the Experience mark.
-     Generated from the Experience mark geometry (desktopkit logic/ExperienceMark.kt, scripts/twrp/skin.py):
+<!-- 108dp adaptive icon foreground: the EarthOS mark.
+     Generated from the EarthOS mark geometry (desktopkit logic/ExperienceMark.kt, scripts/twrp/skin.py):
      circle, squircle, 9-scallop cookie and 8-petal flower in a 2x2 cluster, inside the 66dp safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"

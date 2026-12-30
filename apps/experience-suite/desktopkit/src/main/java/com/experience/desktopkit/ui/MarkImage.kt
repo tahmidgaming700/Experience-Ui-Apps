@@ -12,10 +12,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.experience.desktopkit.logic.ExperienceMark
 
-/** The Experience mark, drawn from [ExperienceMark] geometry (no image resource). */
+/** The EarthOS mark, drawn from [ExperienceMark] geometry (no image resource). */
 @Composable
 fun MarkImage(modifier: Modifier = Modifier, size: Dp = 72.dp) {
-    Canvas(modifier.size(size).semantics { contentDescription = "Experience mark" }) {
+    Canvas(modifier.size(size).semantics { contentDescription = "EarthOS mark" }) {
         // The shapes reach beyond the nominal box (cell + radius = 0.48, squircle corners more):
         // fit the whole cluster inside the canvas.
         val box = this.size.minDimension / (2 * (ExperienceMark.CELL + ExperienceMark.RADIUS * ExperienceMark.MAX_FACTOR))

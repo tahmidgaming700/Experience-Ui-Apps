@@ -71,7 +71,7 @@ class DesktopStore(context: Context) {
         set(v) = prefs.edit().putBoolean("defaults_done", v).apply()
 
     /**
-     * Experience Updater was added once to the pins (shell 1.0.1). A desktop set up by the 1.0 shell
+     * EarthOS Updater was added once to the pins (shell 1.0.1). A desktop set up by the 1.0 shell
      * gets it then; afterwards the user may remove it and it is never added again.
      */
     var updaterPinDone: Boolean

@@ -1,0 +1,17 @@
+# Harmony Recovery fstab — Huawei Y9 2019 (JKM-LX2, Kirin 710).
+# <device|by-name>                         <mount point>   <fstype>
+/dev/block/by-name/system                  /system         ext4
+/dev/block/by-name/vendor                  /vendor         ext4
+/dev/block/by-name/cust                    /cust           ext4
+/dev/block/by-name/product                 /product        ext4
+/dev/block/by-name/version                 /version        ext4
+/dev/block/by-name/userdata                /data           f2fs
+/dev/block/by-name/cache                   /cache          ext4
+/dev/block/by-name/metadata                /metadata       ext4
+/dev/block/by-name/boot                    /boot           emmc
+/dev/block/by-name/recovery_ramdisk        /recovery       emmc
+/dev/block/by-name/erecovery_ramdisk       /erecovery      emmc
+/dev/block/by-name/dtbo                    /dtbo           emmc
+/dev/block/by-name/dto                     /dto            emmc
+/dev/block/mmcblk0p60                      /sdcard         vfat
+/dev/block/mmcblk1p1                       /external_sd    vfat

@@ -5,8 +5,8 @@ enum class Source(val key: String, val title: String) {
     /** The owner's Pixel Experience line: pixel-experience-jkm-lx2.json (schema 2). */
     PixelExperience("pe", "Pixel Experience"),
 
-    /** Experience UI for the JKM-LX2: experience-ui-<11|12>-jkm-lx2.json (schema 1). */
-    ExperienceUi("eui", "Experience UI");
+    /** EarthOS for the JKM-LX2: experience-ui-<11|12>-jkm-lx2.json (schema 1). */
+    ExperienceUi("eui", "EarthOS");
 
     companion object {
         /** The stored source, or [default] when none is stored (the app picks it from the running system). */
@@ -32,7 +32,7 @@ enum class DataPolicy(val key: String) {
 data class OsBuild(
     val source: Source,
     val channel: String,
-    /** Shown name, e.g. "Pixel Experience 13" or "Experience UI 2.0". */
+    /** Shown name, e.g. "Pixel Experience 13" or "EarthOS 2.0". */
     val label: String,
     val androidVersion: String,
     val sdk: Int,
@@ -48,7 +48,7 @@ data class OsBuild(
     val data: DataPolicy,
     /** API levels this build may be installed from; null = no restriction (schema 1). */
     val fromSdk: List<Int>?,
-    /** True for an Experience UI build (has the Experience apps and ro.experience.* props). */
+    /** True for an EarthOS build (has the EarthOS apps and ro.experience.* props). */
     val experienceUi: Boolean,
     /** Extra recovery steps from the manifest ("extra_flash"), shown with the install steps. */
     val extraFlash: List<String> = emptyList(),
@@ -59,10 +59,10 @@ data class OsBuild(
     val systemBuildDateUtc: Long? = null,
     /**
      * The zip erases the phone by itself (schema 2 "self_erasing", or the personal pure Pixel
-     * Experience build of schema 1): the steps show no separate Factory data reset.
+     * EarthOS build of schema 1): the steps show no separate Factory data reset.
      */
     val selfErasing: Boolean = false,
-    /** False when the build must not be offered to a phone running Experience UI (schema 2 "requires.experience_ui": false). */
+    /** False when the build must not be offered to a phone running EarthOS (schema 2 "requires.experience_ui": false). */
     val allowFromExperienceUi: Boolean = true,
 ) {
     /** File name of the download (last URL path segment). */

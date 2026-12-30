@@ -20,7 +20,7 @@ object DesktopFixtures {
 
         <!-- internal -->
         ## What changed
-        - **Experience Updater** is preinstalled, with a Desktop OS mode.
+        - **EarthOS Updater** is preinstalled, with a Desktop OS mode.
         - See [the guide](https://example.invalid/guide) and `SHA256SUMS`.
 
         | Asset | What |

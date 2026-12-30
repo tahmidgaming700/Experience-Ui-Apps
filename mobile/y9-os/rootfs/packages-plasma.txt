@@ -1,0 +1,34 @@
+# Altura OS Mobile (Y9) — Plasma Mobile edition shell delta (added on top of packages-base.txt).
+# The KDE Plasma Mobile stack: KWin (Wayland), the Plasma Mobile shell + settings, the Maliit
+# on-screen keyboard, Breeze styling, and the Plasma phone apps (dialer, SMS, browser, terminal).
+# A Plasma image installs packages-base.txt PLUS this list (the build selects it when
+# ALTURA_EDITION=plasma); it does NOT install the Phosh delta (packages-phosh.txt).
+#
+# These target the same Droidian snapshot as the Phosh set but are NOT individually version-pinned
+# the way the phosh/phoc packages are (see rootfs/pins / packages.txt): the Plasma edition is
+# QEMU/structure-validated only and has NOT been booted on a phone. Names that the snapshot may not
+# carry are noted; the build resolves the final set with apt against the pinned snapshot.
+
+# --- Halium shell adaptation (Plasma counterpart of adaptation-hybris-phosh) ---
+adaptation-hybris-plasma
+
+# --- Plasma Mobile shell + compositor ---
+plasma-mobile
+plasma-nano
+plasma-settings
+plasma-workspace-wayland
+kwin-wayland
+kwin-wayland-backend-drm
+powerdevil
+plasma-nm
+
+# --- input / styling ---
+maliit-keyboard
+qqc2-breeze-style
+breeze-icon-theme
+
+# --- Plasma phone apps (counterparts of the GNOME apps in the Phosh delta) ---
+plasma-dialer
+spacebar
+plasma-angelfish
+konsole

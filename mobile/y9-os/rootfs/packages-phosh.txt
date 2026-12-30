@@ -1,0 +1,32 @@
+# Altura OS Mobile (Y9) — Phosh edition shell delta (added on top of packages-base.txt).
+# The phosh/phoc + GTK4 altura-shell stack, phosh on-screen keyboards, feedbackd, the GNOME
+# telephony UI (gnome-calls, chatty), wlroots tools and the GTK icon/font theming.
+# base ∪ this == packages.txt (the legacy full list). Not booted on a phone.
+
+adaptation-hybris-phosh
+adwaita-icon-theme
+chatty
+epiphany-browser
+feedbackd
+fonts-inter
+gir1.2-adw-1
+gir1.2-gdkpixbuf-2.0
+gir1.2-gtk-4.0
+gir1.2-gtk4layershell-1.0
+gnome-calls
+gnome-console
+gnome-session-bin
+gnome-session-common
+gnome-settings-daemon
+libgtk4-layer-shell0
+librsvg2-common
+papirus-icon-theme
+phoc
+phosh
+python3-cffi-backend
+python3-gi
+python3-pywayland
+squeekboard
+swaybg
+wlr-randr
+wvkbd

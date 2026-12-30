@@ -12,7 +12,7 @@ class Prefs(context: Context) {
     private val p: SharedPreferences = context.applicationContext.getSharedPreferences("updater", Context.MODE_PRIVATE)
 
     /**
-     * Update source. Until the user picks one: Experience UI on a phone running Experience UI
+     * Update source. Until the user picks one: EarthOS on a phone running EarthOS
      * (its own updates), else Pixel Experience.
      */
     var source: Source
@@ -45,17 +45,17 @@ class Prefs(context: Context) {
         get() = p.getString(KEY_DOWNLOAD, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
         set(v) { p.edit().putString(KEY_DOWNLOAD, v?.toString()).commit() }
 
-    /** Experience Desktop OS: check for a newer Desktop OS once a day (on by default). */
+    /** EarthOS S Desktop: check for a newer Desktop OS once a day (on by default). */
     var desktopAutoCheck: Boolean
         get() = p.getBoolean(KEY_DESKTOP_AUTO, true)
         set(v) { p.edit().putBoolean(KEY_DESKTOP_AUTO, v).apply() }
 
-    /** Experience Desktop OS: the newest version already announced in a notification. */
+    /** EarthOS S Desktop: the newest version already announced in a notification. */
     var desktopNotified: String?
         get() = p.getString(KEY_DESKTOP_NOTIFIED, null)
         set(v) { p.edit().putString(KEY_DESKTOP_NOTIFIED, v).apply() }
 
-    /** Experience Desktop OS: the current (partial or verified) image download, see DesktopDownloads. */
+    /** EarthOS S Desktop: the current (partial or verified) image download, see DesktopDownloads. */
     var desktopDownload: JSONObject?
         get() = p.getString(KEY_DESKTOP_DOWNLOAD, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
         set(v) { p.edit().putString(KEY_DESKTOP_DOWNLOAD, v?.toString()).commit() }

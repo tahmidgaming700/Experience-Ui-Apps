@@ -47,7 +47,7 @@ fun DesktopModePage(onBack: (() -> Unit)?) {
 
     PageScaffold("Desktop Mode", onBack) {
         Text(
-            "Turn Experience UI into a desktop on a bigger screen. Connect a TV (HDMI or " +
+            "Turn EarthOS into a desktop on a bigger screen. Connect a TV (HDMI or " +
                 "Chromecast) or a Windows PC in wireless-display mode, and your phone becomes a " +
                 "trackpad for windows, a dock and a launchpad, like a desktop computer.",
             style = MaterialTheme.typography.bodyMedium,
@@ -59,7 +59,7 @@ fun DesktopModePage(onBack: (() -> Unit)?) {
                 GroupedRow(
                     title = "Open Desktop Mode",
                     index = i, count = n,
-                    summary = if (installed) "Start the desktop or preview it here" else "Experience Desktop app not installed",
+                    summary = if (installed) "Start the desktop or preview it here" else "EarthOS Desktop app not installed",
                     icon = Icons.Outlined.DesktopWindows,
                     onClick = {
                         val launch = context.packageManager.getLaunchIntentForPackage(DESKTOP_PKG)

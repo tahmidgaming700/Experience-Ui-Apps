@@ -1,6 +1,6 @@
-# Experience Desktop (`com.experience.desktopos`)
+# EarthOS Desktop (`com.experience.desktopos`)
 
-The desktop shell of **Experience Desktop OS 1.0**, an x86_64 PC operating system remastered from
+The desktop shell of **EarthOS S Desktop 1.0**, an x86_64 PC operating system remastered from
 BlissOS 16.9.7 FOSS (Android 13). It is installed as a privileged system app at
 `/system/priv-app/ExperienceDesktop/ExperienceDesktop.apk` (see `desktop-os/apps.txt`) and replaces the
 base's desktop shells (Taskbar, Smart Dock), which the remaster removes.
@@ -12,9 +12,9 @@ may be claimed about it.
 ## What it does
 
 - **Desktop** (`ui/DesktopActivity`, the HOME activity): the system wallpaper shows through; the
-  Experience wallpaper (drawn in code by `model/WallpaperRenderer`, the same artwork as the Desktop Kit)
+  EarthOS wallpaper (drawn in code by `model/WallpaperRenderer`, the same artwork as the Desktop Kit)
   is set once on first run. Desktop icons (Open, Pin to taskbar, Remove, App info), and a right-click /
-  long-press desktop menu: Open Files, Change wallpaper, Restore Experience wallpaper, Sort icons,
+  long-press desktop menu: Open Files, Change wallpaper, Restore EarthOS wallpaper, Sort icons,
   Display settings, Personalize, Settings. Typing on the desktop opens Start with that search.
 - **Taskbar** (bottom or left): Start button, search box, pinned apps and running windows (one button
   per app; the focused window is highlighted; click focuses, click again cycles an app's windows;
@@ -22,15 +22,15 @@ may be claimed about it.
   volume, battery (hidden without a battery), clock and date, and quick settings.
 - **Start menu** (`ui/FlyoutActivity`): search (Enter opens the best match), pinned apps, recent apps,
   All apps as a grid or an A-Z list, per-app menu (Pin to Start / taskbar, Add to desktop, App info,
-  Uninstall), the device name, Experience Desktop settings and Power (Lock, Sleep, Restart, Shut down).
+  Uninstall), the device name, EarthOS Desktop settings and Power (Lock, Sleep, Restart, Shut down).
   The Home key, Ctrl+Esc, the Search key, the keyboard's All apps key and (see below) the Meta key open
   and close it.
 - **Windows**: apps open as resizable freeform windows, cascaded, or filling the desktop above the
   taskbar with "Open apps maximized".
-- **Experience Desktop settings** (`ui/SettingsActivity`, also in any launcher): taskbar position,
+- **EarthOS Desktop settings** (`ui/SettingsActivity`, also in any launcher): taskbar position,
   desktop icons, pinned apps (reorder, unpin, reset), open maximized, freeform status, system / 12 / 24-hour
-  clock, Meta key, accent colour (shared with the Experience apps through core-design's
-  `experience_theme_seed`), wallpaper, notification access, About Experience Desktop OS (version from
+  clock, Meta key, accent colour (shared with the EarthOS apps through core-design's
+  `experience_theme_seed`), wallpaper, notification access, About EarthOS S Desktop (version from
   `ro.experience.desktop.version`, else the shell's own; base "BlissOS 16.9.7 FOSS (Android 13)";
   kernel and its source) and Open-source licences.
 - Mouse and keyboard: hover and focus highlights, right-click menus (`MotionEvent` secondary button via
@@ -108,7 +108,7 @@ shows `com.experience.desktopos/.ui.DesktopActivity`.
 - `force_resizable_activities` makes every activity resizable and `enable_non_resizable_multi_window`
   (Android 12+) lets non-resizable apps into windows too. The shell turns all three on once, on first
   run (`WRITE_SECURE_SETTINGS`, signature|privileged|development|role|installer), and never writes them
-  again, so a user who turns them off in Developer options keeps that choice; Experience Desktop
+  again, so a user who turns them off in Developer options keeps that choice; EarthOS Desktop
   settings can turn them back on.
 - A display opens new tasks as windows by itself only in desktop mode: `DisplayWindowSettings`
   uses `WINDOWING_MODE_FREEFORM` when freeform is supported and the device has `FEATURE_PC` (BlissOS's

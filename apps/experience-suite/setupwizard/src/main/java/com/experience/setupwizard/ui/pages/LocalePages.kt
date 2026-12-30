@@ -32,7 +32,7 @@ fun LanguagePage(vm: SetupViewModel) {
     var query by rememberSaveable { mutableStateOf("") }
     val items = remember(query) { LocaleCatalog.filterLanguages(vm.languages, query) }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = vm.languages.indexOfFirst { it.tag == selected }.coerceAtLeast(0))
-    PageLayout(Icons.Outlined.Language, "Choose your language", "Experience UI and your apps will use this language.") {
+    PageLayout(Icons.Outlined.Language, "Choose your language", "EarthOS and your apps will use this language.") {
         Column(Modifier.fillMaxSize()) {
             SearchField(query, { query = it }, "Search languages")
             LazyColumn(state = state, contentPadding = PaddingValues(bottom = 16.dp)) {

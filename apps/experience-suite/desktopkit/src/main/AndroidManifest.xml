@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Experience UI Desktop Kit: an ordinary user app. No INTERNET permission: nothing is
+    <!-- EarthOS Desktop Kit: an ordinary user app. No INTERNET permission: nothing is
          downloaded or sent anywhere. -->
 
     <!-- Normal permission (granted at install): WallpaperManager.setBitmap / clear. -->
@@ -30,7 +30,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Experience">
+        android:theme="@style/Theme.EarthOS">
 
         <!-- configChanges: resizing the freeform desktop window must not recreate the activity
              (that would cancel a wallpaper or root step in progress); Compose handles these. -->

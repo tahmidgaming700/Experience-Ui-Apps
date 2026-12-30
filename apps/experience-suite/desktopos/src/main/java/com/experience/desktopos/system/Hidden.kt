@@ -12,7 +12,7 @@ import android.util.Log
  * public equivalent. Every call is guarded: on failure (hidden-API policy, missing permission, a
  * different Android version) it returns false / null and the caller falls back.
  *
- * On Experience Desktop OS the shell is allow-listed for hidden APIs by
+ * On EarthOS S Desktop the shell is allow-listed for hidden APIs by
  * /system/etc/sysconfig/experience-desktopos.xml (<hidden-api-whitelisted-app>, read by
  * SystemConfig; ApplicationInfo.isAllowedToUseHiddenApis() then exempts this system app).
  */

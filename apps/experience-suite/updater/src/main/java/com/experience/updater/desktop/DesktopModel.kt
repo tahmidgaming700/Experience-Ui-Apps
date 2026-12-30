@@ -37,16 +37,16 @@ sealed interface DesktopCheckState {
     data class Done(val result: DesktopCheckResult, val checkedAt: Long) : DesktopCheckState
 }
 
-/** One installed Experience app (informational): [version] is null when it is not installed. */
+/** One installed EarthOS app (informational): [version] is null when it is not installed. */
 data class InstalledApp(val packageName: String, val name: String, val version: String?)
 
 /**
- * Experience Desktop OS mode: checking GitHub releases for a newer Desktop OS, and the daily
+ * EarthOS S Desktop mode: checking GitHub releases for a newer Desktop OS, and the daily
  * automatic check (DesktopCheckJob). Never runs anything as root and never changes the system.
  */
 object DesktopModel {
     private const val TAG = "ExperienceUpdater"
-    const val USER_AGENT = "ExperienceUpdater (Experience Desktop OS)"
+    const val USER_AGENT = "ExperienceUpdater (EarthOS S Desktop)"
     const val UPDATES_CHANNEL = "desktop_updates"
     private const val UPDATE_NOTIFICATION_ID = 2
 
@@ -145,7 +145,7 @@ object DesktopModel {
         }
     }
 
-    /** Package versions of the Experience apps of Experience Desktop OS (informational). */
+    /** Package versions of the EarthOS apps of EarthOS S Desktop (informational). */
     fun installedApps(context: Context): List<InstalledApp> = DesktopGuide.APPS.map { (pkg, name) ->
         val version = try {
             context.packageManager.getPackageInfo(pkg, 0).versionName ?: "installed"
@@ -183,7 +183,7 @@ object DesktopModel {
             context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val text = "${DesktopOs.PRODUCT} $v is available (you have ${r.current}). Open Experience Updater to download it."
+        val text = "${DesktopOs.PRODUCT} $v is available (you have ${r.current}). Open EarthOS Updater to download it."
         val n = Notification.Builder(context, UPDATES_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_update)
             .setContentTitle("${DesktopOs.PRODUCT} $v")

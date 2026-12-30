@@ -36,7 +36,7 @@ import com.experience.updater.ui.UpdaterContent
 class MainActivity : ExperienceActivity() {
     @Composable
     override fun Content() {
-        // Experience Desktop OS: its own screens; the phone gate, manifests and recovery steps are never used there.
+        // EarthOS S Desktop: its own screens; the phone gate, manifests and recovery steps are never used there.
         val desktop = remember { DeviceInfo.desktop }
         if (desktop != null) DesktopContent(desktop) else PhoneContent()
     }
@@ -53,7 +53,7 @@ class MainActivity : ExperienceActivity() {
         val apps = remember(resumed) { DesktopModel.installedApps(context) }
         val notifications = remember(resumed) { DesktopModel.notificationsAllowed(context) }
         LaunchedEffect(Unit) {
-            Log.i("ExperienceUpdater", "Experience Desktop OS ${system.versionText} (${system.base})")
+            Log.i("ExperienceUpdater", "EarthOS S Desktop ${system.versionText} (${system.base})")
             if (DesktopModel.check.value is DesktopCheckState.Idle) DesktopModel.check(context, system)
         }
         DesktopUpdaterContent(

@@ -103,7 +103,7 @@ class UiActions(
 
 @Composable
 fun UpdaterContent(state: UiState, actions: UiActions) {
-    ExperienceScaffold(title = "Experience Updater") { padding ->
+    ExperienceScaffold(title = "EarthOS Updater") { padding ->
         Column(Modifier.verticalScroll(rememberScrollState())) {
             ScreenColumn(padding) {
                 if (!state.gate.supported) {
@@ -169,7 +169,7 @@ private fun SourceSection(state: UiState, actions: UiActions) {
     )
     GroupedRow(
         title = "Switch to ${other.title}",
-        summary = if (other == Source.ExperienceUi) "Experience UI 2.0 (Android 12L). From Android 13 or newer this is a downgrade that erases the phone."
+        summary = if (other == Source.ExperienceUi) "EarthOS 2.0 (Android 12L). From Android 13 or newer this is a downgrade that erases the phone."
         else "Pixel Experience builds for this phone",
         icon = Icons.Outlined.SwapHoriz,
         index = 2, count = 3,

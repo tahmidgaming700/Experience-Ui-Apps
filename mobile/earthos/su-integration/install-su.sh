@@ -2,11 +2,18 @@
 #
 # install-su.sh - install the EarthOS su (root) into a supported ROM.
 #
-# Targets: pixelos12 | pixelos13 | pixelexperience12 | pixelexperience13
+# SU integrates into every EarthOS-supported ROM. Targets:
+#   pixelos12 | pixelos13 | pixelexperience12 | pixelexperience13
+#   | earthos_mobile | altura_mobile
+#
+# Optional device hint (second arg or --device): jkm-lx2 (Y9 2019) | wine.
+# The hint only annotates the install and selects device-specific notes;
+# it does not change which su binary is installed.
 #
 # Usage:
-#   install-su.sh [target]        # target auto-detected if omitted
-#   install-su.sh --list          # list supported targets
+#   install-su.sh [target] [device-hint]   # target auto-detected if omitted
+#   install-su.sh --device <hint> [target]
+#   install-su.sh --list                    # list supported targets
 #
 # Run from a recovery (Harmony Recovery or any shell with the partitions
 # mounted) or from a rooted adb shell. This is a straightforward root
@@ -22,7 +29,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SU_BINARY_SRC="$HERE/su"
 SEPOLICY_SRC="$HERE/superuser-policy.te"
 
-SUPPORTED="pixelos12 pixelos13 pixelexperience12 pixelexperience13"
+SUPPORTED="pixelos12 pixelos13 pixelexperience12 pixelexperience13 earthos_mobile altura_mobile"
+DEVICE_HINTS="jkm-lx2 wine"
 
 log()  { echo "[su-install] $*"; }
 die()  { echo "[su-install] ERROR: $*" >&2; exit 1; }
@@ -30,6 +38,19 @@ die()  { echo "[su-install] ERROR: $*" >&2; exit 1; }
 list_targets() {
     echo "Supported targets:"
     for t in $SUPPORTED; do echo "  - $t"; done
+    echo "Device hints (optional):"
+    for d in $DEVICE_HINTS; do echo "  - $d"; done
+}
+
+# Device-specific notes. Devices are named by codename only; the Y9 2019
+# board is jkm-lx2 and the other supported board is wine.
+device_note() {
+    case "$1" in
+        jkm-lx2) log "device hint: jkm-lx2 (Y9 2019) - Kirin 710, A/B-less layout" ;;
+        wine)    log "device hint: wine - treated as a generic arm64 board" ;;
+        "")      : ;;
+        *)       log "unknown device hint '$1' (ignored)" ;;
+    esac
 }
 
 # --- getprop helper (works in recovery too) ------------------------------
@@ -156,16 +177,33 @@ main() {
         exit 0
     fi
 
+    device=""
+    if [ "${1:-}" = "--device" ]; then
+        device="${2:-}"
+        shift 2 || true
+    fi
+
     target="${1:-}"
     if [ -z "$target" ]; then
         target="$(detect_version)"
         log "auto-detected target: $target"
     fi
 
+    # An optional second positional arg is a device hint.
+    if [ -z "$device" ] && [ -n "${2:-}" ]; then
+        device="$2"
+    fi
+
     case " $SUPPORTED " in
         *" $target "*) : ;;
         *) list_targets; die "unsupported or undetected target: '$target'" ;;
     esac
+
+    # If the target's conf carries a device_hint and none was given, use it.
+    if [ -z "$device" ]; then
+        device="$(conf_get "$HERE/${target}.conf" device_hint)"
+    fi
+    [ -n "$device" ] && device_note "$device"
 
     CONF="$HERE/${target}.conf"
     [ -f "$CONF" ] || die "config not found: $CONF"

@@ -1,19 +1,19 @@
 # EarthOS S Desktop 1.0.1 (pre-release)
 
 EarthOS S Desktop is a desktop operating system for ordinary x86_64 PCs. It is Android 13 with
-Experience's own desktop shell, apps and look. It is built by remastering the open-source
+EarthOS's own desktop shell, apps and look. It is built by remastering the open-source
 **BlissOS 16.9.7 FOSS** ISO (Android 13, no Google apps): the base's desktop add-ons, updater and
-microG are taken out, adb over the network now asks for your approval, and Experience Desktop and the
-Experience apps are put in.
+microG are taken out, adb over the network now asks for your approval, and EarthOS Desktop and the
+EarthOS apps are put in.
 
 > **Read this first**
-> - **This is a pre-release. It has not been tested on any real PC.** Experience Updater has not
+> - **This is a pre-release. It has not been tested on any real PC.** EarthOS Updater has not
 >   been tried on a real PC either: its Desktop OS mode is checked by unit tests on a computer, and
 >   the CI boot test only checks that it is installed as a system app.
 > - Nobody has booted it on real hardware yet. Hardware support is exactly the base's; we changed none of it.
 > - The only test is an automatic boot test in GitHub Actions: the ISO's kernel and initrd are started
 >   directly in a QEMU/KVM virtual machine, with the ISO as its CD-ROM, and the test checks that the
->   Experience Desktop screen comes up. The boot menus are not part of that test (they are only
+>   EarthOS Desktop screen comes up. The boot menus are not part of that test (they are only
 >   screenshotted), and neither is the default entry's GPU acceleration.
 >
 > **CI boot test result for this build:**
@@ -29,7 +29,7 @@ Experience apps are put in.
 
 ## What changed since 1.0
 
-- **Experience Updater is preinstalled** (`com.experience.updater`, a plain system app with no
+- **EarthOS Updater is preinstalled** (`com.experience.updater`, a plain system app with no
   privileged permission). On EarthOS S Desktop it runs in its own Desktop OS mode:
   - it checks this repository's `experience-desktop-os-*` releases on GitHub (pre-releases included)
     and compares their version with yours (`ro.experience.desktop.version`), once by hand or, unless
@@ -39,24 +39,24 @@ Experience apps are put in.
     into your **Downloads** folder with pause, resume and cancel, and checks it against the release's
     `SHA256SUMS`;
   - it explains how to upgrade with a USB stick (see [Upgrade from 1.0](#upgrade-from-10)), and lists
-    the versions of the Experience apps on the PC.
+    the versions of the EarthOS apps on the PC.
 
   It never installs anything itself, never asks for root and never changes the running system: the
   upgrade is done by you, with the installer on the USB stick. It never offers phone builds.
-- **Experience Updater is on the desktop** of a new installation (and pinned in the Start menu). On a
-  PC that keeps its 1.0 desktop after an upgrade, Experience Desktop adds it once, at the end of your
+- **EarthOS Updater is on the desktop** of a new installation (and pinned in the Start menu). On a
+  PC that keeps its 1.0 desktop after an upgrade, EarthOS Desktop adds it once, at the end of your
   desktop icons and Start pins, and leaves the rest as you arranged it. If you remove it, it is not
   added again.
 - Nothing else changed: the base, its kernel and its security notes below are the same as in 1.0.
 
 ## What is inside
 
-### Experience Desktop (new)
+### EarthOS Desktop (new)
 
 The desktop shell (`com.experience.desktopos`). It is the home screen of the system. It is built to
 give you:
 
-- a desktop with the Experience wallpaper;
+- a desktop with the EarthOS wallpaper;
 - a **Start menu** with every app, search, and power options (restart, shut down);
 - a **taskbar** with your open apps; click one to bring its window to the front;
 - a **system tray** with network status, notifications, quick settings and the clock;
@@ -65,11 +65,11 @@ give you:
 It has no internet permission. It is a privileged system app, and it gets only the privileged
 permissions it needs (listed in `/system/etc/permissions/privapp-permissions-com.experience.desktopos.xml`).
 
-### Experience apps
+### EarthOS apps
 
-Experience Files, Notes, Calculator, Calendar, Clock, Gallery and Converter, and (new in 1.0.1)
-Experience Updater, as system apps.
-They are the same Material 3 Expressive apps as on Experience UI phones. The base's own apps for
+EarthOS Files, Notes, Calculator, Calendar, Clock, Gallery and Converter, and (new in 1.0.1)
+EarthOS Updater, as system apps.
+They are the same Material 3 Expressive apps as on EarthOS phones. The base's own apps for
 the same jobs stay too, so you can use either.
 
 ### Kept from the base
@@ -85,30 +85,30 @@ manager, Termux, Amaze File Manager, Open Camera and XtMapper.
 
 | Removed | Why |
 |---|---|
-| BlissOS Updater | Its updates would replace EarthOS S Desktop with BlissOS. Experience Updater takes its place. |
+| BlissOS Updater | Its updates would replace EarthOS S Desktop with BlissOS. EarthOS Updater takes its place. |
 | About BlissOS app | BlissOS branding. |
 | microG (Services, Services Framework, the store stub) | It uses Google package names and signature spoofing. EarthOS S Desktop ships neither. |
 | Aurora Store | A client for Google's app catalogue. |
 | UnifiedNlp cell location backend | Only microG used it. |
-| Taskbar, Smart Dock | Replaced by Experience Desktop. |
-| BlissOS wallpapers | BlissOS branding. Experience Desktop sets its own Experience wallpaper instead. |
+| Taskbar, Smart Dock | Replaced by EarthOS Desktop. |
+| BlissOS wallpapers | BlissOS branding. EarthOS Desktop sets its own EarthOS wallpaper instead. |
 | FFUpdater | Its screens are a list of other companies' browsers with their logos. Browsers are still available in Droid-ify. |
 | Fonts and theme overlays named after other companies (46 font files, mostly other phone makers' and software companies' brand fonts, and 43 theme overlays: those fonts, plus signal-icon, navigation-bar and icon-pack styles named after other companies' products) | Other companies' fonts and trademarks. The base's other fonts and styles stay in the theme picker. |
 | rEFInd boot manager option in the installer | Its icons and themes are other systems' logos. The installer installs GRUB on UEFI PCs. |
 
 ### New look
 
-- New GRUB (UEFI) and isolinux (BIOS) boot menus, with the Experience mark.
-- A new boot animation: the four Experience shapes spring in, turn and morph while Android starts.
+- New GRUB (UEFI) and isolinux (BIOS) boot menus, with the EarthOS mark.
+- A new boot animation: the four EarthOS shapes spring in, turn and morph while Android starts.
 - A new console banner during early boot.
-- An Experience wallpaper, set by Experience Desktop on first start.
+- An EarthOS wallpaper, set by EarthOS Desktop on first start.
 
-Experience changes exactly one base property, for security: `ro.adb.secure=1`. The base gave a
+EarthOS changes exactly one base property, for security: `ro.adb.secure=1`. The base gave a
 shell to any computer on the network that connected to adb on TCP port 5555, without asking. Now a
 computer gets nothing until you approve its key on screen. (adb itself still starts and listens on
 port 5555 at every boot: the base is a debuggable build, and Android's init turns adb on for those
 whatever the settings say.) No `ro.build.*` property, fingerprint or security patch level is changed.
-Experience adds only its own `ro.experience.*` properties.
+EarthOS adds only its own `ro.experience.*` properties.
 
 ## Security of the base
 
@@ -145,7 +145,7 @@ These come from BlissOS 16.9.7 FOSS and are not changed in 1.0.1. Know them befo
 |---|---|
 | `EarthOSDesktop-1.0.1-x86_64.iso` | The bootable ISO (UEFI and BIOS, USB and DVD). |
 | `EarthOSDesktop-1.0.1-x86_64.manifest.json` | What went into this build: base ISO, apps, removed paths, checksums. |
-| `EarthOSDesktop-1.0.1-sources.tar.xz` | Source code we provide: our changed boot and installer scripts (with the base versions), the remaster tooling, the build configuration and the source of Experience Desktop and the Experience apps. |
+| `EarthOSDesktop-1.0.1-sources.tar.xz` | Source code we provide: our changed boot and installer scripts (with the base versions), the remaster tooling, the build configuration and the source of EarthOS Desktop and the EarthOS apps. |
 | `EarthOSDesktop-1.0.1-NOTICE.txt` | Licences, what we changed, the security notes, and where the source of every GPL program in the ISO is. |
 | `EarthOSDesktop-1.0.1-kernel-source-*.tar.xz` | Source of the Linux kernel in the ISO, with KernelSU (GPL-2.0). |
 | `EarthOSDesktop-1.0.1-kernel-source-*.config`, `...txt` | The kernel's build configuration, and which commits the tarball holds. |
@@ -220,7 +220,7 @@ Your changes in live mode are not kept after a restart.
 2. The installer (the base's installer, with our name) asks which partition to use. You can create
    or format a partition there. Formatting erases that partition.
 3. Let it install the boot loader (GRUB) when it asks. On UEFI PCs it is placed in
-   `/EFI/ExperienceDesktop` on the EFI partition. (The base also offered rEFInd there; Experience
+   `/EFI/ExperienceDesktop` on the EFI partition. (The base also offered rEFInd there; EarthOS
    Desktop OS offers GRUB only.)
 4. Restart and remove the USB stick.
 
@@ -229,7 +229,7 @@ partitions. Use it only on a disk you want to wipe.
 
 ## Upgrade from 1.0
 
-Experience Updater (in 1.0.1 and later) downloads and checks the ISO for you; on 1.0, download it
+EarthOS Updater (in 1.0.1 and later) downloads and checks the ISO for you; on 1.0, download it
 from this page. The upgrade itself is done with the installer on a USB stick. What follows is what
 the installer's source (`install/scripts/1-install` of BlissOS/bootable_newinstaller at the commit in
 `desktop-os/base.lock`, shipped with only its labels and boot loader choice changed) does; it has
@@ -238,7 +238,7 @@ the installer's source (`install/scripts/1-install` of BlissOS/bootable_newinsta
 > **Back up your data first.** A wrong choice in the installer formats the partition.
 
 1. Write the 1.0.1 ISO to a USB stick (Ventoy, Rufus in DD image mode, or dd), start the PC from it
-   and choose **EarthOS S Desktop 1.0.1 - Install to hard disk**. If Experience Updater downloaded
+   and choose **EarthOS S Desktop 1.0.1 - Install to hard disk**. If EarthOS Updater downloaded
    the ISO, it is in the Downloads folder of the PC you are upgrading: copy it to a Ventoy stick with
    Files, or copy it to a USB drive and write the stick on another computer.
 2. Choose the partition EarthOS S Desktop 1.0 is installed on.
@@ -274,11 +274,11 @@ What the source shows that you should know:
   apps with Droid-ify (F-Droid) or from APK files.
 - Android 13, not a newer version. Security updates come from the base: this release has the
   base's security patch level and no newer one.
-- No over-the-air updates. A newer version is a new ISO: Experience Updater finds, downloads and
+- No over-the-air updates. A newer version is a new ISO: EarthOS Updater finds, downloads and
   checks it, and you upgrade with a USB stick (see [Upgrade from 1.0](#upgrade-from-10)).
 - Hardware support (Wi-Fi, sound, graphics, sleep, touchpads) is the base's. Some PCs will have
   problems that we cannot fix in this release.
-- The Experience apps were built for Experience UI phones; on a PC they run in windows and use a
+- The EarthOS apps were built for EarthOS phones; on a PC they run in windows and use a
   mouse, but some screens may still look like a phone app.
 - Secure Boot is unverified (see above).
 - App windows are drawn above the desktop, and the taskbar is part of the desktop: a maximized or
@@ -292,9 +292,9 @@ What the source shows that you should know:
 - The CI build checks the ISO's boot records, the files on it and the changed system image.
 - The CI boot test starts the ISO's kernel and initrd directly in QEMU/KVM (emulated VGA, no GPU
   acceleration, the ISO as CD-ROM), and checks that Android finishes booting, that the screen in front
-  is Experience Desktop with the input focus, that adb over the network asks for authorization, and
-  that Experience Updater is installed as a system app (`pm list packages -s`). It does not open
-  Experience Updater or check for updates.
+  is EarthOS Desktop with the input focus, that adb over the network asks for authorization, and
+  that EarthOS Updater is installed as a system app (`pm list packages -s`). It does not open
+  EarthOS Updater or check for updates.
   It does not go through
   the boot menus; it only takes a screenshot of each (BIOS and UEFI) before. Result: see the line at
   the top of these notes and `boot-test.json`.
@@ -318,9 +318,9 @@ What the source shows that you should know:
   on the first start (KernelSU manager, Termux, Amaze, Open Camera, XtMapper): the base's binaries,
   unchanged. `EarthOSDesktop-1.0.1-NOTICE.txt` lists each one with its version, licence and source
   (also in `desktop-os/third-party-sources.txt`).
-- **Experience Desktop, the Experience apps (Experience Updater included), the remaster tooling and the artwork**: Experience,
+- **EarthOS Desktop, the EarthOS apps (EarthOS Updater included), the remaster tooling and the artwork**: EarthOS,
   Apache License 2.0. The boot menus and the boot animation are original artwork made by
   `scripts/desktopos/make_branding.py`; the text in them is set in Inter (SIL Open Font License 1.1).
-  Experience Desktop's wallpaper is its own original artwork, bundled with the app.
+  EarthOS Desktop's wallpaper is its own original artwork, bundled with the app.
 
 Android is a trademark of Google LLC. EarthOS S Desktop is not a Google product.

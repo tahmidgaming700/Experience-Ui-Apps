@@ -79,11 +79,11 @@ object ManifestValidator {
             if (schemaVersion != RuntimeManifest.SCHEMA_VERSION) {
                 fail("Unsupported manifest schema $schemaVersion; this app understands schema ${RuntimeManifest.SCHEMA_VERSION}. Update the app or the runtime.")
             }
-            if (kind != RuntimeManifest.KIND) fail("Manifest describes '$kind', not an Experience Virtual OS runtime.")
+            if (kind != RuntimeManifest.KIND) fail("Manifest describes '$kind', not an EarthOS Virtual OS runtime.")
             if (!RuntimeManifest.VERSION.matches(runtimeVersion)) fail("Invalid runtime version '$runtimeVersion'.")
             if (abi !in host.supportedAbis) fail("Runtime is built for $abi; this device supports ${host.supportedAbis.joinToString()}.")
             if (minHostApi > host.sdkInt) fail("Runtime needs Android API $minHostApi or newer; this device runs API ${host.sdkInt}.")
-            if (minAppVersionCode > host.appVersionCode) fail("Runtime $runtimeVersion requires a newer Experience Virtual OS app (version code $minAppVersionCode).")
+            if (minAppVersionCode > host.appVersionCode) fail("Runtime $runtimeVersion requires a newer EarthOS Virtual OS app (version code $minAppVersionCode).")
             if (archive.format != "tar+gzip") fail("Unsupported archive format '${archive.format}'.")
             if (!RuntimeManifest.SHA256.matches(archive.sha256)) fail("Archive SHA-256 is missing or malformed.")
             if (archive.sizeBytes <= 0 || archive.sizeBytes > RuntimeManifest.MAX_ARCHIVE_BYTES) fail("Archive size ${archive.sizeBytes} is out of range.")

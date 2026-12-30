@@ -110,7 +110,7 @@ class MainActivity : ExperienceActivity() {
                             withContext(Dispatchers.IO) { kit.applyWallpaper(bitmap) }
                             bitmap.recycle()
                         }
-                        "Experience wallpaper set (${s.width} x ${s.height})."
+                        "EarthOS wallpaper set (${s.width} x ${s.height})."
                     }
                 },
                 onApplyAccent = { a ->
@@ -150,7 +150,7 @@ class MainActivity : ExperienceActivity() {
         val parts = buildList {
             when (r.theme) {
                 ResetOutcome.RESTORED -> add("accent restored")
-                ResetOutcome.STRIPPED -> add("Experience accent removed")
+                ResetOutcome.STRIPPED -> add("EarthOS accent removed")
                 ResetOutcome.LEFT_ALONE -> add("accent changed elsewhere, left as is")
                 else -> {}
             }

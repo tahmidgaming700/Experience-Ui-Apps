@@ -87,7 +87,7 @@ object Storage {
     }
 
     /**
-     * Experience Desktop OS: a new, empty target for [fileName] in the shared Downloads folder of the
+     * EarthOS S Desktop: a new, empty target for [fileName] in the shared Downloads folder of the
      * internal storage (MediaStore Downloads, Download/; no storage permission needed for an app's
      * own downloads). If MediaStore refuses, the app's own Download folder (Android/data/...).
      */

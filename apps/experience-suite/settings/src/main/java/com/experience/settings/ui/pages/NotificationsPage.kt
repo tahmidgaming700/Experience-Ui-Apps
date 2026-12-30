@@ -56,7 +56,7 @@ fun NotificationsPage(onBack: (() -> Unit)?) {
                 )
             }
             link(context, "Do Not Disturb schedules & exceptions", null, Icons.Outlined.Tune, Intent("android.settings.ZEN_MODE_SETTINGS"), Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS))
-            if (!access.value) link(context, "Allow Do Not Disturb access", "Lets Experience Settings switch Do Not Disturb", Icons.Outlined.VpnKey, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            if (!access.value) link(context, "Allow Do Not Disturb access", "Lets EarthOS Settings switch Do Not Disturb", Icons.Outlined.VpnKey, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
         }
         Group("General") {
             if (SystemSettings.hasSecureWrite(context)) row { i, n ->

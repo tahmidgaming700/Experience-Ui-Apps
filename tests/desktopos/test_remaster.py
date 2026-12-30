@@ -518,7 +518,7 @@ class Static(unittest.TestCase):
         for asset in (f"{NAME}.iso", f"{NAME}.manifest.json", f"EarthOSDesktop-{VERSION}-sources.tar.xz",
                       f"EarthOSDesktop-{VERSION}-NOTICE.txt", "SHA256SUMS"):
             self.assertIn(asset, n)
-        self.assertIn("Experience Updater", n)
+        self.assertIn("EarthOS Updater", n)
         self.assertIn("It has not been tested on any real PC.", n)
         self.assertIn("Back up your data first", n)
         self.assertIn("Do not re-format", n)

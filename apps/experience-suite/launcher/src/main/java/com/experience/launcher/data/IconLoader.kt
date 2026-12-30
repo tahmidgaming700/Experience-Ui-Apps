@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  *
  * Adaptive icons are drawn layer by layer: the layers are 108dp with a 72dp visible
  * viewport, so each layer is drawn at 150% of the icon size, centred, and clipped to
- * the Experience shape (independent of the device's icon-shape overlay). Legacy
+ * the EarthOS shape (independent of the device's icon-shape overlay). Legacy
  * icons are scaled into the same shape on a white plate. Work-profile icons receive
  * the system work badge via [PackageManager.getUserBadgedIcon].
  */

@@ -157,7 +157,7 @@ fun LazyListScope.notificationItems(notifications: List<TvNotification>, access:
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Hint("Notification access is off, so the home screen can't show notifications.")
-                SheetRow("Turn on", summary = "Let Experience TV Home show your notifications", icon = Icons.Outlined.NotificationsOff, modifier = Modifier.initialFocus()) { actions.enableNotifications() }
+                SheetRow("Turn on", summary = "Let EarthOS TV Home show your notifications", icon = Icons.Outlined.NotificationsOff, modifier = Modifier.initialFocus()) { actions.enableNotifications() }
             }
         }
         return

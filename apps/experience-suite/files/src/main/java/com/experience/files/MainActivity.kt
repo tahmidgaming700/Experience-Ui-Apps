@@ -26,7 +26,7 @@ import com.experience.files.ui.PickerConfig
 import java.io.File
 
 /**
- * Experience Files. Also serves ACTION_GET_CONTENT: the chosen file is returned as
+ * EarthOS Files. Also serves ACTION_GET_CONTENT: the chosen file is returned as
  * a FileProvider content URI with a read grant.
  */
 class MainActivity : ExperienceActivity() {

@@ -202,7 +202,7 @@ private fun MethodPicker(method: InstallMethod, onMethod: (InstallMethod) -> Uni
     }
     val text = when (method) {
         InstallMethod.Twrp -> "Downloads the recovery zip and installs it with TWRP automatically (OpenRecoveryScript). " +
-            "Needs TWRP as your recovery and root: Experience UI includes phh-su for this, Magisk isn't needed." +
+            "Needs TWRP as your recovery and root: EarthOS includes phh-su for this, Magisk isn't needed." +
             (if (Updater.hasDynamicPartitions) " This device uses dynamic partitions, so the zip can't write the system partition: use Fastboot (PC)." else "")
         InstallMethod.Fastboot -> "Downloads the system image; you flash it from a computer in fastbootd."
     }
@@ -401,7 +401,7 @@ private fun InstallInstructions(state: DownloadState.Ready, actions: InstallActi
     if (zip) TwrpInstall(state, actions)
     Text(
         if (zip) "Or install it yourself from recovery:"
-        else "Experience UI is a generic system image: it is installed by flashing from a computer. This app never flashes the device itself.",
+        else "EarthOS is a generic system image: it is installed by flashing from a computer. This app never flashes the device itself.",
         style = MaterialTheme.typography.bodyMedium,
     )
     SelectionContainer {

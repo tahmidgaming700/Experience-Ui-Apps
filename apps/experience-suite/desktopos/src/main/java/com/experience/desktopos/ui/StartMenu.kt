@@ -171,7 +171,7 @@ fun StartMenu(
                 Spacer(Modifier.width(10.dp))
                 Text(state.userLabel, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            FooterButton(Icons.Rounded.Settings, "Experience Desktop settings", actions.settings)
+            FooterButton(Icons.Rounded.Settings, "EarthOS Desktop settings", actions.settings)
             Spacer(Modifier.width(4.dp))
             Box {
                 FooterButton(Icons.Rounded.PowerSettingsNew, "Power") { powerOpen = !powerOpen }

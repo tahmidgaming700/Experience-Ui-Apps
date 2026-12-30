@@ -134,7 +134,7 @@ class FlyoutActivity : ComponentActivity() {
 
     private fun powerMessage(r: PowerResult) {
         when (r) {
-            PowerResult.NOT_PERMITTED -> toast("This needs Experience Desktop OS (the shell is not a privileged system app here).")
+            PowerResult.NOT_PERMITTED -> toast("This needs EarthOS S Desktop (the shell is not a privileged system app here).")
             PowerResult.FAILED -> toast("That did not work on this device.")
             else -> Unit
         }
@@ -149,7 +149,7 @@ class FlyoutActivity : ComponentActivity() {
         // New tasks: started into this flyout's task they would stay full screen above the desktop.
         uninstall = { pkg -> runCatching { startActivity(SystemPanels.uninstall(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; finish() },
         settings = {
-            if (!services.launcher.open(this, Intent(this, SettingsActivity::class.java))) toast("Experience Desktop settings cannot be opened.")
+            if (!services.launcher.open(this, Intent(this, SettingsActivity::class.java))) toast("EarthOS Desktop settings cannot be opened.")
             finish()
         },
         lock = { powerMessage(services.power.lock(this)); finish() },

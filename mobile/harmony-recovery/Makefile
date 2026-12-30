@@ -1,4 +1,4 @@
-# Harmony Recovery — static aarch64 build.
+# Harmony Recovery + Harmony Internet Recovery — static aarch64 builds.
 # Not TWRP-derived. Compile-only; never boot-tested on a device.
 
 CROSS   ?= aarch64-linux-gnu-
@@ -9,24 +9,48 @@ LDFLAGS := -static -Wl,--gc-sections
 
 SRCDIR  := src
 BUILD   := build
-BIN     := $(BUILD)/harmony-recovery
+BIN         := $(BUILD)/harmony-recovery
+INETREC_BIN := $(BUILD)/harmony-inetrec
 
-SRCS := \
-	$(SRCDIR)/recovery_main.c \
+# Shared engine: UI, device profiles, the signature verifier, the signed ZIP
+# installer and partition flasher, backup/restore. Both binaries link these.
+ENGINE_SRCS := \
 	$(SRCDIR)/framebuffer.c \
 	$(SRCDIR)/font8x16.c \
 	$(SRCDIR)/input.c \
+	$(SRCDIR)/theme.c \
 	$(SRCDIR)/ui.c \
 	$(SRCDIR)/volumes.c \
 	$(SRCDIR)/package.c \
+	$(SRCDIR)/verify.c \
+	$(SRCDIR)/flash.c \
+	$(SRCDIR)/devices.c \
 	$(SRCDIR)/sideload.c \
 	$(SRCDIR)/snapshot.c \
 	$(SRCDIR)/sha256.c
 
-OBJS := $(patsubst $(SRCDIR)/%.c,$(BUILD)/%.o,$(SRCS))
+# harmony-recovery: engine + on-disk recovery entry point.
+RECOVERY_SRCS := $(SRCDIR)/recovery_main.c
 
-.PHONY: all clean
-all: $(BIN)
+# harmony-inetrec: engine + network layer + online OS catalog + its entry point.
+INETREC_SRCS := \
+	$(SRCDIR)/inetrec_main.c \
+	$(SRCDIR)/net.c \
+	$(SRCDIR)/online.c
+
+ENGINE_OBJS   := $(patsubst $(SRCDIR)/%.c,$(BUILD)/%.o,$(ENGINE_SRCS))
+RECOVERY_OBJS := $(patsubst $(SRCDIR)/%.c,$(BUILD)/%.o,$(RECOVERY_SRCS))
+INETREC_OBJS  := $(patsubst $(SRCDIR)/%.c,$(BUILD)/%.o,$(INETREC_SRCS))
+
+.PHONY: all recovery inetrec clean
+all: $(BIN) $(INETREC_BIN)
+recovery: $(BIN)
+inetrec: $(INETREC_BIN)
+
+# Alias so `make harmony-inetrec` works as named.
+.PHONY: harmony-recovery harmony-inetrec
+harmony-recovery: $(BIN)
+harmony-inetrec: $(INETREC_BIN)
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -34,8 +58,11 @@ $(BUILD):
 $(BUILD)/%.o: $(SRCDIR)/%.c | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BIN): $(OBJS)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(OBJS)
+$(BIN): $(ENGINE_OBJS) $(RECOVERY_OBJS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^
+
+$(INETREC_BIN): $(ENGINE_OBJS) $(INETREC_OBJS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^
 
 clean:
 	rm -rf $(BUILD)

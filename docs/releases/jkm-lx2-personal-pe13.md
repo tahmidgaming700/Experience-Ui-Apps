@@ -1,14 +1,14 @@
 # Personal build for the owner's Huawei Y9 2019 (JKM-LX2): Pixel Experience 13
 
 A **personal build for one phone**, the repository owner's Huawei Y9 2019 (JKM-LX2). It is not an
-Experience UI release: it is **pure Pixel Experience 13 (Android 13)** with **no Experience apps
+EarthOS release: it is **pure Pixel Experience 13 (Android 13)** with **no EarthOS apps
 and no root**, in one TWRP zip that **keeps your data**. It is the upgrade for a phone that runs
 the [Pixel Experience 12.1 personal build](jkm-lx2-personal-pe12.1.md) (Android 12L).
 
 <!-- changelog -->
 Pixel Experience 13 (Android 13). Keeps your data - back up first.
 Writes only the system partition: apps, accounts, internal storage, the recovery and the kernel are kept.
-Pure Pixel Experience 13 (ponces' last PE 13 GSI, v2023.09.14, security patch 2023-08-05; Pixel Experience 13 is end of life upstream) with no Experience apps and no root; Google TTS, Sound Amplifier, Google Photos and the Google app are not included (install them from the Play Store).
+Pure Pixel Experience 13 (ponces' last PE 13 GSI, v2023.09.14, security patch 2023-08-05; Pixel Experience 13 is end of life upstream) with no EarthOS apps and no root; Google TTS, Sound Amplifier, Google Photos and the Google app are not included (install them from the Play Store).
 Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream; this build adds no spoofing of its own). userdebug build: USB debugging is on without authorization.
 Not boot-tested: nobody has tried it on a phone. Install with the recovery's Apply update from SD card (the zip goes on the microSD card, about 1.1 GB), then tap Reboot system now.
 If the phone keeps restarting afterwards: recovery (Power + Volume Up, USB unplugged) > Factory data reset (erases the phone) > Reboot system now.
@@ -52,8 +52,8 @@ Only for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 by
 >   Install this zip only on the Huawei Y9 2019 (JKM-LX2).
 > - **The supported keep-data path is 12L to 13** (Pixel Experience 12.1 to this build). From an
 >   older Android version the installer warns that a Factory data reset will most likely be
->   needed. Experience Updater does not offer this build to a phone running Experience UI 2.0
->   (also Android 12L, but with the Experience apps and root): moving that phone's data to pure
+>   needed. EarthOS Updater does not offer this build to a phone running EarthOS 2.0
+>   (also Android 12L, but with the EarthOS apps and root): moving that phone's data to pure
 >   Pixel Experience 13 is not a supported path.
 > - **Security patch level 2023-08-05**: Pixel Experience 13 is end of life upstream (ponces'
 >   `thirteen` branch is archived); no newer Android security patches are included.
@@ -66,7 +66,7 @@ Only for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 by
 |---|---|
 | `ExperienceUpdate-jkm-lx2-pe13-personal.zip` | The TWRP zip: the system image (pure Pixel Experience 13, fitted; as `system.img.NNN` pieces) + the installer. Signed with the public AOSP test key (Huawei's stock recovery rejects it; use the phone's TWRP-based recovery). |
 | `ExperienceUpdate-jkm-lx2-pe13-personal.zip.sha256` | Checksum. |
-| `repack-manifest.json`, `verification.json`, `installer-check.txt`, `system-build.prop`, `SHA256SUMS` | Build record (every path removed and the bytes it held), static image checks, installer checks and tests, the image's build.prop (its `ro.system.build.date.utc` lets Experience Updater recognise the installed build), checksums. |
+| `repack-manifest.json`, `verification.json`, `installer-check.txt`, `system-build.prop`, `SHA256SUMS` | Build record (every path removed and the bytes it held), static image checks, installer checks and tests, the image's build.prop (its `ro.system.build.date.utc` lets EarthOS Updater recognise the installed build), checksums. |
 | `jkm-lx2-personal-pe13.md` | This document. |
 
 ## What it is
@@ -76,8 +76,8 @@ Only for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 by
 `system.img` is ponces' **Pixel Experience 13 slim GSI** (treble_build_pe **v2023.09.14**, the
 last Pixel Experience 13 build; Android 13 `TQ3A.230805.001`, `userdebug`, arm64 A/B), downloaded
 from its GitHub release and checked against a pinned size and SHA-256
-(`61ad25bcbb451214983284ff88c1fb7289314b36c5d7881fdf2d1ec2d4a03067`). Nothing from Experience UI is
-added: **no Experience apps, overlays, boot animation, sounds, wallpapers or `ro.experience.*`
+(`61ad25bcbb451214983284ff88c1fb7289314b36c5d7881fdf2d1ec2d4a03067`). Nothing from EarthOS is
+added: **no EarthOS apps, overlays, boot animation, sounds, wallpapers or `ro.experience.*`
 properties, and no root** (no phh-su; the base has no su). Pixel Experience's own setup wizard
 and Google apps are kept, its fingerprint and security patch level are unchanged, and the static
 checks (`verify-system-image.py --base-profile pe13-pure --base-image`) check that every path of
@@ -161,7 +161,7 @@ zip does not touch). What is known, and what is not:
 
 You need the microSD card with about 1.1 GB free (the recovery cannot read the encrypted internal
 storage) and the phone's current recovery (the stock-style ExperienceTWRP from the Pixel
-Experience 12.1 personal build, or ExperienceTWRP).
+EarthOS 12.1 personal build, or ExperienceTWRP).
 
 1. **Back up** from Android: photos and files to the microSD card or a computer, app data where
    the apps allow it.
@@ -233,9 +233,9 @@ partitions (it aborts with nothing written on a wrong device, vendor, size or ch
 `system` exactly and nothing else; never reboots). None of that is a boot test. With
 `publish`, it publishes the pre-release and adds the build to the chosen channels of
 `pixel-experience-jkm-lx2.json` (`scripts/rom/make-pe-manifest.py`, `boot_tested: false`,
-`data: keep`, `requires: {from_sdk: [32, 33], experience_ui: false}`: offered by Experience
+`data: keep`, `requires: {from_sdk: [32, 33], experience_ui: false}`: offered by EarthOS
 Updater to phones running pure Pixel Experience on Android 12L or 13, API 32 or 33, never to
-Experience UI; Experience Updater 1.1 also accepts a phone that reports only the Kirin 710 and no
+EarthOS; EarthOS Updater 1.1 also accepts a phone that reports only the Kirin 710 and no
 JKM model, as the owner's JKM-LX2 does on this GSI, with a notice that the builds are only for
 the Huawei Y9 2019, where 1.0 refused it) and checks the published manifest end to end (`scripts/ci/publish-ota.sh`,
 `check-pe-manifest.py`). The manifest is rewritten from the live one; while none is published yet

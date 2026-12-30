@@ -6,7 +6,7 @@ package com.experience.desktopkit.logic
  * the model, the serial number or any other identity value, and Desktop Kit never touches those.
  */
 object DeviceName {
-    const val DEFAULT = "Experience UI Desktop"
+    const val DEFAULT = "EarthOS Desktop"
     const val MAX_LENGTH = 64
 
     sealed interface Result {

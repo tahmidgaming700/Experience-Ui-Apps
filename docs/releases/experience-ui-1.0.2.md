@@ -1,7 +1,7 @@
-# Experience UI 1.0.2 — Android 11 GSI (ARM64, A/B, system-as-root)
+# EarthOS 1.0.2 — Android 11 GSI (ARM64, A/B, system-as-root)
 
-Experience UI 1.0.2 turns LineageOS 18.1 into a One UI-inspired system with a **glass**
-design, a **One UI Home-style launcher**, **Desktop Mode** and **15 native Experience apps**,
+EarthOS 1.0.2 turns LineageOS 18.1 into a One UI-inspired system with a **glass**
+design, a **One UI Home-style launcher**, **Desktop Mode** and **15 native EarthOS apps**,
 delivered as a **generic system image (GSI)** for Project Treble devices.
 
 ## Which file do I want?
@@ -30,7 +30,7 @@ fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img
 ```
 
 **Android-version rule:** a GSI must be **at least** the Android version of the device's
-vendor partition. Experience UI 1.0.2 is Android 11, so it does not boot on devices whose
+vendor partition. EarthOS 1.0.2 is Android 11, so it does not boot on devices whose
 vendor is Android 12 or newer. Check your device in the
 [compatibility notes](https://github.com/tahmidgaming700/Experience-Ui-Apps/blob/main/docs/compatibility.md).
 
@@ -48,7 +48,7 @@ manifest is regenerated and checked end to end every time a build is published.
 ## What's new in 1.0.2
 
 - **Google account sign-in in the Setup Wizard.** After Wi-Fi, Setup now offers a
-  *Sign in with Google* step that opens Google's own sign-in screens (Experience UI never
+  *Sign in with Google* step that opens Google's own sign-in screens (EarthOS never
   sees your password). You can skip it and add an account later in Settings › Accounts.
   It appears only when Google Play services is installed, which it is on this GApps GSI.
 - Nothing else changed: same apps, same LineageOS 18.1 base.
@@ -65,7 +65,7 @@ manifest is regenerated and checked end to end every time a build is published.
   backdrop and Poppins headings.
 - **One UI Home-style launcher**: paged home screen, floating glass dock with five
   favourites, swipe-up paged app drawer with a glass search pill, squircle icons.
-- **Desktop Mode** (Experience Desktop): cast to a TV or a Windows PC and use the phone as
+- **Desktop Mode** (EarthOS Desktop): cast to a TV or a Windows PC and use the phone as
   a trackpad — menu bar, dock, freeform windows and a launchpad. Settings › Desktop Mode.
 - **Android TV-style boot animation** and matching Setup Wizard welcome video.
 - New **glass-design** default wallpaper; dynamic colour on Android 11 from one seed.
@@ -76,7 +76,7 @@ manifest is regenerated and checked end to end every time a build is published.
 - **Base:** AndyYan's unofficial **LineageOS 18.1** `arm64_bgS` GSI (Android 11,
   phh/TrebleDroid), **GApps edition**. The base's fingerprint, security patch level and
   LineageOS version are unchanged.
-- **15 Experience apps** (Kotlin + Jetpack Compose, platform-signed): Launcher, Settings,
+- **15 EarthOS apps** (Kotlin + Jetpack Compose, platform-signed): Launcher, Settings,
   Setup Wizard, Dialer, Messages, Contacts, Notes, Clock, Calendar, Calculator, Files,
   Gallery, Camera, Converter, Desktop.
 - Resource overlays (shapes, nine accent colours), boot animation, wallpapers and sounds.
@@ -90,7 +90,7 @@ manifest is regenerated and checked end to end every time a build is published.
 quickly. What did run, in CI:
 
 - **Image verification** of the built `system.img` (`verification.json`): ext4 and
-  system-as-root layout, Android 11 / API 30 properties, the Experience build identity,
+  system-as-root layout, Android 11 / API 30 properties, the EarthOS build identity,
   all 15 apps in place, replaced apps removed, overlays, permissions files, media — and the
   **privileged-permission allowlist** of every privileged app against the image's own
   framework (a gap there stops Android 11 from booting).
@@ -105,7 +105,7 @@ has been recorded.
 ## Known limitations
 
 - **GApps edition** (built on the `bgS` base).
-- **Experience Messages: SMS only, no MMS** (Google Messages remains for MMS).
+- **EarthOS Messages: SMS only, no MMS** (Google Messages remains for MMS).
 - **Launcher:** no home-screen widgets yet.
 - Glass panels use translucency and highlights rather than live background blur (Android 11
   has no system blur API for apps).
@@ -114,7 +114,7 @@ has been recorded.
 ## Credits & licensing
 
 Built on **LineageOS 18.1**, **phhusson/TrebleDroid** and **AndyYan**'s unofficial GSIs —
-all under their own licenses. Experience UI's code and assets are **Apache-2.0**; Poppins is
+all under their own licenses. EarthOS's code and assets are **Apache-2.0**; Poppins is
 under the SIL Open Font License. Not affiliated with or endorsed by Google, Samsung, the
 LineageOS project, or realme. No device certification, fingerprint or security-patch
 spoofing is performed.

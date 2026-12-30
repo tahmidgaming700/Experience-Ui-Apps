@@ -10,8 +10,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * The Experience wallpaper, drawn in code (no bundled image): a calm diagonal gradient from the
- * Experience neutral to Indigo with soft teal / violet / coral light, and the Experience mark in
+ * The EarthOS wallpaper, drawn in code (no bundled image): a calm diagonal gradient from the
+ * EarthOS neutral to Indigo with soft teal / violet / coral light, and the EarthOS mark in
  * the centre. Pure Kotlin, deterministic (the same size always gives the same pixels): the result
  * is an ARGB_8888 pixel array for android.graphics.Bitmap.createBitmap.
  */

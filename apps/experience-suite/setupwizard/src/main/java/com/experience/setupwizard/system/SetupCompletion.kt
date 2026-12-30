@@ -4,7 +4,7 @@ package com.experience.setupwizard.system
  * The end-of-setup sequence, kept separate from the activity so it is unit-testable:
  *
  * 1. DEVICE_PROVISIONED and USER_SETUP_COMPLETE,
- * 2. Experience Launcher becomes the HOME role holder (if installed), so no HOME
+ * 2. EarthOS Launcher becomes the HOME role holder (if installed), so no HOME
  *    chooser appears; Trebuchet stays installed as the recents provider,
  * 3. the status bar is unlocked,
  * 4. the wizard's own HOME activity is disabled.

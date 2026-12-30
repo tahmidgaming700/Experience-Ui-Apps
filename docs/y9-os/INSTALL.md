@@ -6,7 +6,7 @@
 
 Altura OS Mobile replaces only the phone's `kernel` partition (with a verified full backup first)
 and adds files in `/data/altura/`. It does not wipe, format or repartition anything. Your
-Android system (for example an Experience UI GSI) stays installed and comes back when you put
+Android system (for example an EarthOS GSI) stays installed and comes back when you put
 the Android kernel back.
 
 **Read this sentence twice:** Linux mounts the data partition read-write at each Altura boot, so
@@ -32,7 +32,7 @@ Contents:
 ## What you need
 
 - A Huawei Y9 2019 (JKM, for example JKM-LX2) on EMUI 9.1 firmware (vendor), with an
-  unlocked bootloader. Android 13/14 GSIs (for example our Experience UI builds) are fine:
+  unlocked bootloader. Android 13/14 GSIs (for example our EarthOS builds) are fine:
   Altura does not touch the system partition, whatever size it has.
 - ExperienceTWRP (release `twrp-jkm-lx2`) in `recovery_ramdisk`, or another TWRP.
 - **Internet Recovery in eRecovery** (release `jkm-lx2-internet-recovery`). The installer

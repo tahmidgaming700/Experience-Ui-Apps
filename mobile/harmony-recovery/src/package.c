@@ -1,4 +1,5 @@
 #include "package.h"
+#include "verify.h"
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -59,6 +60,12 @@ static void handle_command(const char *line, package_ctx *ctx,
 }
 
 int package_install(const char *zip_path, package_ctx *ctx) {
+    /* OEM-style lockdown: refuse to run the installer unless the package is
+     * signed by the Harmony key. Only our own OS packages install. */
+    int vr = harmony_verify_file(zip_path, NULL);
+    if (vr == HARMONY_VERIFY_NO_SIGNATURE) return PACKAGE_ERR_UNSIGNED;
+    if (vr != HARMONY_VERIFY_OK) return PACKAGE_ERR_BAD_SIGNATURE;
+
     if (extract_entry(zip_path, UPDATE_BINARY, EXTRACT_PATH) != 0) return -10;
 
     int pipefd[2];

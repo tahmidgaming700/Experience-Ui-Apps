@@ -68,7 +68,7 @@ object TaskModel {
     )
 
     /**
-     * The shell's own activities that are real windows (Experience Desktop settings); its desktop,
+     * The shell's own activities that are real windows (EarthOS Desktop settings); its desktop,
      * Start menu and key activities are not.
      */
     val OWN_WINDOW_CLASSES = setOf("com.experience.desktopos.ui.SettingsActivity")

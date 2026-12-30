@@ -18,7 +18,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Experience">
+        android:theme="@style/Theme.EarthOS">
 
         <activity
             android:name=".MainActivity"
@@ -30,7 +30,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Launched from the Experience Settings "Desktop Mode" page. -->
+            <!-- Launched from the EarthOS Settings "Desktop Mode" page. -->
             <intent-filter>
                 <action android:name="com.experience.desktop.action.START" />
                 <category android:name="android.intent.category.DEFAULT" />

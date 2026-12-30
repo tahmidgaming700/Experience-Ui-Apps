@@ -87,7 +87,7 @@ class MainActivity : ExperienceActivity() {
             else -> PermissionGate(
                 permissions = listOf(Manifest.permission.READ_EXTERNAL_STORAGE),
                 rationaleTitle = "See your photos and videos",
-                rationale = "Experience Gallery needs access to photos and videos on this device to show them.",
+                rationale = "EarthOS Gallery needs access to photos and videos on this device to show them.",
             ) {
                 LaunchedEffect(Unit) { vm.start() }
                 GalleryApp(vm, m as? Mode.Pick)

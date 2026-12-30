@@ -40,7 +40,7 @@ import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
 /**
- * Renders a typical Experience screen (ambient backdrop, glass hero, grouped glass list)
+ * Renders a typical EarthOS screen (ambient backdrop, glass hero, grouped glass list)
  * with Robolectric's native graphics at Android 11 (30) and 12L (32), and writes
  * NAME_sdkNN.png to $EXPERIENCE_PREVIEW_DIR (design previews; not assertions). The
  * theme is not given a seed, so it follows the platform: the accent overlay on 11, the
@@ -80,9 +80,9 @@ class DesignPreviewScreenshots {
 
     @Composable
     private fun Screen() {
-        ExperienceScaffold("Experience") { padding ->
+        ExperienceScaffold("EarthOS") { padding ->
             ScreenColumn(padding) {
-                HeroCard("Glass design", "Experience UI design preview", icon = Icons.Outlined.AutoAwesome)
+                HeroCard("Glass design", "EarthOS design preview", icon = Icons.Outlined.AutoAwesome)
                 SectionHeader("Connections")
                 GroupedRow("Wi-Fi", 0, 3, summary = "Home network", icon = Icons.Outlined.Wifi)
                 GroupedRow("Battery", 1, 3, summary = "82% · about 1 day left", icon = Icons.Outlined.BatteryFull)
@@ -102,7 +102,7 @@ class DesignPreviewScreenshots {
     @Test
     fun screenDark() = render("design_dark") { ExperienceTheme(darkTheme = true) { Screen() } }
 
-    /** A chosen Experience accent (Rose) still wins over the system palette. */
+    /** A chosen EarthOS accent (Rose) still wins over the system palette. */
     @Test
     fun screenAccent() = render("design_accent_rose") { ExperienceTheme(darkTheme = false, seedOverride = 0xFFB4235A.toInt()) { Screen() } }
 

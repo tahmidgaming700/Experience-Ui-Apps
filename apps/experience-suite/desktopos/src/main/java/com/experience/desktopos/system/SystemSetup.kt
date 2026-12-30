@@ -159,7 +159,7 @@ class SystemSetup(
 
     /**
      * Pins the default apps once the app list has loaded (retried when it loads, see DesktopServices),
-     * then adds Experience Updater once to a desktop that the 1.0 shell set up (see [addUpdaterOnce]).
+     * then adds EarthOS Updater once to a desktop that the 1.0 shell set up (see [addUpdaterOnce]).
      */
     fun pinDefaults(): Boolean {
         val list: List<AppInfo> = apps.apps.value
@@ -176,8 +176,8 @@ class SystemSetup(
     }
 
     /**
-     * Shell 1.0.1: an upgrade from Experience Desktop OS 1.0 keeps the 1.0 desktop, whose pins were
-     * set before Experience Updater was preinstalled. Once (own flag), it is appended to the desktop
+     * Shell 1.0.1: an upgrade from EarthOS S Desktop 1.0 keeps the 1.0 desktop, whose pins were
+     * set before EarthOS Updater was preinstalled. Once (own flag), it is appended to the desktop
      * icons and the Start pins if it is not there; a new installation already has it from the defaults.
      * If the user removes it later, it stays removed.
      */
@@ -191,7 +191,7 @@ class SystemSetup(
     }
 
     /**
-     * Shares the chosen accent with the Experience apps (core-design reads Settings.Secure
+     * Shares the chosen accent with the EarthOS apps (core-design reads Settings.Secure
      * experience_theme_seed); a no-op without WRITE_SECURE_SETTINGS.
      */
     fun applyAccent(grants: Grants) {
@@ -200,7 +200,7 @@ class SystemSetup(
         if (secure(ExperienceThemeSettings.KEY_SEED) != want) putSecure(ExperienceThemeSettings.KEY_SEED, want)
     }
 
-    /** Draws the Experience wallpaper at the display size (max 4K) and sets it (system + lock). */
+    /** Draws the EarthOS wallpaper at the display size (max 4K) and sets it (system + lock). */
     suspend fun setExperienceWallpaper(): Boolean = withContext(Dispatchers.Default) {
         try {
             val (w, h) = displaySize(context)

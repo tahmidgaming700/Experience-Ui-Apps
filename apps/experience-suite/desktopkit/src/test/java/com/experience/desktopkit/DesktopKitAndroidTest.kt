@@ -48,15 +48,15 @@ class DesktopKitAndroidTest {
 
     @Test fun deviceNameIsGlobalDeviceNameAndResets() {
         Settings.Global.putString(app.contentResolver, Settings.Global.DEVICE_NAME, "Laptop")
-        kit.applyDeviceName(DeviceName.validate("  Experience UI Desktop ") as DeviceName.Result.Valid)
-        assertEquals("Experience UI Desktop", Settings.Global.getString(app.contentResolver, "device_name"))
+        kit.applyDeviceName(DeviceName.validate("  EarthOS Desktop ") as DeviceName.Result.Valid)
+        assertEquals("EarthOS Desktop", Settings.Global.getString(app.contentResolver, "device_name"))
         // A new instance (app restarted) still knows the saved value.
         assertEquals(ResetOutcome.RESTORED, DesktopKit(app).deviceName.reset())
         assertEquals("Laptop", kit.currentDeviceName())
     }
 
     @Test fun resetAllNeedsThePermissionForSettings() {
-        kit.applyDeviceName(DeviceName.Result.Valid("Experience UI Desktop"))
+        kit.applyDeviceName(DeviceName.Result.Valid("EarthOS Desktop"))
         val denied = kit.resetAll()
         assertNull(denied.deviceName)
         assertTrue(denied.error!!.contains("WRITE_SECURE_SETTINGS"))

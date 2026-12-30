@@ -44,13 +44,13 @@ class AppsTest {
 
     @Test fun searchRanksExactPrefixWordInitialsContainsPackage() {
         val apps = listOf(
-            app("Calculator"), app("Calendar"), app("Experience Calendar"), app("Recall"),
+            app("Calculator"), app("Calendar"), app("EarthOS Calendar"), app("Recall"),
             app("Files"), app("Notes", pkg = "com.experience.notes"), app("Éclair"), app("Shared Calendar Sync"),
         )
-        assertEquals(listOf("Calculator", "Calendar", "Experience Calendar", "Shared Calendar Sync", "Recall"), AppSearch.search(apps, "cal").map { it.label })
+        assertEquals(listOf("Calculator", "Calendar", "EarthOS Calendar", "Shared Calendar Sync", "Recall"), AppSearch.search(apps, "cal").map { it.label })
         assertEquals("exact first", "Calendar", AppSearch.search(apps, "calendar").first().label)
         assertEquals(listOf("Éclair"), AppSearch.search(apps, "ecl").map { it.label })
-        assertEquals("initials", listOf("Experience Calendar"), AppSearch.search(apps, "ec").filter { it.label.startsWith("Exp") }.map { it.label })
+        assertEquals("initials", listOf("EarthOS Calendar"), AppSearch.search(apps, "ec").filter { it.label.startsWith("Exp") }.map { it.label })
         assertEquals("package", listOf("Notes"), AppSearch.search(apps, "experience.notes").map { it.label })
         assertTrue(AppSearch.search(apps, "zzz").isEmpty())
         assertEquals("blank lists all", apps.size, AppSearch.search(apps, "  ").size)
@@ -86,7 +86,7 @@ class AppsTest {
 
     @Test fun experienceUpdaterIsOnTheDesktopAndInStart() {
         val apps = listOf(
-            app("Files", pkg = "com.experience.files"), app("Experience Updater", pkg = "com.experience.updater"),
+            app("Files", pkg = "com.experience.files"), app("EarthOS Updater", pkg = "com.experience.updater"),
             app("Settings", pkg = "com.android.settings", system = true), app("Notes", pkg = "com.experience.notes"),
         )
         assertEquals(
@@ -99,8 +99,8 @@ class AppsTest {
 
     @Test fun updaterIsAddedOnceToAnOlderDesktop() {
         val files = app("Files", pkg = "com.experience.files")
-        val updater = app("Experience Updater", pkg = "com.experience.updater")
-        val workUpdater = app("Experience Updater", pkg = "com.experience.updater", work = true, cls = "Work")
+        val updater = app("EarthOS Updater", pkg = "com.experience.updater")
+        val workUpdater = app("EarthOS Updater", pkg = "com.experience.updater", work = true, cls = "Work")
         val apps = listOf(files, workUpdater, updater)
         // a 1.0 desktop, arranged by the user: the updater is appended, the order is kept
         assertEquals(listOf(files.id, updater.id), DefaultApps.withUpdater(listOf(files.id), apps))

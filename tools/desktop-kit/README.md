@@ -1,6 +1,6 @@
-# Experience UI Desktop Kit 1.0 for gbOS86
+# EarthOS Desktop Kit 1.0 for gbOS86
 
-Experience UI branding for **your own** gbOS86 build. Not tested on a device.
+EarthOS branding for **your own** gbOS86 build. Not tested on a device.
 
 [gbOS86](https://github.com/linuxkid473/gbos-x86) is a third-party project that boots Google's
 Googlebook OS (Android 17, SDK 37 desktop build) on ordinary x86 laptops; you build the image
@@ -11,7 +11,7 @@ that sets three user-visible things and can put them back:
 
 - the **device name** Settings shows under About (`Settings.Global device_name`); it does not rename
   the Bluetooth adapter or the hotspot;
-- an Experience **wallpaper** with the Experience mark;
+- an EarthOS **wallpaper** with the EarthOS mark;
 - the Material You **accent colour** (`Settings.Secure theme_customization_overlay_packages`).
 
 What it is **not**:

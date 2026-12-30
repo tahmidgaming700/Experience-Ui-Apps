@@ -1,6 +1,6 @@
 # Altura OS 1.0 Desktop (pre-release)
 
-Altura OS is a desktop operating system for ordinary 64-bit PCs, in the Experience UI design
+Altura OS is a desktop operating system for ordinary 64-bit PCs, in the EarthOS design
 language: frosted glass panels, rounded shapes, soft gradients and a dark look by default. It is a
 Linux system, not Android:
 

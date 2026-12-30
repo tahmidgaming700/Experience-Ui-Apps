@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Experience UI 2.0 (Android 12+) theme behaviour, and that Android 11 keeps the 1.x path. */
+/** EarthOS 2.0 (Android 12+) theme behaviour, and that Android 11 keeps the 1.x path. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30, 32])
 class Android12ThemeTest {
@@ -26,7 +26,7 @@ class Android12ThemeTest {
     fun systemPaletteOnlyOnAndroid12WithoutChosenAccent() {
         val expected = Build.VERSION.SDK_INT >= 31
         assertEquals(expected, ExperienceThemeSettings.followsSystemPalette(context))
-        // A chosen Experience accent (stored seed) always wins over the system palette.
+        // A chosen EarthOS accent (stored seed) always wins over the system palette.
         Settings.Secure.putString(context.contentResolver, ExperienceThemeSettings.KEY_SEED, (0xFFB4235AL).toString())
         assertFalse(ExperienceThemeSettings.followsSystemPalette(context))
         assertEquals(0xFFB4235A.toInt(), ExperienceThemeSettings.readSeed(context))

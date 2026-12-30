@@ -339,7 +339,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val h = host.value
         val r = runtime.value
         return buildString {
-            appendLine("Experience Virtual OS ${com.experience.virtualos.BuildConfig.VERSION_NAME} (${com.experience.virtualos.BuildConfig.VERSION_CODE})")
+            appendLine("EarthOS Virtual OS ${com.experience.virtualos.BuildConfig.VERSION_NAME} (${com.experience.virtualos.BuildConfig.VERSION_CODE})")
             appendLine("Device: ${h.manufacturer} ${h.model} · Android ${h.androidRelease} (API ${h.sdkInt}) · ${h.socHint ?: "unknown SoC"}")
             appendLine("ABIs: ${h.supportedAbis.joinToString()} · cores ${h.cpuCores}")
             appendLine("RAM: ${FileUtils.formatBytes(h.availableMemoryBytes)} free of ${FileUtils.formatBytes(h.totalMemoryBytes)}")

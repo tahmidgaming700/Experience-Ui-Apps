@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Experience UI Desktop Kit 1.0: put ExperienceDesktopKit.apk on a FINISHED gbOS86 disk image that you
+# EarthOS Desktop Kit 1.0: put ExperienceDesktopKit.apk on a FINISHED gbOS86 disk image that you
 # built yourself with gbOS86's build.sh (https://github.com/linuxkid473/gbos-x86, pinned commit below).
 #
 #   apply.sh --image dist/gbOS86-YYYYMMDD.img --apk ExperienceDesktopKit-1.0.apk
@@ -237,7 +237,7 @@ cat <<EOF
 
 Done. Next steps (not tested on a device):
   * Flash the image as gbOS86's README says and boot it. At first boot (sys.boot_completed) gbOS86 installs
-    ExperienceDesktopKit.apk as a normal app; open "Experience UI Desktop Kit" and apply the branding there.
+    ExperienceDesktopKit.apk as a normal app; open "EarthOS Desktop Kit" and apply the branding there.
   * After a gbOS86 over-the-air update the app stays installed (it lives in /data), although the update may
     delete ExperienceDesktopKit.apk from gbos/apps/ on the stick. Run this script again on a new image if you want it there.
   * Never use gbOS86's --auto, DEVICE_MODEL or DEVICE_SERIAL for branding: they change the device identity

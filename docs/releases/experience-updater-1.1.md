@@ -1,12 +1,12 @@
-# Experience Updater 1.1 (pre-release) - for the Huawei Y9 2019 (JKM-LX2)
+# EarthOS Updater 1.1 (pre-release) - for the Huawei Y9 2019 (JKM-LX2)
 
 A small, standalone **updater app** for one phone: the repository owner's Huawei Y9 2019
 (JKM-LX2). It is an ordinary app you install yourself (`ExperienceUpdater-1.1.apk`). It does not
 need root or any system permission, and it is not part of any ROM image. It works on Pixel
-Experience 12.1 (Android 12L), Pixel Experience 13 (Android 13) and Android 14.
+EarthOS 12.1 (Android 12L), Pixel Experience 13 (Android 13) and Android 14.
 
 > **Read this first**
-> - **Uninstall Experience Updater 1.0 before installing 1.1.** 1.0 was signed with a one-off
+> - **Uninstall EarthOS Updater 1.0 before installing 1.1.** 1.0 was signed with a one-off
 >   key, so Android refuses to install 1.1 over it, whatever key signs 1.1 (see
 >   [Signing](#signing-and-later-versions)). Uninstalling only loses the app's settings (source, beta switch and its install
 >   record); downloads on the microSD card stay.
@@ -20,7 +20,7 @@ Experience 12.1 (Android 12L), Pixel Experience 13 (Android 13) and Android 14.
 
 | File | What it is |
 |---|---|
-| `ExperienceUpdater-1.1.apk` | The app (package `com.experience.updater`, versionCode 2, minSdk 30, targetSdk 30 like the other Experience apps). |
+| `ExperienceUpdater-1.1.apk` | The app (package `com.experience.updater`, versionCode 2, minSdk 30, targetSdk 30 like the other EarthOS apps). |
 | `SHA256SUMS` | Checksum of the APK. |
 
 ## What changed since 1.0
@@ -70,15 +70,15 @@ A GSI reports a generic model, so the updater looks at the vendor's properties a
 The main screen shows **this phone** (Android version, system, build, and the installed build
 when the updater can tell), the **update source** and its **channel**, and **Check for updates**.
 
-- **Source: Pixel Experience** (the default, except on Experience UI, where the default is
-  Experience UI). Reads
+- **Source: Pixel Experience** (the default, except on EarthOS, where the default is
+  EarthOS). Reads
   `https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/pixel-experience-jkm-lx2.json`,
   a manifest (schema 2) that lists a sequence of builds per channel (Pixel Experience 12.1, 13,
   ...), each with the Android versions it installs from (`requires.from_sdk`) and whether it
   keeps or erases data. A build marked `"requires": {"experience_ui": false}` is never offered
-  to a phone running Experience UI.
+  to a phone running EarthOS.
 - **Beta channel** switch: on = the beta channel of the current source, off = stable.
-- **Switch to Experience UI** / **Switch to Pixel Experience**: changes the source. Experience UI
+- **Switch to EarthOS** / **Switch to Pixel Experience**: changes the source. EarthOS
   reads `experience-ui-12-jkm-lx2.json` (or `experience-ui-11-jkm-lx2.json` on Android 11),
   stable or beta.
 
@@ -88,7 +88,7 @@ build-number property, so the updater recognises the installed build by the syst
 (`ro.system.build.date.utc`, recorded in the manifest) and by its own record of what it
 downloaded.
 
-**Going back to Experience UI 2.0 (Android 12L) from Android 13 or 14 is a downgrade**: the
+**Going back to EarthOS 2.0 (Android 12L) from Android 13 or 14 is a downgrade**: the
 updater says so in red and adds the **Factory data reset** step, which erases the phone's
 internal storage, apps and accounts (not the microSD card). Builds marked `"data": "erase"` get
 the same warning.
@@ -118,7 +118,7 @@ Without root (pure Pixel Experience has none), the app shows the steps:
    installer erases data itself; its own extra steps are shown instead).
 6. **Reboot system now**.
 
-If an `su` binary is present (Experience UI 2.0 includes phh-su), **Install automatically (root)**
+If an `su` binary is present (EarthOS 2.0 includes phh-su), **Install automatically (root)**
 asks for root, checks the file's SHA-256 again, writes the OpenRecoveryScript
 `install /external_sd/Download/ExperienceUpdates/<file>` to `/cache/recovery/openrecoveryscript`
 and restarts into recovery. It never wipes anything itself, and a queued install can be
@@ -140,7 +140,7 @@ cancelled from the app.
 
 Android installs a new version of an app only over one signed with the same key.
 
-- **1.0 was signed with a one-off key** generated for its release run, so **uninstall Experience
+- **1.0 was signed with a one-off key** generated for its release run, so **uninstall EarthOS
   Updater 1.0 before installing 1.1**, whichever key signs 1.1.
 - 1.1 is signed with a one-off key too only if it is published without the signing secrets
   below; "Signing of this build", below these notes, says which key signed it and prints the
@@ -158,4 +158,4 @@ Android installs a new version of an app only over one signed with the same key.
   repository or attached to a release, because anyone holding it could sign an "update" that
   installs over this app and takes over its data and any root permission granted to it.
 
-Experience Updater 1.0's notes stay in `docs/releases/experience-updater-1.0.md`.
+EarthOS Updater 1.0's notes stay in `docs/releases/experience-updater-1.0.md`.

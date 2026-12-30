@@ -40,7 +40,7 @@ import androidx.core.content.ContextCompat
 import java.util.function.Consumer
 
 /**
- * What real blur the glass design may use right now (Experience UI 2.0, Android 12+).
+ * What real blur the glass design may use right now (EarthOS 2.0, Android 12+).
  *
  * Android 11 has no blur for apps, so there both flags are always false and every
  * component draws the 1.x glass ([Modifier.glass], [AmbientBackdrop]) unchanged. On
@@ -69,7 +69,7 @@ class ExperienceBlur(val content: Boolean, val crossWindow: Boolean) {
         /**
          * Settings.Secure key, "1" = reduce transparency: the glass design keeps its drawn
          * panels but stops blurring (a One UI accessibility option; no permission needed
-         * to read it, Experience Settings writes it).
+         * to read it, EarthOS Settings writes it).
          */
         const val KEY_REDUCE_TRANSPARENCY = "experience_reduce_transparency"
 

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Experience Desktop</string>
+    <string name="app_name">EarthOS Desktop</string>
     <string name="tagline">Desktop Mode</string>
-    <string name="subtitle">Cast Experience UI to a TV or PC and use your phone as a trackpad.</string>
+    <string name="subtitle">Cast EarthOS to a TV or PC and use your phone as a trackpad.</string>
     <string name="connect_display">Connect a display</string>
     <string name="cast">Cast / wireless display</string>
     <string name="preview_here">Preview on this screen</string>

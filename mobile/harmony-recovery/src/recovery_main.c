@@ -1,17 +1,21 @@
 /* Harmony Recovery — a custom Android recovery built from scratch.
  *
- * Not derived from TWRP or any other recovery. Entry point wires the
- * framebuffer UI, multi-touch input, partition table, ZIP installer, ADB
- * sideload and partition backup/restore into a single touch-driven menu.
+ * Not derived from TWRP or any other recovery. Entry point wires the Material 3
+ * Expressive framebuffer UI, multi-touch input, the device partition table, the
+ * signature-locked ZIP installer, ADB sideload, partition backup/restore and
+ * the signed partition flasher into one touch-driven menu.
  *
  * Status: compile-only. This has never been booted or flashed on a device.
  */
+#include "devices.h"
+#include "flash.h"
 #include "framebuffer.h"
 #include "input.h"
 #include "package.h"
 #include "sideload.h"
 #include "snapshot.h"
 #include "ui.h"
+#include "verify.h"
 #include "volumes.h"
 
 #include <stdio.h>
@@ -20,13 +24,12 @@
 #include <unistd.h>
 
 #define FSTAB_PATH "/etc/recovery.fstab"
-#define FSTAB_FALLBACK "/fstab.harmony"
 #define BACKUP_DIR "/sdcard/HarmonyBackup"
-#define SIDELOAD_TMP "/tmp/sideload-package.zip"
 
 enum {
     MENU_REBOOT = 0,
     MENU_INSTALL_ZIP,
+    MENU_FLASH_IMAGE,
     MENU_WIPE_DATA,
     MENU_WIPE_CACHE,
     MENU_BACKUP,
@@ -37,9 +40,22 @@ enum {
 };
 
 static const char *MAIN_ITEMS[MENU_COUNT] = {
-    "Reboot system now", "Install package (ZIP)", "Wipe data / factory reset",
-    "Wipe cache",        "Backup partitions",     "Restore partitions",
-    "Apply update from ADB", "Power off"};
+    "Reboot system now",
+    "Install package (signed ZIP)",
+    "Flash signed image to partition",
+    "Wipe data / factory reset",
+    "Wipe cache",
+    "Backup partitions",
+    "Restore partitions",
+    "Apply update from ADB",
+    "Power off"};
+
+/* Partitions offered by the signed-flash submenu. erecovery_ramdisk is first
+ * because that is the one fastboot refuses to write. */
+static const char *FLASH_ITEMS[] = {
+    "erecovery_ramdisk", "recovery_ramdisk", "boot", "recovery", "dtbo",
+    "Back"};
+#define FLASH_ITEM_COUNT ((int)(sizeof FLASH_ITEMS / sizeof FLASH_ITEMS[0]))
 
 static void install_progress(float frac, const char *status, void *user) {
     ui_menu *m = user;
@@ -49,17 +65,54 @@ static void install_progress(float frac, const char *status, void *user) {
 }
 
 static void do_install(ui_menu *m, const char *zip_path) {
-    ui_log(m, "Installing %s", zip_path);
+    ui_log(m, "Verifying signature on %s", zip_path);
     ui_set_progress(m, 0.f);
     ui_draw(m);
     package_ctx ctx = {install_progress, m};
     int rc = package_install(zip_path, &ctx);
     ui_set_progress(m, -1.f);
-    if (rc == 0)
+    if (rc == PACKAGE_ERR_UNSIGNED)
+        ui_log(m, "Refused: not a Harmony-signed package.");
+    else if (rc == PACKAGE_ERR_BAD_SIGNATURE)
+        ui_log(m, "Refused: signature does not match the Harmony key.");
+    else if (rc == 0)
         ui_log(m, "Install complete.");
     else
         ui_log(m, "Install failed (code %d).", rc);
     ui_draw(m);
+}
+
+static void do_flash(ui_menu *m, const char *label) {
+    char image[160];
+    snprintf(image, sizeof image, "/sdcard/%s.img", label);
+    ui_log(m, "Flashing %s -> by-name/%s", image, label);
+    ui_draw(m);
+    int rc = flash_signed_image(image, label);
+    if (rc == FLASH_BAD_SIGNATURE)
+        ui_log(m, "Refused: image is not Harmony-signed.");
+    else if (rc == FLASH_NOT_ALLOWED)
+        ui_log(m, "Refused: %s is not a flashable partition.", label);
+    else if (rc == FLASH_OK)
+        ui_log(m, "Flashed %s. (erecovery_ramdisk is writable here even though "
+                  "fastboot refuses it.)",
+               label);
+    else
+        ui_log(m, "Flash of %s failed.", label);
+    ui_draw(m);
+}
+
+static void flash_menu(ui_menu *m) {
+    ui_menu fm = *m;
+    ui_set_items(&fm, FLASH_ITEMS, FLASH_ITEM_COUNT);
+    fm.selected = 0;
+    for (;;) {
+        int c = ui_run(&fm);
+        if (c < 0 || c == FLASH_ITEM_COUNT - 1) break; /* Back */
+        do_flash(m, FLASH_ITEMS[c]);
+        /* carry the log back into the submenu view */
+        fm.log_count = m->log_count;
+        memcpy(fm.log, m->log, sizeof m->log);
+    }
 }
 
 static void do_wipe(ui_menu *m, volume_table *vt, const char *mount) {
@@ -120,7 +173,7 @@ static void do_sideload(ui_menu *m) {
     char path[256];
     int rc = sideload_receive(path, sizeof path);
     if (rc == 0) {
-        ui_log(m, "Received package, installing.");
+        ui_log(m, "Received package, verifying + installing.");
         ui_draw(m);
         do_install(m, path);
     } else if (rc == 1) {
@@ -133,9 +186,13 @@ static void do_sideload(ui_menu *m) {
 }
 
 int main(void) {
+    const device_profile *dev = device_detect();
+
     framebuffer fb;
     if (fb_open(&fb) != 0) {
-        fprintf(stderr, "harmony-recovery: no framebuffer, running headless\n");
+        fprintf(stderr,
+                "harmony-recovery: no framebuffer, running headless (device %s)\n",
+                dev->model);
         /* Headless fallback keeps the binary runnable off-device for CI. */
         return 0;
     }
@@ -143,14 +200,21 @@ int main(void) {
     input_dev in;
     input_open(&in, fb.width, fb.height);
 
+    /* Load the detected device's fstab (fall back to the generic one). */
     volume_table vt;
-    if (volumes_load(&vt, FSTAB_PATH) != 0)
-        volumes_load(&vt, FSTAB_FALLBACK);
+    char devfstab[128];
+    snprintf(devfstab, sizeof devfstab, "/%s", dev->fstab);
+    if (volumes_load(&vt, FSTAB_PATH) != 0 &&
+        volumes_load(&vt, devfstab) != 0)
+        volumes_load(&vt, "/fstab.harmony");
 
     ui_menu m;
     ui_init(&m, &fb, &in, "Select an action with touch or the volume keys");
     ui_set_items(&m, MAIN_ITEMS, MENU_COUNT);
-    ui_log(&m, "Harmony Recovery ready. %d partitions.", vt.count);
+    ui_set_status(&m, dev->model);
+    ui_log(&m, "Harmony Recovery ready. Device: %s. %d partitions.", dev->model,
+           vt.count);
+    ui_log(&m, "Installs and flashes are locked to Harmony-signed images.");
 
     for (;;) {
         int choice = ui_run(&m);
@@ -168,6 +232,8 @@ int main(void) {
             break;
         } else if (choice == MENU_INSTALL_ZIP) {
             do_install(&m, "/sdcard/update.zip");
+        } else if (choice == MENU_FLASH_IMAGE) {
+            flash_menu(&m);
         } else if (choice == MENU_WIPE_DATA) {
             do_wipe(&m, &vt, "/data");
         } else if (choice == MENU_WIPE_CACHE) {

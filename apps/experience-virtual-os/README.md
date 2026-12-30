@@ -1,4 +1,4 @@
-# Experience Virtual OS
+# EarthOS Virtual OS
 
 A rootless virtual-machine manager for ARM64 Android phones (Android 9+). It runs
 QEMU inside a private Ubuntu 26.04 LTS (ARM64) userspace under PRoot — no root, no bootloader
@@ -118,7 +118,7 @@ device; only then does `releases/latest/download/manifest.json` resolve for the 
 2. Install the APK (Settings › Security › allow installs from your file manager), open it and go
    through setup. The "Checking this phone" step should show ARM64, Android 9 (API 28) and
    *Software emulation (TCG)*; no `/dev/kvm` is expected on this phone.
-3. EMUI kills background apps aggressively: Settings › Battery › App launch › Experience Virtual OS
+3. EMUI kills background apps aggressively: Settings › Battery › App launch › EarthOS Virtual OS
    › *Manage manually*, enable all three toggles.
 4. Install the runtime: APKs built with `-PbundleRuntime=<runtime-dist>` include it, so tap
    **Install included runtime** (no network needed). Otherwise tap **Download and install** (needs a

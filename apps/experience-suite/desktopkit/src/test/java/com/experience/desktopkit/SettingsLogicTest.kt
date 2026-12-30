@@ -39,7 +39,7 @@ class SettingsLogicTest {
     // ---- device name ----
 
     @Test fun deviceNameIsTrimmed() {
-        assertEquals(DeviceName.Result.Valid("Experience UI Desktop"), DeviceName.validate("  Experience UI Desktop \u00A0 "))
+        assertEquals(DeviceName.Result.Valid("EarthOS Desktop"), DeviceName.validate("  EarthOS Desktop \u00A0 "))
         assertEquals(DeviceName.Result.Valid(DeviceName.DEFAULT), DeviceName.validate(DeviceName.DEFAULT))
     }
 
@@ -67,8 +67,8 @@ class SettingsLogicTest {
     @Test fun resetRestoresThePreviousValue() {
         val slot = FakeSlot("Old name")
         val t = TrackedSetting(slot, FakeStore())
-        t.apply { "Experience UI Desktop" }
-        assertEquals("Experience UI Desktop", slot.value)
+        t.apply { "EarthOS Desktop" }
+        assertEquals("EarthOS Desktop", slot.value)
         assertEquals(ResetOutcome.RESTORED, t.reset())
         assertEquals("Old name", slot.value)
         assertEquals(ResetOutcome.NOTHING, t.reset())
@@ -77,7 +77,7 @@ class SettingsLogicTest {
     @Test fun resetRemovesAValueThatWasAbsent() {
         val slot = FakeSlot(null)
         val t = TrackedSetting(slot, FakeStore())
-        t.apply { "Experience UI Desktop" }
+        t.apply { "EarthOS Desktop" }
         assertEquals(ResetOutcome.RESTORED, t.reset())
         assertNull(slot.value)
     }

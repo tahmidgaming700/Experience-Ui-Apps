@@ -115,6 +115,6 @@ object ThemeOverlay {
         return parseColor(o.optString(KEY_SYSTEM_PALETTE, ""))
     }
 
-    /** True when [json] holds one of the Experience accents as a preset (ours to remove). */
+    /** True when [json] holds one of the EarthOS accents as a preset (ours to remove). */
     fun carriesExperienceAccent(json: String?): Boolean = Palette.accentOf(presetSeed(json)) != null
 }

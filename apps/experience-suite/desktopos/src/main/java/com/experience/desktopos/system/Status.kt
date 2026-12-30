@@ -191,7 +191,7 @@ class StatusMonitor(private val context: Context) {
  * managed-services section, and when restoring a backup), and the grant API needs
  * MANAGE_NOTIFICATION_LISTENERS (signature|installer). So the shell never writes that setting. (An
  * image could pre-grant listener access on a fresh /data with config_defaultListenerAccessPackages,
- * which NotificationManagerService applies when it has no policy file yet; Experience Desktop OS
+ * which NotificationManagerService applies when it has no policy file yet; EarthOS S Desktop
  * 1.0 does not.)
  */
 class NotificationCounter(private val context: Context, private val scope: CoroutineScope) {

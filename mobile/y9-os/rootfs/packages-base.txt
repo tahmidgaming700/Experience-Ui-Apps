@@ -1,0 +1,40 @@
+# Altura OS Mobile (Y9) — shared base package list, common to BOTH editions (Phosh, Plasma Mobile).
+# One package per line; '#' starts a comment. Same Droidian snapshot as packages.txt.
+# An edition image installs this list PLUS its edition delta (packages-phosh.txt or
+# packages-plasma.txt). Invariant (tests/y9os/test_editions.py): base ∪ packages-phosh == packages.txt.
+# Not booted on a phone; QEMU/structure-validated only.
+
+adaptation-hybris-api28-phone
+android-system-gsi-28
+bash-completion
+brightnessctl
+ca-certificates
+dbus
+dbus-user-session
+dnsmasq-base
+e2fsprogs
+gsettings-desktop-schemas
+iproute2
+iputils-ping
+kmod
+less
+libglib2.0-bin
+libhybris
+libhybris-utils
+locales
+lxc-android
+nano
+network-manager
+openssh-server
+pcmanfm
+pkexec
+polkitd
+pulseaudio
+pulseaudio-utils
+python3
+sudo
+systemd
+systemd-sysv
+tzdata
+udev
+xdg-user-dirs

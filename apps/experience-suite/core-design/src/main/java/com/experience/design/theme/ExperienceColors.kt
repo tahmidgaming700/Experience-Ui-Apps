@@ -20,17 +20,17 @@ import com.google.android.material.color.utilities.SchemeVibrant
 /**
  * Builds Material 3 colour schemes from a single seed colour.
  *
- * Android 11 has no system "Monet" palette, so Experience UI derives every app's
- * tonal palette from one seed (the system accent chosen in Experience Settings or
+ * Android 11 has no system "Monet" palette, so EarthOS derives every app's
+ * tonal palette from one seed (the system accent chosen in EarthOS Settings or
  * extracted from the wallpaper). The HCT colour space and scheme variants come from
  * material-color-utilities, the same algorithm Android 12+ uses for dynamic colour.
  *
- * On Android 12+ (Experience UI 2.0) [system] can instead follow the platform's
- * wallpaper-derived ("Material You") palette when no Experience accent is chosen.
+ * On Android 12+ (EarthOS 2.0) [system] can instead follow the platform's
+ * wallpaper-derived ("Material You") palette when no EarthOS accent is chosen.
  */
 object ExperienceColors {
 
-    /** The Experience UI brand seed: an expressive indigo. */
+    /** The EarthOS brand seed: an expressive indigo. */
     const val BRAND_SEED: Int = 0xFF4355B9.toInt()
 
     enum class Style { TONAL_SPOT, VIBRANT, EXPRESSIVE }
@@ -89,7 +89,7 @@ object ExperienceColors {
     /**
      * Android 12+: the scheme of the system's wallpaper-derived palette (Material You).
      * Tonal spot (the default style, the one Android 12 itself uses) takes the platform's
-     * own colours exactly; vibrant/expressive re-derive the Experience style from the
+     * own colours exactly; vibrant/expressive re-derive the EarthOS style from the
      * system palette's key accent (system_accent1_500) as the seed.
      */
     @RequiresApi(Build.VERSION_CODES.S)
@@ -105,7 +105,7 @@ object ExperienceColors {
     /**
      * Android 12+: the tones of the system accent palette (system_accent1_10..900). A
      * DeviceDefault accent that is one of these comes from the wallpaper palette; any
-     * other colour means a static accent overlay (an Experience accent) is enabled.
+     * other colour means a static accent overlay (an EarthOS accent) is enabled.
      */
     @RequiresApi(Build.VERSION_CODES.S)
     fun systemPaletteTones(context: Context): Set<Int> = listOf(

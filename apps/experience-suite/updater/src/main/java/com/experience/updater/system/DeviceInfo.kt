@@ -61,7 +61,7 @@ object DeviceInfo {
         SystemInfo.prop(key).trim().ifEmpty { systemBuildProp[key].orEmpty() }
 
     /**
-     * Experience Desktop OS (ro.experience.desktop.version is set), or null on a phone. A property
+     * EarthOS S Desktop (ro.experience.desktop.version is set), or null on a phone. A property
      * the app cannot read in either place counts as unset, so a phone never ends up in Desktop OS mode.
      */
     val desktop: DesktopSystem? get() = DesktopOs.detect(::desktopProp)
@@ -89,13 +89,13 @@ object DeviceInfo {
     val isExperienceUi: Boolean get() = SystemInfo.prop("ro.experience.version").isNotBlank()
     val experienceBuildNumber: String get() = SystemInfo.prop("ro.experience.build.number")
 
-    /** Shown build name: Experience UI's display version, Pixel Experience's, else ro.build.display.id. */
+    /** Shown build name: EarthOS's display version, Pixel Experience's, else ro.build.display.id. */
     val buildName: String
         get() = SystemInfo.prop("ro.experience.display.version").ifBlank { null }
             ?: SystemInfo.prop("org.pixelexperience.version.display").ifBlank { null }
             ?: Build.DISPLAY ?: ""
 
-    /** The OS the phone runs, e.g. "Experience UI 2.0", "Pixel Experience 12.1". */
+    /** The OS the phone runs, e.g. "EarthOS 2.0", "Pixel Experience 12.1". */
     val base: String
         get() = baseName(
             experienceDisplay = SystemInfo.prop("ro.experience.display.version"),
@@ -107,7 +107,7 @@ object DeviceInfo {
 
     /** Pure part of [base]; unit-tested. */
     fun baseName(experienceDisplay: String, experienceVersion: String, peDisplay: String, peVersion: String, android: String): String {
-        if (experienceVersion.isNotBlank()) return experienceDisplay.ifBlank { "Experience UI $experienceVersion" }
+        if (experienceVersion.isNotBlank()) return experienceDisplay.ifBlank { "EarthOS $experienceVersion" }
         // PixelExperience_treble_arm64_bvN-12.1-20221117-0952-UNOFFICIAL -> 12.1
         Regex("-(\\d+(?:\\.\\d+)?)-\\d{8}").find(peDisplay)?.let { return "Pixel Experience ${it.groupValues[1]}" }
         if (peVersion.isNotBlank() || peDisplay.isNotBlank()) return "Pixel Experience"

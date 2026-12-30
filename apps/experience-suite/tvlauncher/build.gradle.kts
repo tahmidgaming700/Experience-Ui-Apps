@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// Experience TV Home: the Android TV launcher of the Experience UI TV GSI.
+// EarthOS TV Home: the Android TV launcher of the EarthOS TV GSI.
 // TV-only: not part of experienceApps, never installed by the phone images.
 android {
     namespace = "com.experience.tvlauncher"

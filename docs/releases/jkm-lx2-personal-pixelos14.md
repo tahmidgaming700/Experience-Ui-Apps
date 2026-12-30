@@ -1,7 +1,7 @@
 # Personal build for the owner's Huawei Y9 2019 (JKM-LX2): PixelOS 14
 
 A **personal build for one phone**, the repository owner's Huawei Y9 2019 (JKM-LX2). It is not an
-Experience UI release: it is **pure PixelOS 14 (Android 14)** with **no Experience apps and no
+EarthOS release: it is **pure PixelOS 14 (Android 14)** with **no EarthOS apps and no
 root**, plus a **third-party kernel**, in one TWRP zip that **keeps your data**. It is the
 upgrade for a phone that runs the [Pixel Experience 13 personal build](jkm-lx2-personal-pe13.md)
 (Android 13). Pixel Experience itself never published an Android 14 GSI (ponces' GSI branches end
@@ -10,10 +10,10 @@ at `thirteen-plus`), so the Android 14 step is a different project: PixelOS.
 <!-- changelog -->
 PixelOS 14 (Android 14). Keeps your data - back up first. Also replaces the kernel.
 Writes the system partition AND the kernel partition (Iceows' patched Kirin 710 kernel, a third-party build; SELinux is permissive). The recovery uses the same kernel: the current kernel is saved to the microSD card first (Download/ExperienceUpdates/backup-kernel-stock-<date>.img when it is the stock kernel); if neither Android nor the recovery starts, restore the stock kernel with a computer: fastboot flash kernel <that file>.
-Pure PixelOS 14 (MisterZtr's last PixelOS GSI, v2024.08.24, security patch 2024-08-05; the project is archived, no newer patches will come) with no Experience apps and no root.
+Pure PixelOS 14 (MisterZtr's last PixelOS GSI, v2024.08.24, security patch 2024-08-05; the project is archived, no newer patches will come) with no EarthOS apps and no root.
 PixelOS reports Pixel device identities to some Google apps and hooks Play Integrity checks (PropImitationHooks, upstream; this build adds no spoofing of its own). userdebug build: USB debugging is on without authorization.
 Not boot-tested: nobody has tried it on a phone. Android 14 with a new kernel may need a factory reset (erases the phone). Install with the recovery's Apply update from SD card (about 1.5 GB), then tap Reboot system now.
-Needs the stock EMUI 9.1 vendor. Offered only to pure Pixel Experience 13 (Android 13) and to PixelOS 14 itself (later builds), never to Experience UI.
+Needs the stock EMUI 9.1 vendor. Offered only to pure Pixel Experience 13 (Android 13) and to PixelOS 14 itself (later builds), never to EarthOS.
 Built for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 bytes; a recovery that reports only kirin710 needs exactly that size, so a stock JKM-LX2 (2,508,193,792 bytes) is refused there.
 <!-- /changelog -->
 
@@ -87,8 +87,8 @@ SourceForge, 1,305,730,100 bytes, SHA-256
 `AP2A.240805.005.F1`, `userdebug`, arm64 A/B, security patch 2024-08-05, built on TrebleDroid's
 patches (which carry the Huawei/Kirin workarounds and the VNDK 28 compatibility, and reportedly
 the "old kernel" BPF/netd patches Android 14 needs on Linux 4.9; expected, **not verified in this
-image**: see "Read this first"). Nothing from Experience UI is added:
-**no Experience apps, overlays, boot animation, sounds or `ro.experience.*` properties, and no
+image**: see "Read this first"). Nothing from EarthOS is added:
+**no EarthOS apps, overlays, boot animation, sounds or `ro.experience.*` properties, and no
 root** (the `bN` build has no su). PixelOS's setup wizard and Google apps are kept, and its
 fingerprint and security patch level are unchanged.
 
@@ -209,7 +209,7 @@ The guide (LeaOS 21 on a JKM-AL00b) also **formatted `/data`** with Iceows' patc
 (no NAT-bitmap checkpoint flag) because a `/data` formatted by Huawei's stock recovery is
 rejected by the kernel. If this phone came
 to Android 13 through the Pixel Experience 12.1 personal build, its `/data` was formatted by the
-Experience recovery's Format Data, whose `mkfs.f2fs` carries the same Iceows change
+EarthOS recovery's Format Data, whose `mkfs.f2fs` carries the same Iceows change
 ([recovery notes](../recovery/jkm-lx2.md)); and Iceows' kernel has the same F2FS options as the
 stock kernel, which mounts this `/data` today. So this build keeps `/data`. That reasoning is not
 verified on a phone. If Android 14 cannot mount it, Factory data reset in the recovery formats it
@@ -278,10 +278,10 @@ from the community guide's fastboot procedure, which is one more untested step.
 5. Copy `Download/ExperienceUpdates/backup-kernel-stock-*.img` (and the other backup files) from
    the card to a computer and keep them.
 
-Experience Updater offers it to phones running pure Pixel Experience 13 (Android 13) and to
+EarthOS Updater offers it to phones running pure Pixel Experience 13 (Android 13) and to
 PixelOS 14 itself, for later builds (`requires: {from_sdk: [33, 34], experience_ui: false}`):
-from Pixel Experience 12.1, install Pixel Experience 13 first. It is never offered to Experience UI.
-Use Experience Updater 1.1 or newer: on the owner's JKM-LX2 the GSI reports only the Kirin 710
+from Pixel Experience 12.1, install Pixel Experience 13 first. It is never offered to EarthOS.
+Use EarthOS Updater 1.1 or newer: on the owner's JKM-LX2 the GSI reports only the Kirin 710
 and no JKM model, which 1.0 refused; 1.1 accepts it with a notice that the builds are only for
 the Huawei Y9 2019 (JKM-LX2), never for other Kirin 710 phones.
 The manifest is rewritten from the live one (or, while none is published, from the repository's

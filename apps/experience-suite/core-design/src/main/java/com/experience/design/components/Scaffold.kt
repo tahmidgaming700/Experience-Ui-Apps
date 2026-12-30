@@ -35,7 +35,7 @@ import com.experience.design.tv.LocalIsTv
 import com.experience.design.tv.tvSafeArea
 
 /**
- * Standard Experience screen in the One UI manner: a tall header that places the title
+ * Standard EarthOS screen in the One UI manner: a tall header that places the title
  * low on the screen within thumb reach, collapsing into a translucent glass bar as the
  * content scrolls; an ambient backdrop beneath glass cards; content constrained to a
  * readable width on tablets.

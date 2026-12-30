@@ -1,7 +1,7 @@
-# Experience UI 1.0.1 for Android TV — Android 11 GSI (arm32 binder64, A/B)
+# EarthOS 1.0.1 for Android TV — Android 11 GSI (arm32 binder64, A/B)
 
-Experience UI 1.0.1 for Android TV brings the One UI × **glass** design to the
-big screen: a new **Experience TV Home** launcher and eight Experience apps adapted for
+EarthOS 1.0.1 for Android TV brings the One UI × **glass** design to the
+big screen: a new **EarthOS TV Home** launcher and eight EarthOS apps adapted for
 the remote, on top of the LineageOS 18.1 Android TV GSI.
 
 > **Not boot-tested.** This image has not been booted on any TV device, TV box or
@@ -18,14 +18,14 @@ the remote, on top of the LineageOS 18.1 Android TV GSI.
 | `repack-manifest.json`, `verification.json`, `privapp-permissions-experience-tv.xml` | Build provenance, the image checks this build passed, the generated privileged-permission allowlist | Audit what went into the image. |
 
 The file names never change between builds, so download links stay valid; the exact build
-number is in the image, `repack-manifest.json` and **Experience Settings › System updates**.
+number is in the image, `repack-manifest.json` and **EarthOS Settings › System updates**.
 
 ## Which devices
 
 - **Android TV devices / TV boxes with Project Treble and A/B partitions** whose
   userspace is **32-bit (armeabi-v7a) with a 64-bit binder** — the phh "a64" /
   `arm32_binder64` GSI type. It does **not** run on arm64 (64-bit userspace) devices or
-  on phones; for phones use the regular Experience UI GSI.
+  on phones; for phones use the regular EarthOS GSI.
 - **Vendor Android 11 or older.** A GSI must be at least the Android version of the
   device's vendor partition.
 - **System partition of about 1.25 GB or more**: the image is about 1,200 MiB unpacked
@@ -60,31 +60,31 @@ the signature check — that is expected.
   in its name it is **LineageOS 18.1 (Android 11) for Android TV**, a phh/TrebleDroid
   `a64_bgN` GSI with Google apps for TV, built 2025-07-16. Its fingerprint, security patch
   level and LineageOS version are unchanged.
-- **Experience TV Home** (new): Glass design home screen for the remote — rows for
-  favourites, Experience apps, TV apps (banners) and other apps; search, notifications,
+- **EarthOS TV Home** (new): Glass design home screen for the remote — rows for
+  favourites, EarthOS apps, TV apps (banners) and other apps; search, notifications,
   inputs and settings in a glass top bar; hold OK or press MENU on an app to move, hide or
   favourite it (not yet run on a TV or TV emulator). By Android 11's priority rules applied
   to the app manifests in the image, it is the only default home after the TV setup and the
   setup wizards still run first; that has not been observed on a device.
-- **Experience apps:** Settings, Files, Gallery, Notes, Clock, Calculator, Converter and
+- **EarthOS apps:** Settings, Files, Gallery, Notes, Clock, Calculator, Converter and
   Calendar, with D-pad focus, a TV launcher banner and a LEANBACK_LAUNCHER entry.
-  **System updates** in the TV's own Settings (About) opens Experience Settings' updater.
-- Framework resource overlay (shapes, icon mask) and the nine accent colours; the Experience
-  boot animation rendered at 1920×1080; Experience notification and alarm sounds.
+  **System updates** in the TV's own Settings (About) opens EarthOS Settings' updater.
+- Framework resource overlay (shapes, icon mask) and the nine accent colours; the EarthOS
+  boot animation rendered at 1920×1080; EarthOS notification and alarm sounds.
 - **Removed:** the two stock launchers of the base (Google TV Launcher "NoGMS" build and
   the sample Leanback launcher), which would otherwise tie for the default home.
 - **Kept:** Google TV setup, Google Play services and Play Store for TV, the Google
   Assistant (Katniss), Live TV, the Backdrop screensaver, the remote service, the
   Leanback keyboard, the TV Settings app and the LineageOS/phh settings.
 - **Not on TV:** the phone launcher, Dialer, Messages, Contacts, Camera, Desktop and the
-  Experience Setup Wizard.
+  EarthOS Setup Wizard.
 
 ## Signing — what is different from the phone GSI
 
-The phone GSI's base is signed with the public AOSP test keys, so the Experience apps
+The phone GSI's base is signed with the public AOSP test keys, so the EarthOS apps
 there are platform-signed. **This TV base is signed with its builder's private platform
-key**, which we do not have, so the Experience apps here are **not** platform-signed.
-They are signed with an Experience TV app key (stated per build below) and installed as
+key**, which we do not have, so the EarthOS apps here are **not** platform-signed.
+They are signed with an EarthOS TV app key (stated per build below) and installed as
 system apps in the regular way:
 
 - TV Home and Settings are **privileged** apps (`/system/priv-app`); their privileged
@@ -96,7 +96,7 @@ system apps in the regular way:
   a hidden-API sysconfig entry.
 - What only the platform key could give is **not available**: `DEVICE_POWER` (Settings
   falls back to `POWER_SAVER` for battery saver; the Battery page is hidden on TV). The
-  build stops if any Experience app asks for another such permission or for the system
+  build stops if any EarthOS app asks for another such permission or for the system
   user ID.
 - If a build uses a key generated for that build (stated below), a later build signed with
   a different key replaces the apps on update; per the AOSP 11 sources Android keeps the
@@ -104,7 +104,7 @@ system apps in the regular way:
 
 ## Over-the-air updates
 
-**Experience Settings › System updates** checks
+**EarthOS Settings › System updates** checks
 `https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/experience-ui-11-tv.json`
 (the TV manifest, separate from the phone one) and verifies a download's SHA-256 before
 showing the flashing steps. The manifest is regenerated every time a TV build is published
@@ -118,14 +118,14 @@ Before a build is published, CI requires:
 - **Static image verification** of the built `system.img` (`verification.json`): ext4
   (`e2fsck` clean, block deduplication re-applied and checked to leave every file's
   contents unchanged) and system-as-root layout; Android 11 / API 30,
-  `ro.build.characteristics=tv`, armeabi-v7a ABI; the Experience build identity and TV OTA
+  `ro.build.characteristics=tv`, armeabi-v7a ABI; the EarthOS build identity and TV OTA
   URL; all 9 apps in place and the stock launchers gone; overlays, permission and sysconfig
-  files, boot animation and sounds; every Experience APK signed with the TV app key (not
+  files, boot animation and sounds; every EarthOS APK signed with the TV app key (not
   the platform key), without a system shared UID or a platform-only permission, with
   32-bit native libraries stored for direct loading; the privileged-permission allowlist
   against the image's own framework; and, from every app manifest in the image with
-  Android 11's priority rules applied, that **Experience TV Home is the only top-priority
-  home after setup** and that **System update resolves to the Experience updater**.
+  Android 11's priority rules applied, that **EarthOS TV Home is the only top-priority
+  home after setup** and that **System update resolves to the EarthOS updater**.
 - **OTA, right after publishing:** the TV manifest is written, fetched from its public URL
   and checked against the release asset's size and SHA-256. The release itself is already
   public by then, so a failure here shows on the workflow run, not before publishing.
@@ -143,7 +143,7 @@ vendor implementation; keep a backup and your stock images.
 ## Known limitations
 
 - 32-bit (arm32 binder64) A/B TV devices only; vendor Android 11 or older.
-- Experience apps are not platform-signed (see Signing); `DEVICE_POWER` is unavailable.
+- EarthOS apps are not platform-signed (see Signing); `DEVICE_POWER` is unavailable.
 - No system notification panel on this base; TV Home shows notifications in its own
   side sheet once notification access is on.
 - Glass panels use translucency and highlights rather than live background blur (Android 11
@@ -154,7 +154,7 @@ vendor implementation; keep a backup and your stock images.
 
 Built on **LineageOS 18.1**, **phhusson/TrebleDroid** and the unofficial Android TV GSI
 build named above — all under their own licenses; Google apps in the base are the base
-builder's inclusion. Experience UI's code and assets are **Apache-2.0**; Poppins is under
+builder's inclusion. EarthOS's code and assets are **Apache-2.0**; Poppins is under
 the SIL Open Font License. Not affiliated with or endorsed by Google, Samsung or the
 LineageOS project. No device certification, fingerprint or security-patch spoofing is
 performed.

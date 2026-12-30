@@ -19,12 +19,12 @@ class UpdateLogicTest {
     private val sha = "a".repeat(64)
 
     private fun manifest(stableUrl: String? = "https://example.org/eui-20250301.img.xz", betaUrl: String? = null, sdk: Int = 30, schema: Int = 1, stableBuild: String = "20250301.1") = """
-        {"schema_version":$schema,"product":"Experience UI","android_version":"11","sdk":$sdk,
+        {"schema_version":$schema,"product":"EarthOS","android_version":"11","sdk":$sdk,
          "channels":{
-           "stable":{"version":"1.0.1","build_number":"$stableBuild","display":"Experience UI 1.0.1","date":"2025-03-01",
+           "stable":{"version":"1.0.1","build_number":"$stableBuild","display":"EarthOS 1.0.1","date":"2025-03-01",
                      "variant":"arm64_bvN","url":${stableUrl?.let { "\"$it\"" } ?: "null"},"size":1234,"sha256":"${sha.uppercase()}",
                      "changelog":"First stable","boot_tested":true},
-           "beta":{"version":"1.1.0","build_number":"20250410.0","display":"Experience UI 1.1 Beta","date":"2025-04-10",
+           "beta":{"version":"1.1.0","build_number":"20250410.0","display":"EarthOS 1.1 Beta","date":"2025-04-10",
                    "variant":"arm64_bvN","url":${betaUrl?.let { "\"$it\"" } ?: "null"},"size":0,"sha256":null,
                    "changelog":"","boot_tested":false}
          }}
@@ -33,7 +33,7 @@ class UpdateLogicTest {
     @Test fun parsesManifest() {
         val m = UpdateLogic.parse(manifest())
         assertEquals(1, m.schemaVersion)
-        assertEquals("Experience UI", m.product)
+        assertEquals("EarthOS", m.product)
         assertEquals(30, m.sdk)
         assertEquals(setOf("stable", "beta"), m.channels.keys)
         val s = m.channels.getValue("stable")
@@ -102,13 +102,13 @@ class UpdateLogicTest {
     @Test fun parsesPublishedManifestShape() {
         val sha = "0123456789abcdef".repeat(4)
         val json = """
-            {"schema_version":1,"product":"Experience UI","android_version":"11","sdk":30,"device":"chagalllte",
+            {"schema_version":1,"product":"EarthOS","android_version":"11","sdk":30,"device":"chagalllte",
              "channels":{
-               "stable":{"version":"1.0.1","build_number":"EXP1.0.1.202612020101.userdebug","display":"Experience UI 1.0.1",
+               "stable":{"version":"1.0.1","build_number":"EXP1.0.1.202612020101.userdebug","display":"EarthOS 1.0.1",
                          "date":"2026-12-02","variant":"chagalllte",
                          "url":"https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/experience-ui-1.0.1-chagalllte/ExperienceUI-1.0.1-chagalllte.zip",
                          "size":510000000,"sha256":"$sha","changelog":"First release","boot_tested":false},
-               "beta":{"version":"1.0.1","build_number":"EXP1.0.1.202612020101.userdebug","display":"Experience UI 1.0.1",
+               "beta":{"version":"1.0.1","build_number":"EXP1.0.1.202612020101.userdebug","display":"EarthOS 1.0.1",
                        "date":"2026-12-02","variant":"chagalllte",
                        "url":"https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/experience-ui-1.0.1-chagalllte/ExperienceUI-1.0.1-chagalllte.zip",
                        "size":510000000,"sha256":"$sha","changelog":"First release","boot_tested":false}}}
@@ -126,9 +126,9 @@ class UpdateLogicTest {
 
     /** The Android 11 manifest offering 2.0: root "sdk" stays 30, the channel says 32. */
     private fun majorManifest(channelSdk: String = "32", rootSdk: Int = 30, bootTested: Boolean = false) = """
-        {"schema_version":1,"product":"Experience UI","android_version":"11","sdk":$rootSdk,
+        {"schema_version":1,"product":"EarthOS","android_version":"11","sdk":$rootSdk,
          "channels":{
-           "stable":{"version":"2.0","build_number":"EXP2.0.202612080000.userdebug","display":"Experience UI 2.0",
+           "stable":{"version":"2.0","build_number":"EXP2.0.202612080000.userdebug","display":"EarthOS 2.0",
                      "date":"2026-12-08","variant":"arm64_bgS","android_version":"12L","sdk":$channelSdk,
                      "url":"https://example.org/ExperienceUI-2.0-arm64_bgS.img.xz","size":1,"sha256":"$sha",
                      "changelog":"Android 12L","boot_tested":$bootTested}}}
@@ -180,7 +180,7 @@ class UpdateLogicTest {
         assertEquals(InstallMethod.Fastboot, UpdateLogic.preferredMethod(major, 30, InstallMethod.Fastboot, dynamicPartitions = true))
         assertEquals(InstallMethod.Fastboot, UpdateLogic.preferredMethod(normal, 30, InstallMethod.Fastboot, dynamicPartitions = false))
         assertEquals(
-            "Major upgrade to Android 12L (Experience UI 2.0). It installs with TWRP and keeps your apps and data: don't wipe. " +
+            "Major upgrade to Android 12L (EarthOS 2.0). It installs with TWRP and keeps your apps and data: don't wipe. " +
                 "Back up your files and app data first; TWRP can't back up encrypted data on many phones. " +
                 "This upgrade hasn't been boot-tested.",
             UpdateLogic.majorUpgradeNotice(major),
@@ -199,12 +199,12 @@ class UpdateLogicTest {
         assertTrue(UpdateLogic.majorUpgradeNotice(major.copy(androidVersion = null)).startsWith("Major upgrade to Android API 32 "))
     }
 
-    /** Wiping is only for other ROMs: nothing says an Experience UI update (1.x to 2.0 included) needs one. */
+    /** Wiping is only for other ROMs: nothing says an EarthOS update (1.x to 2.0 included) needs one. */
     @Test fun wipeIsOnlyForOtherRoms() {
         for (steps in listOf(UpdateLogic.installSteps("eui.img.xz"), UpdateLogic.installSteps("ExperienceUI-2.0-arm64_bgS.zip", "/sd"))) {
             val wipe = steps.filter { it.contains("wipe", ignoreCase = true) }
             assertEquals(1, wipe.size)
-            assertTrue(wipe.single().startsWith("Coming from a ROM other than Experience UI?"))
+            assertTrue(wipe.single().startsWith("Coming from a ROM other than EarthOS?"))
             assertTrue(wipe.single().contains("including from 1.x to 2.0, keeps your data: don't wipe"))
             assertFalse(steps.any { it.contains("different base") })
         }

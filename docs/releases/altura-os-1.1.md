@@ -2,7 +2,7 @@
 
 Altura OS 1.1 fixes the problems people reported after trying Altura OS 1.0 on a real laptop (a 2013
 15.6-inch laptop with an Intel processor and UEFI firmware). Each reported problem is listed below with
-what changed. As before, Altura OS is a Linux desktop for ordinary 64-bit PCs, in the Experience UI design
+what changed. As before, Altura OS is a Linux desktop for ordinary 64-bit PCs, in the EarthOS design
 language: our own desktop, boot animation and installer, on the Linux kernel 6.18.70 (built by our
 workflow from the unmodified kernel.org source) and Debian 13 "trixie" packages.
 

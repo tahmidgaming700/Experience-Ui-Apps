@@ -9,7 +9,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        // Experience UI is an Android 11 (API 30) operating system.
+        // EarthOS is an Android 11 (API 30) operating system.
         minSdk = providers.gradleProperty("experience.minSdk").map { it.toInt() }.getOrElse(30)
         consumerProguardFiles("consumer-rules.pro")
     }

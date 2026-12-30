@@ -5,13 +5,13 @@ plugins {
 }
 
 /*
- * Experience UI Desktop Kit: an unofficial Experience UI branding add-on for the user's OWN gbOS86
+ * EarthOS Desktop Kit: an unofficial EarthOS branding add-on for the user's OWN gbOS86
  * build (https://github.com/linuxkid473/gbos-x86, built for commit 68f7b82). An ordinary user app
  * (no platform signature, not part of any ROM image): it sets a wallpaper, a Material You accent
  * (Settings.Secure theme_customization_overlay_packages) and the user-visible device name
  * (Settings.Global device_name). It never touches ro.* properties or any identity value.
  *
- * gbOS86 runs Android 17 (SDK 37). The root build.gradle.kts sets targetSdk = 30 for the Experience
+ * gbOS86 runs Android 17 (SDK 37). The root build.gradle.kts sets targetSdk = 30 for the EarthOS
  * ROM apps; this module overrides it with 35 (the newest compileSdk here) so the app runs without
  * legacy compatibility behaviour on Android 17 (edge-to-edge, current Settings read rules).
  * targetSdk 30 would still install (Android 15 refuses only targetSdk < 24). The root block runs

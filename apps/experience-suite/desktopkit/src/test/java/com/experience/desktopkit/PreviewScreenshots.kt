@@ -68,7 +68,7 @@ class PreviewScreenshots {
         versionName = BuildConfig.VERSION_NAME,
         canWriteSecure = canWrite,
         currentAccent = if (canWrite) Palette.ACCENTS[0].seed else null,
-        currentDeviceName = if (canWrite) "Experience UI Desktop" else null,
+        currentDeviceName = if (canWrite) "EarthOS Desktop" else null,
         wallpaperSize = WallpaperRenderer.targetSize(w, h),
         wallpaperPreview = wallpaper(480, 480 * h / w).asImageBitmap(),
     )

@@ -45,7 +45,7 @@ sealed interface InstallState {
 }
 
 /**
- * The Experience "foundation" updater: fetches the OTA manifest, compares build
+ * The EarthOS "foundation" updater: fetches the OTA manifest, compares build
  * numbers and downloads + verifies the GSI image. It runs in an app-wide scope so a
  * download continues while the user leaves the screen (as long as the process lives).
  * It never writes partitions itself. Two install paths: the system image with fastbootd
@@ -69,7 +69,7 @@ object Updater {
     /**
      * The OTA manifest of this device ([UpdateLogic.selectManifestUrl]):
      * ro.experience.updater.uri, written into each image by the build (the TV GSI points it
-     * at experience-ui-11-tv.json). Without it (not Experience UI, or an older build) a TV
+     * at experience-ui-11-tv.json). Without it (not EarthOS, or an older build) a TV
      * build or a television device (leanback or the television UI mode) uses the TV
      * manifest, anything else the phone GSI manifest.
      */

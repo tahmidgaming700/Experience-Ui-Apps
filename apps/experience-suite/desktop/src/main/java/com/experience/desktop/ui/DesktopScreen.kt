@@ -115,7 +115,7 @@ private fun MenuBar() {
     ) {
         Text("◆", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(10.dp))
-        Text("Experience", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("EarthOS", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(16.dp))
         Text("Desktop", color = Color(0xFFD8D2EA), fontSize = 13.sp)
         Spacer(Modifier.weight(1f))

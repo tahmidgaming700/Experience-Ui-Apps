@@ -8,8 +8,8 @@ import android.content.pm.PackageManager
 import com.experience.updater.system.DeviceInfo
 
 /**
- * Starts the daily automatic check of Experience Desktop OS mode after the PC starts, so it runs
- * without Experience Updater having been opened once (a new installation, or an upgrade from 1.0).
+ * Starts the daily automatic check of EarthOS S Desktop mode after the PC starts, so it runs
+ * without EarthOS Updater having been opened once (a new installation, or an upgrade from 1.0).
  * Not exported: only the system's BOOT_COMPLETED reaches it. Scheduling is [DesktopCheckJob.sync]
  * (idempotent; also called from UpdaterApplication). On a phone it turns itself off for good, so
  * the phone updater is never started at boot again.

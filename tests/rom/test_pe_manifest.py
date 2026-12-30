@@ -326,7 +326,7 @@ class UpdaterRelease(unittest.TestCase):
         d = open(DOC).read()
         self.assertIn("ExperienceUpdater-1.1.apk", d)
         # 1.0 was signed with a one-off key: it must be uninstalled first, whatever key signs 1.1.
-        self.assertIn("Uninstall Experience Updater 1.0 before installing 1.1", d)
+        self.assertIn("Uninstall EarthOS Updater 1.0 before installing 1.1", d)
         # The notes never claim a key for 1.1: the workflow appends "Signing of this build".
         self.assertNotIn("1.0 and 1.1 are each signed with a one-off key", d)
         self.assertIn("Signing of this build", d)
@@ -364,7 +364,7 @@ class UpdaterRelease(unittest.TestCase):
         d = open(DOC_1_2).read()
         self.assertIn("ExperienceUpdater-1.2.apk", d)
         self.assertIn("versionCode 3", d)
-        self.assertIn("Uninstall Experience Updater 1.1 (or 1.0) before installing 1.2", d)
+        self.assertIn("Uninstall EarthOS Updater 1.1 (or 1.0) before installing 1.2", d)
         self.assertIn("Signing of this build", d)
         # The Desktop OS mode, and that a phone is unaffected.
         self.assertIn("ro.experience.desktop.version", d)

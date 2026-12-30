@@ -60,7 +60,7 @@ import com.experience.desktopos.model.WindowGeometry
 fun desktopMenu(actions: DesktopActions): List<MenuItem> = listOf(
     MenuItem("Open Files", Icons.Rounded.Folder) { actions.openFiles() },
     MenuItem("Change wallpaper", Icons.Rounded.Wallpaper) { actions.changeWallpaper() },
-    MenuItem("Restore Experience wallpaper", Icons.Rounded.AutoAwesome) { actions.restoreWallpaper() },
+    MenuItem("Restore EarthOS wallpaper", Icons.Rounded.AutoAwesome) { actions.restoreWallpaper() },
     MenuItem("Sort icons by name", Icons.Rounded.SortByAlpha) { actions.sortDesktop() },
     MenuItem("Display settings", Icons.Rounded.DisplaySettings) { actions.displaySettings() },
     MenuItem("Personalize", Icons.Rounded.Palette) { actions.personalize() },

@@ -5,7 +5,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * Root shell access through whichever `su` the phone has (phh-su on Experience UI 2.0, Magisk
+ * Root shell access through whichever `su` the phone has (phh-su on EarthOS 2.0, Magisk
  * elsewhere). Pure Pixel Experience has none: then [findSu] is null and the updater only shows
  * the manual steps. Finding an `su` binary is not root: [isGranted] asks it.
  */

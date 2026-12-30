@@ -54,7 +54,7 @@ data class VCardContact(
 }
 
 /**
- * vCard 2.1 / 3.0 (and tolerant 4.0) parser for the properties Experience Contacts
+ * vCard 2.1 / 3.0 (and tolerant 4.0) parser for the properties EarthOS Contacts
  * imports: N, FN, TEL, EMAIL, ADR, ORG, TITLE, NOTE, URL, BDAY.
  *
  * Handles line folding (3.0 whitespace continuation and 2.1 quoted-printable soft

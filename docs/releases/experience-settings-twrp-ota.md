@@ -1,11 +1,11 @@
-# Experience Settings update: TWRP over-the-air installs (for Experience UI 1.0.2)
+# EarthOS Settings update: TWRP over-the-air installs (for EarthOS 1.0.2)
 
 This release is **only the Settings app**. Install it on top of the Settings that ships in
-Experience UI 1.0.2 (Android 11 GSI, `arm64_bgS`); everything else stays as it is.
+EarthOS 1.0.2 (Android 11 GSI, `arm64_bgS`); everything else stays as it is.
 
 | File | What it is |
 |---|---|
-| `ExperienceSettings.apk` | Experience Settings 1.0.2 (versionCode 10004), signed with the same AOSP platform test key as the ROM, so it installs as an update of the built-in app. |
+| `ExperienceSettings.apk` | EarthOS Settings 1.0.2 (versionCode 10004), signed with the same AOSP platform test key as the ROM, so it installs as an update of the built-in app. |
 | `SHA256SUMS` | Checksum. |
 
 ## Fixed in versionCode 10004
@@ -47,7 +47,7 @@ adb install -r ExperienceSettings.apk
 ```
 
 Or open the APK in Files and tap Install. If Android says the package conflicts, the Settings on the device
-is signed with a different key (not an Experience UI 1.0.2 GSI), so this update doesn't apply to it.
+is signed with a different key (not an EarthOS 1.0.2 GSI), so this update doesn't apply to it.
 
 ## Turning on root (phh-su) on the bgS build
 

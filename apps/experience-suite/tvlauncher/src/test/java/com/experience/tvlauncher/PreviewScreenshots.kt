@@ -111,7 +111,7 @@ class PreviewScreenshots {
     }
 
     /**
-     * The real TV banner of an Experience app, read from its module's sources (the Gradle
+     * The real TV banner of an EarthOS app, read from its module's sources (the Gradle
      * test working directory is this module's directory); null (icon tile) if not found.
      */
     private fun moduleBanner(pkg: String): ImageBitmap? {
@@ -120,12 +120,12 @@ class PreviewScreenshots {
         return if (f.isFile) android.graphics.BitmapFactory.decodeFile(f.path)?.asImageBitmap() else null
     }
 
-    /** Sample apps; each Experience app shows its own banner, other apps an icon tile. */
+    /** Sample apps; each EarthOS app shows its own banner, other apps an icon tile. */
     private fun sample(): HomeState {
         val ctx = org.robolectric.RuntimeEnvironment.getApplication()
         val icon: ImageBitmap = ContextCompat.getDrawable(ctx, R.mipmap.ic_launcher)!!.toBitmap(144, 144).asImageBitmap()
         val apps = listOf(
-            TvApp("com.experience.settings/.MainActivity", "com.experience.settings", "Experience Settings", true, true),
+            TvApp("com.experience.settings/.MainActivity", "com.experience.settings", "EarthOS Settings", true, true),
             TvApp("com.experience.files/.MainActivity", "com.experience.files", "Files", true, true),
             TvApp("com.experience.gallery/.MainActivity", "com.experience.gallery", "Gallery", true, true),
             TvApp("com.experience.notes/.MainActivity", "com.experience.notes", "Notes", true, true),

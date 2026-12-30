@@ -32,9 +32,9 @@ import com.experience.design.tv.TvFocusIndication
 import com.experience.design.tv.rememberIsTv
 
 /**
- * System-wide theme settings shared by all Experience apps.
+ * System-wide theme settings shared by all EarthOS apps.
  *
- * Experience Settings (a platform-signed privileged app) writes these keys to
+ * EarthOS Settings (a platform-signed privileged app) writes these keys to
  * Settings.Secure; every app reads them and observes changes so a new accent or
  * palette style is applied live, without restarting apps.
  */
@@ -43,7 +43,7 @@ object ExperienceThemeSettings {
     const val KEY_SEED = "experience_theme_seed"
     /** One of [ExperienceColors.Style] names. */
     const val KEY_STYLE = "experience_theme_style"
-    /** 1 = derive the seed from the wallpaper (Experience Settings keeps KEY_SEED updated). */
+    /** 1 = derive the seed from the wallpaper (EarthOS Settings keeps KEY_SEED updated). */
     const val KEY_FROM_WALLPAPER = "experience_theme_from_wallpaper"
 
     fun readSeed(context: Context): Int {
@@ -58,10 +58,10 @@ object ExperienceThemeSettings {
     }
 
     /**
-     * Android 12+ (Experience UI 2.0): true when apps should take the system's
+     * Android 12+ (EarthOS 2.0): true when apps should take the system's
      * wallpaper-derived palette (Material You) as their colour scheme, i.e. the user's
      * choice is "Use system accent colour" (no seed stored) and no static accent overlay
-     * (one of the Experience accents, picked directly in Style & wallpaper) is enabled.
+     * (one of the EarthOS accents, picked directly in Style & wallpaper) is enabled.
      * Always false on Android 11, where the seed path below is used unchanged.
      */
     fun followsSystemPalette(context: Context): Boolean {
@@ -121,7 +121,7 @@ private fun rememberSystemTheme(): SystemTheme {
 }
 
 /**
- * Root theme for every Experience application.
+ * Root theme for every EarthOS application.
  *
  * @param seedOverride use a fixed seed instead of the system one (previews, tests).
  */
@@ -136,7 +136,7 @@ fun ExperienceTheme(
     val style = system.style
     val seed = seedOverride ?: system.seed
     val context = LocalContext.current
-    // Android 12+: Material You. With "Use system accent colour" and no Experience accent
+    // Android 12+: Material You. With "Use system accent colour" and no EarthOS accent
     // overlay, follow the wallpaper-derived system palette; a chosen accent still wins.
     val systemPalette = seedOverride == null && system.systemPalette && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     // The configuration changes when SystemUI applies a new palette; recompute then too.

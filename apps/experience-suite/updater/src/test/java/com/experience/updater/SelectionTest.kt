@@ -125,10 +125,10 @@ class SelectionTest {
     }
 
     @Test fun buildsMarkedNotFromExperienceUiAreNotOfferedToIt() {
-        // Without the requirement, Pixel Experience 13 would be a keep-data "Upgrade" of Experience UI 2.0.
+        // Without the requirement, Pixel Experience 13 would be a keep-data "Upgrade" of EarthOS 2.0.
         assertEquals("PE13.202612141200", available(Selection.evaluate(pe, "beta", eui20)).build.buildNumber)
         val marked = Manifest(2, Source.PixelExperience, "PE", pe.builds.map { if (it.sdk == 33) it.copy(allowFromExperienceUi = false) else it })
-        // Experience UI 2.0: only the erasing switch to pure 12.1 is left.
+        // EarthOS 2.0: only the erasing switch to pure 12.1 is left.
         val o = available(Selection.evaluate(marked, "beta", eui20))
         assertEquals("EXP2.1.0.202612111755.pe", o.build.buildNumber)
         assertEquals(OfferKind.Switch, o.kind)

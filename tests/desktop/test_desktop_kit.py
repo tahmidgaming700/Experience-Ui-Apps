@@ -430,7 +430,7 @@ class ReleaseNotesTest(unittest.TestCase):
     def test_house_style_and_honesty(self):
         t = self.text
         flat = " ".join(t.split())
-        self.assertTrue(t.startswith("# Experience UI Desktop Kit 1.0 (pre-release)"))
+        self.assertTrue(t.startswith("# EarthOS Desktop Kit 1.0 (pre-release)"))
         self.assertIn("Not tested on a device", t)
         self.assertIn(PIN, t)
         self.assertIn("https://github.com/linuxkid473/gbos-x86", t)

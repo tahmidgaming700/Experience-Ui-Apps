@@ -102,7 +102,7 @@ private fun DialogBlurBehind() {
     rememberDialogBlurBehind()
 }
 
-/** Long-press on the home background: wallpaper, Experience Settings, launcher settings. */
+/** Long-press on the home background: wallpaper, EarthOS Settings, launcher settings. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeMenuSheet(onDismiss: () -> Unit, onLauncherSettings: () -> Unit) {
@@ -116,7 +116,7 @@ fun HomeMenuSheet(onDismiss: () -> Unit, onLauncherSettings: () -> Unit) {
         add(Triple("Wallpaper", Icons.Outlined.Wallpaper) {
             start(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Choose wallpaper from"))
         })
-        if (settingsIntent != null) add(Triple("Experience Settings", Icons.Outlined.Settings) { start(Intent(settingsIntent)) })
+        if (settingsIntent != null) add(Triple("EarthOS Settings", Icons.Outlined.Settings) { start(Intent(settingsIntent)) })
         add(Triple("Home screen settings", Icons.Outlined.Tune) { onDismiss(); onLauncherSettings() })
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)

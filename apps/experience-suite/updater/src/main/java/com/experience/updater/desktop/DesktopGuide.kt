@@ -1,11 +1,11 @@
 package com.experience.updater.desktop
 
 /**
- * Upgrade instructions for Experience Desktop OS and the Experience apps it ships. Pure; unit-tested.
+ * Upgrade instructions for EarthOS S Desktop and the EarthOS apps it ships. Pure; unit-tested.
  *
  * The steps describe the installer of the base (install.img /scripts/1-install, from
  * BlissOS/bootable_newinstaller at the commit pinned as installer_source_ref in desktop-os/base.lock),
- * which Experience Desktop OS ships with only its labels and boot loader choice changed:
+ * which EarthOS S Desktop ships with only its labels and boot loader choice changed:
  *  - format_fs: the file system menu starts with "Do not re-format"; any other choice formats the
  *    partition ("ALL DATA IN THIS PARTITION WILL BE LOST").
  *  - The system is installed into the folder android-<VER> (VER is the Desktop OS version, set in the
@@ -30,11 +30,11 @@ object DesktopGuide {
         "Back up everything you want to keep (files, photos, app data) to another drive first. The installer has no backup of its own, and a wrong choice in it erases the partition.",
         "Write $isoName to a USB stick of 4 GB or more: copy it onto a stick prepared with Ventoy, or write it with Rufus in DD image mode, or with dd on Linux. Writing it erases the stick. The ISO is in this PC's Downloads folder: copy it to the Ventoy stick with Files, or copy it to a USB drive and write the stick on another computer.",
         "Restart the PC and start it from the USB stick (the PC's boot menu key is often F12, F11, F9 or Esc).",
-        "In the stick's menu choose \"Experience Desktop OS $version - Install to hard disk\".",
-        "Choose the partition where Experience Desktop OS is installed now.",
+        "In the stick's menu choose \"EarthOS S Desktop $version - Install to hard disk\".",
+        "Choose the partition where EarthOS S Desktop is installed now.",
         "When asked for a file system, choose \"Do not re-format\". Any other choice formats the partition and erases everything on it.",
         "When the installer says \"An older version android-... is detected. Would you like to upgrade it?\", choose Yes. The old folder becomes the new version's folder and its data folder is kept.",
-        "Install the GRUB boot loader again, do not Skip it: on a UEFI PC choose \"Grub2 EFI Bootloader\", on an older (BIOS) PC answer Yes to installing Grub2. The upgrade renames the folder to android-$version, and the old boot menu still points to the old folder, so without a new boot loader the PC does not start Experience Desktop OS.",
+        "Install the GRUB boot loader again, do not Skip it: on a UEFI PC choose \"Grub2 EFI Bootloader\", on an older (BIOS) PC answer Yes to installing Grub2. The upgrade renames the folder to android-$version, and the old boot menu still points to the old folder, so without a new boot loader the PC does not start EarthOS S Desktop.",
         "Let the installer copy the files, then restart and remove the USB stick.",
     )
 
@@ -45,10 +45,10 @@ object DesktopGuide {
         "This upgrade path comes from the installer's source code. It has not been tried on a real PC.",
     )
 
-    /** Experience apps preinstalled in Experience Desktop OS: package and name (desktop-os/apps.txt). */
+    /** EarthOS apps preinstalled in EarthOS S Desktop: package and name (desktop-os/apps.txt). */
     val APPS: List<Pair<String, String>> = listOf(
-        "com.experience.desktopos" to "Experience Desktop",
-        "com.experience.updater" to "Experience Updater",
+        "com.experience.desktopos" to "EarthOS Desktop",
+        "com.experience.updater" to "EarthOS Updater",
         "com.experience.files" to "Files",
         "com.experience.notes" to "Notes",
         "com.experience.calculator" to "Calculator",

@@ -117,7 +117,7 @@ fun AppIcon(icons: IconSource, id: AppId?, packageName: String, label: String, s
     }
 }
 
-/** The Experience mark (four tonal shapes), drawn from the same geometry as the wallpaper. */
+/** The EarthOS mark (four tonal shapes), drawn from the same geometry as the wallpaper. */
 @Composable
 fun MarkIcon(size: Dp, modifier: Modifier = Modifier) {
     Canvas(modifier.size(size)) {

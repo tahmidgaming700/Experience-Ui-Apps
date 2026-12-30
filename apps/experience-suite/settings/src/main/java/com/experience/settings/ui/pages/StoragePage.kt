@@ -110,7 +110,7 @@ fun StoragePage(onBack: (() -> Unit)?) {
         Group("Manage") {
             val files = context.packageManager.getLaunchIntentForPackage("com.experience.files")
             if (files != null) row { i, n ->
-                GroupedRow("Browse files", i, n, summary = "Open Experience Files", icon = Icons.Outlined.Folder, onClick = { context.startSafely(files) })
+                GroupedRow("Browse files", i, n, summary = "Open EarthOS Files", icon = Icons.Outlined.Folder, onClick = { context.startSafely(files) })
             }
             link(context, "Free up space", null, Icons.Outlined.CleaningServices, Intent(StorageManager.ACTION_MANAGE_STORAGE))
             link(context, "SD card & USB", null, Icons.Outlined.SdCard, Intent(Settings.ACTION_MEMORY_CARD_SETTINGS))

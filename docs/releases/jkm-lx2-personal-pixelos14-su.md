@@ -13,11 +13,11 @@ factory reset and the way back applies here unchanged; this page adds what root 
 
 <!-- changelog -->
 PixelOS 14 (Android 14) with phh su (root). Keeps your data - back up first. Also replaces the kernel.
-Root: phh su and its Superuser app are added (as in phh's own TrebleDroid builds); the Superuser app is meant to ask before any app gets root (not tried on Android 14; if it cannot run, every request is denied). Only apps that run /system/bin/phh-su can ask (the Experience apps do); apps that look for a plain su command (Termux, most root apps, root checkers) find none. Any app you grant root can do anything on the phone: read every app's data and your accounts, change or break the system. Only allow apps you trust. With USB debugging on (it is, without authorization, in this userdebug build) the adb shell can become root without a prompt.
+Root: phh su and its Superuser app are added (as in phh's own TrebleDroid builds); the Superuser app is meant to ask before any app gets root (not tried on Android 14; if it cannot run, every request is denied). Only apps that run /system/bin/phh-su can ask (the EarthOS apps do); apps that look for a plain su command (Termux, most root apps, root checkers) find none. Any app you grant root can do anything on the phone: read every app's data and your accounts, change or break the system. Only allow apps you trust. With USB debugging on (it is, without authorization, in this userdebug build) the adb shell can become root without a prompt.
 Writes the system partition AND the kernel partition (Iceows' patched Kirin 710 kernel, a third-party build; SELinux is permissive, so it does not limit root either). The recovery uses the same kernel: the current kernel is saved to the microSD card first (Download/ExperienceUpdates/backup-kernel-stock-<date>.img when it is the stock kernel); if neither Android nor the recovery starts, restore the stock kernel with a computer: fastboot flash kernel <that file>.
-Otherwise the same as the plain PixelOS 14 build: MisterZtr's last PixelOS GSI (v2024.08.24, security patch 2024-08-05; archived), no Experience apps. PixelOS reports Pixel device identities to some Google apps and hooks Play Integrity checks (PropImitationHooks, upstream; this build adds no spoofing of its own); banking apps may still refuse a phone with su.
+Otherwise the same as the plain PixelOS 14 build: MisterZtr's last PixelOS GSI (v2024.08.24, security patch 2024-08-05; archived), no EarthOS apps. PixelOS reports Pixel device identities to some Google apps and hooks Play Integrity checks (PropImitationHooks, upstream; this build adds no spoofing of its own); banking apps may still refuse a phone with su.
 Not boot-tested: nobody has tried it on a phone, and phh su has not been tried on Android 14 on this phone. Android 14 with a new kernel may need a factory reset (erases the phone). Install with the recovery's Apply update from SD card (about 1.5 GB), then tap Reboot system now. To remove root, install the plain PixelOS 14 zip (keeps data).
-Needs the stock EMUI 9.1 vendor. Offered only to pure Pixel Experience 13 (Android 13) and to PixelOS 14 itself, never to Experience UI.
+Needs the stock EMUI 9.1 vendor. Offered only to pure Pixel Experience 13 (Android 13) and to PixelOS 14 itself, never to EarthOS.
 Built for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 bytes; a recovery that reports only kirin710 needs exactly that size, so a stock JKM-LX2 (2,508,193,792 bytes) is refused there.
 <!-- /changelog -->
 
@@ -30,7 +30,7 @@ Built for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 b
 >   **permissive**, the kernel is a **third-party** build, the security patch is **2024-08-05**
 >   with no newer one coming, PixelOS ships **PropImitationHooks** (upstream), and a **factory
 >   reset** (erases the phone) may be needed.
-> - **Which apps can get root.** Only apps that run `/system/bin/phh-su` (the Experience apps'
+> - **Which apps can get root.** Only apps that run `/system/bin/phh-su` (the EarthOS apps'
 >   root helper does). The only `su` on the command path is `/system/xbin/su`, inside a directory
 >   apps cannot open (0750 root:shell); phh's own GSIs bind-mount a `su` for apps in their
 >   `rw-system.sh`, PixelOS's does not, and this build adds none. So Termux's `su`, libsu-based
@@ -67,7 +67,7 @@ Built for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 b
 Exactly the files phh's own su builds carry (the ones phh's `phh-securize.sh` deletes to remove
 su), pinned in [`scripts/gsi/phh-su/manifest.json`](../../scripts/gsi/phh-su/manifest.json) and
 taken from phhusson/treble_experimentations `v416` (`system-squeak-arm64-ab-vanilla`), the same
-payload the Experience UI 2.0 builds carry (see [`scripts/gsi/phh-su/README.md`](../../scripts/gsi/phh-su/README.md)):
+payload the EarthOS 2.0 builds carry (see [`scripts/gsi/phh-su/README.md`](../../scripts/gsi/phh-su/README.md)):
 
 | Path | Mode, owner | SELinux label | What it is |
 |---|---|---|---|
@@ -106,7 +106,7 @@ build requires at least 48 MiB to spare).
 **One property changes:** `ro.system.build.date.utc` in `/system/build.prop` is the base's plus one
 second (1724494044 -> 1724494045 for v2024.08.24; `make-erofs-system.py --system-date-utc-plus 1`).
 The file is otherwise the base's, byte for byte, with the base's mode, owner and label, and the
-comparison checks exactly that. Experience Updater identifies an installed pure build by this
+comparison checks exactly that. EarthOS Updater identifies an installed pure build by this
 date, and records an install as done once the date changes; with the plain build's date it would
 never see the su build as installed and would offer it again after every install. The
 human-readable `ro.system.build.date` and the fingerprint are left as the base's.
@@ -127,7 +127,7 @@ build from beta (`PX14S.*` sorts above `PX14.*`, so the manifest writer refuses 
 over it). The two builds have separate tags and zips: neither run can replace, roll back or delete
 the other's release.
 
-Because the two images have different `ro.system.build.date.utc` values (above), Experience Updater
+Because the two images have different `ro.system.build.date.utc` values (above), EarthOS Updater
 recognises either one after an install through it or by hand, and the manifest step refuses a run
 whose date equals the other build's. Going from su back to plain is not offered as an update
 (`PX14S.*` is the higher build number): install the plain zip from the recovery.

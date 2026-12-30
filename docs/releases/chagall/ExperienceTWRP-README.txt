@@ -1,4 +1,4 @@
-Experience TWRP for Samsung Galaxy Tab S 10.5 (chagalllte / SM-T805)
+EarthOS TWRP for Samsung Galaxy Tab S 10.5 (chagalllte / SM-T805)
 ===================================================================
 Files:
   ExperienceTWRP-chagalllte-3.7.0_9.img   recovery image (7.5 MB) - flash via TWRP or Heimdall
@@ -8,7 +8,7 @@ Files:
 What it is
 ----------
 Official TWRP 3.7.0_9-0 for chagalllte, reskinned: EMUI-style dark palette (dark
-surfaces, indigo-blue accent) and the Experience logo on the splash/boot screen.
+surfaces, indigo-blue accent) and the EarthOS logo on the splash/boot screen.
 Nothing else is changed - same TWRP 3.7.0, same kernel, same features. The layout
 is the stock TWRP layout (only colours and logo images were changed), which keeps
 the recovery reliable.

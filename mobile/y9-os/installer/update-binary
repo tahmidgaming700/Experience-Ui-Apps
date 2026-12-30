@@ -463,10 +463,15 @@ check_soc_only_kernel() {
 
 # --- start -------------------------------------------------------------------------------------
 MODE="$(unzip -p "$ZIP" altura/mode 2>/dev/null | tr -d ' \r\n')"
+# Edition (phosh | plasma) is baked into rootfs.img; the zip names it in altura/edition. Old zips
+# have no such file, so default to phosh. Only used for display and the manifest; it changes no
+# partition logic (the correct shell is already inside rootfs.img for this edition).
+EDITION="$(unzip -p "$ZIP" altura/edition 2>/dev/null | tr -d ' \r\n')"
+case "$EDITION" in phosh|plasma) ;; *) EDITION=phosh ;; esac
 ui_print " "
 ui_print "============================================"
 ui_print " Altura OS Mobile 1.0 for Huawei Y9 2019"
-ui_print " experimental - mode: ${MODE:-unknown}"
+ui_print " edition: $EDITION - mode: ${MODE:-unknown}"
 ui_print "============================================"
 ui_print "Nobody has run this on a phone yet."
 ui_print " "
@@ -859,6 +864,7 @@ for f in "$STORE"/backup/*.img; do
 done
 {
     echo "{\"format\": 1, \"product\": \"Altura OS Mobile\", \"device\": \"jkm\", \"version\": \"1.0\","
+    echo " \"edition\": \"$EDITION\","
     echo " \"installed_utc\": \"$UTC\", \"installer\": \"$INSTALLER_KIND\", \"layout\": \"kernel-swap\","
     echo " \"erecovery\": \"$EREC\", \"recovery\": \"$REC\","
     echo " \"files\": {"

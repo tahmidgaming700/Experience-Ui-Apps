@@ -1,6 +1,6 @@
 # Stock-Android-style recovery skin for the Huawei Y9 2019 (JKM-LX2)
 
-A different look for the same **unofficial Experience build of TWRP 3.7.0_11**
+A different look for the same **unofficial EarthOS build of TWRP 3.7.0_11**
 ([jkm-lx2.md](jkm-lx2.md)). It looks like the plain AOSP recovery that Android
 phones ship with. It is not an official TWRP (TeamWin) release and has nothing to do with Huawei
 or Google.
@@ -32,7 +32,7 @@ coloured dots in blue #4285F4, red #EA4335, yellow #FBBC05 and green #34A853. It
 
 The design is AOSP stock recovery: a black background with left-aligned text in AOSP's
 colours (yellow `#F9C200` info lines, blue `#006A9D` menu rows, white on blue when pressed,
-red `#F70006` for warnings). The Experience logo and the TWRP top bar are gone from the new
+red `#F70006` for warnings). The EarthOS logo and the TWRP top bar are gone from the new
 pages. The splash screen is plain black with a small grey `TWRP <version>` line.
 
 Header on every new page:
@@ -57,7 +57,7 @@ Main list (this replaces TWRP's home page, `main2`):
 Restore, Mount, File manager, Terminal, Settings, Advanced (TWRP), View recovery logs, Reboot
 to bootloader (fastboot), Reboot recovery, Power off and About. It also has More reboot
 options, "Classic TWRP menu" (TWRP's original home page, kept unchanged as `twrp_main`) and
-Back. The original TWRP pages keep the Experience theme. The Home key and TWRP's back
+Back. The original TWRP pages keep the EarthOS theme. The Home key and TWRP's back
 navigation return to the new main list.
 
 **Installing page.** This is the four-dot animation (48 frames, looping) with

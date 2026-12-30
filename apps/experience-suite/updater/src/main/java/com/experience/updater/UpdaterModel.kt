@@ -82,7 +82,7 @@ object UpdaterModel {
     fun resetCheck() { checkJob?.cancel(); _check.value = CheckState.Idle }
 
     fun check(context: Context) {
-        // Experience Desktop OS: phone manifests are never read there (DesktopModel checks its releases).
+        // EarthOS S Desktop: phone manifests are never read there (DesktopModel checks its releases).
         if (DeviceInfo.desktop != null) return
         val app = context.applicationContext
         val prefs = Prefs(app)
@@ -97,7 +97,7 @@ object UpdaterModel {
                 Log.i(TAG, "manifest $url (channel $channel)")
                 val manifest = Manifests.parse(fetch(url), source)
                 // Pure Pixel Experience has no build-number property: the Pixel Experience
-                // manifest's system dates recognise its builds while Experience UI is chosen.
+                // manifest's system dates recognise its builds while EarthOS is chosen.
                 val known = if (source != Source.PixelExperience && device.buildNumber == null && !device.isExperienceUi) {
                     runCatching { Manifests.parse(fetch(Manifests.url(Source.PixelExperience, device.sdk)), Source.PixelExperience).builds }.getOrDefault(emptyList())
                 } else emptyList()
@@ -143,7 +143,7 @@ object UpdaterModel {
      */
     fun installWithRoot(context: Context, offer: Offer, saved: Saved) {
         if (installJob?.isActive == true) return
-        if (DeviceInfo.desktop != null) return // never root, never recovery on Experience Desktop OS
+        if (DeviceInfo.desktop != null) return // never root, never recovery on EarthOS S Desktop
         val app = context.applicationContext
         installJob = scope.launch {
             if (Root.findSu() == null) {
@@ -156,7 +156,7 @@ object UpdaterModel {
             }
             _install.value = InstallState.Working("Asking for root access…")
             if (!Root.isGranted()) {
-                _install.value = InstallState.Failed("Root access was denied or not answered. Use the steps below, or allow Experience Updater in your root app and try again.")
+                _install.value = InstallState.Failed("Root access was denied or not answered. Use the steps below, or allow EarthOS Updater in your root app and try again.")
                 return@launch
             }
             _install.value = InstallState.Working("Checking the download again…")

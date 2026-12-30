@@ -88,7 +88,7 @@ data class StartActions(
     val close: () -> Unit = {},
 )
 
-/** Experience Desktop settings screen state. */
+/** EarthOS Desktop settings screen state. */
 data class SettingsUiState(
     val settings: DesktopSettings = DesktopSettings(),
     val taskbarPins: List<AppInfo> = emptyList(),
@@ -111,7 +111,7 @@ data class SettingsActions(
     val back: () -> Unit = {},
 )
 
-/** About Experience Desktop OS. */
+/** About EarthOS S Desktop. */
 data class AboutUiState(
     val osVersion: String,
     val shellVersion: String,

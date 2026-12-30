@@ -54,7 +54,7 @@ private fun links(page: Page): List<TvLink> {
 }
 
 /**
- * TV version of [page]: Experience Settings can't change these platform settings
+ * TV version of [page]: EarthOS Settings can't change these platform settings
  * without the platform key, so it opens the matching Android TV Settings screen.
  */
 @Composable

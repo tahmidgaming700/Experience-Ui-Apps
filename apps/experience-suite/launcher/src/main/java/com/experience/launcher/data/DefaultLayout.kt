@@ -11,7 +11,7 @@ import com.experience.launcher.model.HomeLayout
 /**
  * First-run layout: the dock gets the default phone, messaging, browser and camera
  * apps (resolved through their intents, so whichever app holds the role is used);
- * the home grid gets the Experience apps that are installed.
+ * the home grid gets the EarthOS apps that are installed.
  */
 object DefaultLayout {
 

@@ -87,7 +87,7 @@ fun TvBackdrop(modifier: Modifier = Modifier) {
 }
 
 /**
- * A focusable glass surface with the Experience TV focus treatment: [focusedScale],
+ * A focusable glass surface with the EarthOS TV focus treatment: [focusedScale],
  * an accent glow and a light ring. Long-press of the centre key calls [onLongClick].
  */
 @Composable

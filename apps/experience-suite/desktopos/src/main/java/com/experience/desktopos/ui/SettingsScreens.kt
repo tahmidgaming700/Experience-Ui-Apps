@@ -56,11 +56,11 @@ import com.experience.design.components.GroupedRow
 import com.experience.design.components.SectionHeader
 import com.experience.design.components.SwitchRow
 
-/** Experience Desktop settings. */
+/** EarthOS Desktop settings. */
 @Composable
 fun SettingsScreen(state: SettingsUiState, actions: SettingsActions) {
     val s = state.settings
-    ExperienceScaffold(title = "Experience Desktop", onBack = actions.back) { padding ->
+    ExperienceScaffold(title = "EarthOS Desktop", onBack = actions.back) { padding ->
         Column(Modifier.padding(padding).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             if (state.limitations.isNotEmpty()) {
                 SectionHeader("Limited features")
@@ -139,7 +139,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions) {
             GlassCard {
                 Column {
                     Text("Accent colour", style = MaterialTheme.typography.titleMedium)
-                    Text("Also used by the Experience apps.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Also used by the EarthOS apps.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         AccentDot(null, "System", s.accentSeed == null) { actions.update { it.copy(accentSeed = null) } }
@@ -149,17 +149,17 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions) {
             }
             Spacer(Modifier.height(8.dp))
             GroupedRow("Change wallpaper", 0, 2, icon = Icons.Rounded.Wallpaper, onClick = actions.changeWallpaper)
-            GroupedRow("Restore Experience wallpaper", 1, 2, icon = Icons.Rounded.AutoAwesome, onClick = actions.restoreWallpaper)
+            GroupedRow("Restore EarthOS wallpaper", 1, 2, icon = Icons.Rounded.AutoAwesome, onClick = actions.restoreWallpaper)
 
             SectionHeader("Notifications")
             GroupedRow(
                 "Notification count", 0, 1, icon = Icons.Rounded.Notifications,
-                summary = "Allow notification access so the taskbar can count notifications (not needed on Experience Desktop OS).",
+                summary = "Allow notification access so the taskbar can count notifications (not needed on EarthOS S Desktop).",
                 onClick = actions.notificationAccess,
             )
 
             SectionHeader("About")
-            GroupedRow("About Experience Desktop OS", 0, 2, icon = Icons.Rounded.Info, onClick = actions.about, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) })
+            GroupedRow("About EarthOS S Desktop", 0, 2, icon = Icons.Rounded.Info, onClick = actions.about, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) })
             GroupedRow("Open-source licences", 1, 2, icon = Icons.Rounded.Code, onClick = actions.licences, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) })
         }
     }
@@ -182,7 +182,7 @@ private fun AccentDot(seed: Int?, name: String, selected: Boolean, onClick: () -
     }
 }
 
-/** About Experience Desktop OS. */
+/** About EarthOS S Desktop. */
 @Composable
 fun AboutScreen(info: AboutUiState, onLicences: () -> Unit, onBack: () -> Unit) {
     ExperienceScaffold(title = "About", onBack = onBack) { padding ->
@@ -192,14 +192,14 @@ fun AboutScreen(info: AboutUiState, onLicences: () -> Unit, onBack: () -> Unit) 
                     MarkIcon(64.dp)
                     Spacer(Modifier.size(16.dp))
                     Column {
-                        Text("Experience Desktop OS", style = MaterialTheme.typography.headlineSmall)
+                        Text("EarthOS S Desktop", style = MaterialTheme.typography.headlineSmall)
                         Text("Version ${info.osVersion}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             SectionHeader("System")
             val rows = listOf(
-                Triple("Experience Desktop", info.shellVersion, Icons.Rounded.DesktopWindows),
+                Triple("EarthOS Desktop", info.shellVersion, Icons.Rounded.DesktopWindows),
                 Triple("Based on", info.base, Icons.Rounded.Layers),
                 Triple("Android version", info.android, Icons.Rounded.Info),
                 Triple("Kernel", info.kernel, Icons.Rounded.Memory),
@@ -212,7 +212,7 @@ fun AboutScreen(info: AboutUiState, onLicences: () -> Unit, onBack: () -> Unit) 
             GroupedRow("Open-source licences", 3, 4, icon = Icons.Rounded.Info, onClick = onLicences, trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) })
             Spacer(Modifier.height(16.dp))
             Text(
-                "Experience Desktop OS is an independent remaster of ${AboutInfo.BASE}. It is not made or endorsed by BlissLabs. " +
+                "EarthOS S Desktop is an independent remaster of ${AboutInfo.BASE}. It is not made or endorsed by BlissLabs. " +
                     "It has not been tested on real PC hardware.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp),
             )

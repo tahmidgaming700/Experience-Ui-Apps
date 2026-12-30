@@ -1,6 +1,6 @@
 package com.experience.settings
 
-/** Top-level sections of Experience Settings. */
+/** Top-level sections of EarthOS Settings. */
 enum class Page(val title: String, val summary: String, val tvSummary: String? = null) {
     NETWORK("Network & internet", "Wi-Fi, mobile data, airplane mode", tvSummary = "Wi-Fi, Ethernet"),
     CONNECTED("Connected devices", "Bluetooth, pairing"),
@@ -17,8 +17,8 @@ enum class Page(val title: String, val summary: String, val tvSummary: String? =
     ACCESSIBILITY("Accessibility", "Display, interaction, services"),
     LOCATION("Location", "Location access"),
     SYSTEM("System", "Languages, date & time, navigation, reset"),
-    UPDATES("System updates", "Check for Experience UI updates"),
-    ABOUT("About Experience UI", "Version, build, device");
+    UPDATES("System updates", "Check for EarthOS updates"),
+    ABOUT("About EarthOS", "Version, build, device");
 }
 
 /** One searchable setting: shown as a result and opens [page]. */

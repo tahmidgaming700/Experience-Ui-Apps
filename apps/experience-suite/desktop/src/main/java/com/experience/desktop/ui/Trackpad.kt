@@ -55,7 +55,7 @@ fun LandingScreen(onPreview: () -> Unit, onConnect: () -> Unit) {
         Text("Desktop Mode", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(10.dp))
         Text(
-            "Cast Experience UI to a TV or PC for a desktop with windows and a dock. " +
+            "Cast EarthOS to a TV or PC for a desktop with windows and a dock. " +
                 "Your phone becomes the trackpad.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

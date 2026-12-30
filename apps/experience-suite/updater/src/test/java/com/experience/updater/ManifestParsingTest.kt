@@ -80,13 +80,13 @@ class ManifestParsingTest {
         val m = Manifests.parse(EUI12_MANIFEST, Source.ExperienceUi)
         assertEquals(1, m.schema)
         val stable = m.channel("stable").single()
-        assertEquals("Experience UI 2.0", stable.label)
+        assertEquals("EarthOS 2.0", stable.label)
         assertEquals(32, stable.sdk)
         assertEquals("12", stable.androidVersion)
         assertTrue(stable.experienceUi)
         assertEquals(DataPolicy.Keep, stable.data)
         assertNull(stable.fromSdk)
-        // The personal pure PE build in the beta channel erases the phone and isn't Experience UI.
+        // The personal pure PE build in the beta channel erases the phone and isn't EarthOS.
         val beta = m.channel("beta").single()
         assertFalse(beta.experienceUi)
         assertEquals(DataPolicy.Erase, beta.data)

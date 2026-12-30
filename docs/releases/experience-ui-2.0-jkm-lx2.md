@@ -1,6 +1,6 @@
-# Experience UI 2.0 for the Huawei Y9 2019 (JKM-LX2) — Android 12L
+# EarthOS 2.0 for the Huawei Y9 2019 (JKM-LX2) — Android 12L
 
-The Experience UI 2.0 GSI (Android 12L on ponces' Pixel Experience 12.1, with **phh-su**
+The EarthOS 2.0 GSI (Android 12L on ponces' Pixel Experience 12.1, with **phh-su**
 built in), **fitted to the repartitioned JKM-LX2 system partition** (22,573,744,128 bytes) and
 packaged as a TWRP zip.
 
@@ -16,7 +16,7 @@ packaged as a TWRP zip.
 
 > **Read this first**
 > - **Your data is kept.** The installer writes only the system partition and never wipes or
->   formats anything. Upgrading from Experience UI 1.x keeps your apps and data: it is a
+>   formats anything. Upgrading from EarthOS 1.x keeps your apps and data: it is a
 >   *dirty upgrade* from Android 11 (LineageOS 18.1 based 1.x) to Android 12 (Pixel Experience
 >   12.1 based 2.0) that **has not been tested** and is done at your own risk. **Do not wipe**:
 >   1.x to 2.0 is not "a different ROM", even though the base changes.
@@ -38,7 +38,7 @@ packaged as a TWRP zip.
 >   patch level matters more to you than Android 12.
 > - **The Pixel Experience base reports a Pixel identity to some Google apps**, and USB
 >   debugging is on without authorization (`userdebug`): see the generic
->   [2.0 release notes](experience-ui-2.0.md#device-identity). Experience UI does not change either.
+>   [2.0 release notes](experience-ui-2.0.md#device-identity). EarthOS does not change either.
 > - **Not boot-tested** on a JKM-LX2, and the upgrade from 1.x has not been tried on any phone.
 
 | File | What it is |
@@ -60,9 +60,9 @@ partition is 22,573,744,128 bytes:
   libraries Android 10, 11 and 12 vendors need. The JKM-LX2 vendor is EMUI 9.1 = Android 9 =
   **VNDK 28**, which is **kept** (both forms), as is `vndk.current`.
 - Only as many optional Google apps as needed, all reinstallable from the Play Store:
-  - **Google Photos** — Experience Gallery is the gallery on this build;
+  - **Google Photos** — EarthOS Gallery is the gallery on this build;
   - **Android System Intelligence** and **Private Compute Services** — Pixel Launcher app
-    suggestions, Now Playing, Live Caption; the Experience launcher is the home app;
+    suggestions, Now Playing, Live Caption; the EarthOS launcher is the home app;
   - **Pixel Diagnostics**, **Personal Safety**, **Google Pixel support chat**, **Google Apps
     Device Policy** — Pixel-hardware or enterprise extras;
   - **Verizon Retail Demo Mode**, the **Pixel Buds** companion stub and Verizon's
@@ -105,10 +105,10 @@ resort.
 
 ## Install
 
-**From Experience UI 1.x, in Settings** (this is how the 2.0 upgrade is meant to arrive, once
+**From EarthOS 1.x, in Settings** (this is how the 2.0 upgrade is meant to arrive, once
 it is offered; see [Updates and root](#updates-and-root)). This needs:
 
-- **Experience UI 1.0.3.** 1.0.2's Settings, including the separate TWRP OTA Settings update
+- **EarthOS 1.0.3.** 1.0.2's Settings, including the separate TWRP OTA Settings update
   for 1.0.2, cannot do this install on this phone (it has no TWRP install method, or saves the
   zip to internal storage, which this TWRP cannot read). Update to 1.0.3 first, or install by
   hand.
@@ -121,7 +121,7 @@ it is offered; see [Updates and root](#updates-and-root)). This needs:
 
 1. Back up your files and app data from Android (see *Read this first*). Optionally make a TWRP
    backup of **System** to the microSD card.
-2. **Settings › System updates**: when *Experience UI 2.0 (Android 12)* is offered, download
+2. **Settings › System updates**: when *EarthOS 2.0 (Android 12)* is offered, download
    it and choose **Install method: TWRP**. Settings asks phh-su for root (allow it in
    Superuser), writes the install command for TWRP (OpenRecoveryScript; install only, no wipe)
    and reboots to TWRP, which installs the zip without touching data.
@@ -144,17 +144,17 @@ cannot back up or restore Data. The **last resort** is Wipe › Format Data (typ
 from your own backup.
 
 This is a dirty upgrade from Android 11 (LineageOS 18.1 based 1.x) to Android 12 (Pixel
-Experience 12.1 based 2.0). Android is designed to migrate app data from an older version on
+EarthOS 12.1 based 2.0). Android is designed to migrate app data from an older version on
 first boot and the installer does not touch data, but **the upgrade has not been tried on any
 device**: you do it at your own risk.
 
 ## Updates and root
 
 After the upgrade the phone's updater reads `experience-ui-12-jkm-lx2.json`, so later 2.0
-builds offered to it are fitted to it too. Experience UI 1.x phones read
+builds offered to it are fitted to it too. EarthOS 1.x phones read
 `experience-ui-11-jkm-lx2.json`. The Android 11 offer is **off by default**: when this build is
 published with `offer_on_android11` set to `beta`, that file's **beta** channel offers
-**Experience UI 2.0 (Android 12)** and its stable channel stays on 1.x; `beta and stable` moves
+**EarthOS 2.0 (Android 12)** and its stable channel stays on 1.x; `beta and stable` moves
 both. The manifest stays an Android 11 / API 30 manifest so 1.x accepts it, and each offered
 channel records the build as Android 12 / API 32, with the TWRP zip as `recovery_zip` (URL,
 SHA-256, size). It is marked *not boot-tested*. 1.x phones see it in their 1.x Settings app,
@@ -186,7 +186,7 @@ the partition size (`scripts/gsi/fit-device-image.py --remove … --dedup`). Eve
 type and mode is compared before and after the deduplication. The build fails if a listed path
 is missing, if anything changed, if the contents do not fit, or if less than 64 MiB would be
 free. The static checks then confirm Android 12 / API 32, the base's patch level and
-fingerprint, VNDK 28 present and v29–v31 absent, all Experience apps, phh-su (content, modes,
+fingerprint, VNDK 28 present and v29–v31 absent, all EarthOS apps, phh-su (content, modes,
 owners, SELinux labels) and the privileged-permission allowlist.
 
 Like the base GSI, the deduplicated system partition mounts **read-only**.
@@ -198,7 +198,7 @@ supports Huawei Kirin devices) and **AOSP**; their sources, including the GPL co
 image, are published by those projects (see the
 [2.0 release notes](experience-ui-2.0.md#credits--licensing)). The base also contains **Google's
 proprietary apps**, which are not open source and are redistributed as included in the upstream
-Pixel Experience image, without a licence from Google. Experience UI is Apache-2.0. Not
-affiliated with Google, Huawei, the Pixel Experience project, ponces or phhusson. Experience UI
+Pixel Experience image, without a licence from Google. EarthOS is Apache-2.0. Not
+affiliated with Google, Huawei, the Pixel Experience project, ponces or phhusson. EarthOS
 itself performs no fingerprint or certification spoofing; the base's own identity changes
 (PixelPropsUtils) are described in the generic 2.0 release notes.

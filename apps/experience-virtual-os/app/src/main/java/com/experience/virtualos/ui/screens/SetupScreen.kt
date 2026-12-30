@@ -112,7 +112,7 @@ fun SetupScreen(vm: AppViewModel, onFinished: () -> Unit) {
                 onClick = { if (step < STEPS - 1) step++ else onFinished() },
                 modifier = Modifier.height(56.dp),
                 shape = RoundedCornerShape(28.dp),
-            ) { Text(if (step == STEPS - 1) "Start using Experience Virtual OS" else if (step == 0) "Get started" else "Next", style = MaterialTheme.typography.titleSmall) }
+            ) { Text(if (step == STEPS - 1) "Start using EarthOS Virtual OS" else if (step == 0) "Get started" else "Next", style = MaterialTheme.typography.titleSmall) }
         }
     }
 }
@@ -144,7 +144,7 @@ private fun WelcomeStep() {
             Icon(Icons.Outlined.DeveloperBoard, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(52.dp))
         }
     }
-    Headline("Hello.", "Experience Virtual OS runs ARM64 virtual machines inside this app — no root, no bootloader unlock, and nothing on your phone's system is changed.")
+    Headline("Hello.", "EarthOS Virtual OS runs ARM64 virtual machines inside this app — no root, no bootloader unlock, and nothing on your phone's system is changed.")
     Text("Setup takes about a minute. You can change everything later in Settings.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -257,5 +257,5 @@ private fun NotificationStep() {
     } else {
         Notice("Notifications are enabled by default on this Android version.", Tone.GOOD)
     }
-    Notice("On Huawei/EMUI phones, also allow the app to run in the background (Settings › Battery › App launch › Experience Virtual OS › Manage manually) or long-running guests may be stopped by the system.", Tone.INFO)
+    Notice("On Huawei/EMUI phones, also allow the app to run in the background (Settings › Battery › App launch › EarthOS Virtual OS › Manage manually) or long-running guests may be stopped by the system.", Tone.INFO)
 }

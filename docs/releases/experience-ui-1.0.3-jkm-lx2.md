@@ -1,6 +1,6 @@
-# Experience UI 1.0.3 for the Huawei Y9 2019 (JKM-LX2)
+# EarthOS 1.0.3 for the Huawei Y9 2019 (JKM-LX2)
 
-The Experience UI 1.0.3 GSI, **fitted to the repartitioned JKM-LX2 system partition**
+The EarthOS 1.0.3 GSI, **fitted to the repartitioned JKM-LX2 system partition**
 (22,573,744,128 bytes) and packaged as a TWRP zip.
 
 > **Only for a repartitioned JKM-LX2.** This build is for a JKM-LX2 whose system partition was
@@ -32,13 +32,13 @@ registration for custom ROM devices:
 Google decides whether to accept the registration, usually within minutes to a few hours.
 The Setup Wizard's Google account step now points to this page.
 
-Experience UI does **not** disguise the device as another model, change the build
+EarthOS does **not** disguise the device as another model, change the build
 fingerprint or the security patch level, or alter Play Integrity results. Apps that check
 Play Integrity may still refuse to run.
 
 ### Other fixes
 
-- In dark theme, list titles in Settings and the other Experience apps were drawn almost black
+- In dark theme, list titles in Settings and the other EarthOS apps were drawn almost black
   on the dark glass; they now use the theme's text colour.
 
 ### Glass design 2
@@ -49,7 +49,7 @@ A design update for the whole system, in the spirit of One UI with a glass-desig
   corner glint where light enters, light pooling along the bottom edge, and a rim that is
   bright top-left and catches the light again bottom-right. Cards and hero panels give
   slightly under the finger and spring back.
-- **A vivid ambient backdrop** in every Experience app: three colour blooms from your
+- **A vivid ambient backdrop** in every EarthOS app: three colour blooms from your
   accent palette drift into place when a screen opens (deep and saturated in dark theme).
 - **One UI-style lists.** Groups are one continuous rounded glass card with fine inset
   separators; icons are colourful glass beads, one colour per category; switches have a
@@ -91,7 +91,7 @@ ramdisk, recovery and data are not touched, and nothing is wiped.
 2. **Install ›** `ExperienceUI-1.0.3-jkm-lx2.zip`.
 3. **Reboot System**.
 
-Coming from Experience UI 1.0.1 (which checks the generic GSI manifest), install this zip
+Coming from EarthOS 1.0.1 (which checks the generic GSI manifest), install this zip
 by hand once. From 1.0.2-jkm-lx2 on, the phone's updater reads
 `experience-ui-11-jkm-lx2.json`, so **Settings › System updates › Install method: TWRP**
 only offers builds fitted to this phone.

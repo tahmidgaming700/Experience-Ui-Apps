@@ -123,7 +123,7 @@ class PreviewScreenshots {
         val pins = listOf("Files", "Jellyfish", "Settings").map { app(it).id }
         val windows = listOf(
             WindowTask(11, app("Files").id.packageName, null, null),
-            WindowTask(12, app("Jellyfish").id.packageName, null, "Experience Desktop OS"),
+            WindowTask(12, app("Jellyfish").id.packageName, null, "EarthOS S Desktop"),
             WindowTask(13, app("Notes").id.packageName, null, null),
             WindowTask(14, app("Files").id.packageName, null, null),
         )
@@ -150,7 +150,7 @@ class PreviewScreenshots {
         recent = listOf("Notes", "Jellyfish", "Files", "Calculator").map { app(it) },
         taskbarPins = listOf(app("Files").id),
         desktopIcons = listOf(app("Files").id),
-        userLabel = "Experience PC",
+        userLabel = "EarthOS PC",
         power = PowerOptions(lock = true, sleep = true, restart = true, shutDown = true),
     )
 
@@ -196,8 +196,8 @@ class PreviewScreenshots {
     }
 
     @Test fun desktopWithMenuAndNotice() = render("desktopos_desktop_menu") {
-        val notice = "Experience Desktop is running as a normal app, so some features are limited: " +
-            Capabilities.limitations(Grants()).take(3).joinToString("; ") { it.feature } + ". See Experience Desktop settings."
+        val notice = "EarthOS Desktop is running as a normal app, so some features are limited: " +
+            Capabilities.limitations(Grants()).take(3).joinToString("; ") { it.feature } + ". See EarthOS Desktop settings."
         OnWallpaper { DesktopScreen(desktopState(notice = notice), icons, DesktopActions(), desktopMenuAt = Offset(900f, 420f), inlineMenus = true) }
     }
 

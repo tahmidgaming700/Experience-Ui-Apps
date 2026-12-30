@@ -13,9 +13,9 @@ val experienceVersionName = providers.gradleProperty("experience.versionName").g
 val experienceVersionCode = providers.gradleProperty("experience.versionCode").get().toInt()
 
 /*
- * Shared configuration for every Experience application module.
+ * Shared configuration for every EarthOS application module.
  *
- * - minSdk = targetSdk = 30: the apps ship inside Experience UI (Android 11) and
+ * - minSdk = targetSdk = 30: the apps ship inside EarthOS (Android 11) and
  *   are built against that platform's behaviour.
  * - Release APKs are left unsigned on purpose: the ROM build re-signs them with the
  *   platform certificate (android_app_import, presigned: false). Standalone release
@@ -59,7 +59,7 @@ subprojects {
             lint {
                 abortOnError = true
                 checkReleaseBuilds = true
-                // Experience apps are system apps of an Android 11 OS: targetSdk 30 is
+                // EarthOS apps are system apps of an Android 11 OS: targetSdk 30 is
                 // deliberate, and signature|privileged permissions are granted through
                 // privapp-permissions-experience.xml in the ROM.
                 disable += setOf("ExpiredTargetSdkVersion", "OldTargetApi", "ProtectedPermissions", "GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "QueryAllPackagesPermission")

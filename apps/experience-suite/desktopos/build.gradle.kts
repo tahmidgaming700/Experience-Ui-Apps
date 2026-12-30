@@ -5,8 +5,8 @@ plugins {
 }
 
 /*
- * Experience Desktop: the desktop shell (home screen, taskbar, Start menu, system tray) of
- * Experience Desktop OS, an x86_64 PC operating system remastered from BlissOS 16.9.7 FOSS
+ * EarthOS Desktop: the desktop shell (home screen, taskbar, Start menu, system tray) of
+ * EarthOS S Desktop, an x86_64 PC operating system remastered from BlissOS 16.9.7 FOSS
  * (Android 13). Installed as a privileged system app at /system/priv-app/ExperienceDesktop by
  * scripts/desktopos (see desktop-os/apps.txt); its privileged permissions are allow-listed by
  * desktop-os/overlay/system/etc/permissions/privapp-permissions-com.experience.desktopos.xml, which
@@ -14,14 +14,14 @@ plugins {
  * sets ro.control_privapp_permissions=enforce, so a mismatch stops the OS from booting; checked by
  * tests/desktopos/test_shell_app.py).
  *
- * The root build.gradle.kts sets targetSdk 30 for the Experience UI (Android 11) ROM apps. The shell
+ * The root build.gradle.kts sets targetSdk 30 for the EarthOS (Android 11) ROM apps. The shell
  * runs on Android 13 (SDK 33), so it targets 33: Android 13 behaviour without compatibility shims.
  * minSdk stays 30 so the APK can still be sideloaded on Android 11/12 test devices, where it degrades
  * (no privileged permissions) instead of refusing to install. The root block runs when the
  * application plugin is applied (before this android {} block), so these values win.
  *
- * Own version numbers (the shell of Experience Desktop OS), not the suite's Experience UI ones.
- * 1.0.1 (Experience Desktop OS 1.0.1): Experience Updater is among the default desktop icons, and is
+ * Own version numbers (the shell of EarthOS S Desktop), not the suite's EarthOS ones.
+ * 1.0.1 (EarthOS S Desktop 1.0.1): EarthOS Updater is among the default desktop icons, and is
  * added once to the desktop and Start pins of a 1.0 desktop kept by an upgrade.
  */
 android {
@@ -34,7 +34,7 @@ android {
         versionName = "1.0.1"
     }
     lint {
-        // targetSdk 33 is deliberate: the platform of Experience Desktop OS (Android 13).
+        // targetSdk 33 is deliberate: the platform of EarthOS S Desktop (Android 13).
         // PrivateApi: hidden platform APIs are called by reflection only where no public API
         // exists (launch windowing mode, notification panel, privileged notification list), each
         // guarded and with a fallback; the OS allow-lists the shell for hidden APIs

@@ -22,7 +22,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Experience.TvHome">
+        android:theme="@style/Theme.EarthOS.TvHome">
 
         <!-- The HOME activity. Priority 2 keeps it below the setup wizards (9, 4, 3) and
              makes it the only highest-priority home once the stock TV launchers are removed
@@ -46,7 +46,7 @@
 
         <!-- "System update" in Android TV Settings (About) opens the first matching system
              activity: priority 2 is above TrebleApp's updater (1) and GMS (0). Forwards to
-             Experience Settings > System updates. -->
+             EarthOS Settings > System updates. -->
         <activity
             android:name=".SystemUpdatesActivity"
             android:excludeFromRecents="true"

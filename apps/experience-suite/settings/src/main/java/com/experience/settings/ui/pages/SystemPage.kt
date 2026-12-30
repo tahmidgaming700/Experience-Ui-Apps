@@ -96,7 +96,7 @@ fun SystemPage(onBack: (() -> Unit)?, onOpen: (Page) -> Unit) {
             }
         }
         Group("Software") {
-            row { i, n -> GroupedRow("System updates", i, n, summary = "Experience UI updates", icon = Icons.Outlined.SystemUpdate, onClick = { onOpen(Page.UPDATES) }) }
+            row { i, n -> GroupedRow("System updates", i, n, summary = "EarthOS updates", icon = Icons.Outlined.SystemUpdate, onClick = { onOpen(Page.UPDATES) }) }
             if (devEnabled.value) link(context, "Developer options", null, Icons.Outlined.Code, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
             link(context, "Reset options", "Reset network, app preferences, or erase all data", Icons.Outlined.RestartAlt,
                 Intent().setComponent(ComponentName("com.android.settings", "com.android.settings.Settings\$ResetDashboardActivity")),

@@ -160,7 +160,7 @@ fun GoogleAccountContent(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "You enter your password on Google's own sign-in screen, never in Experience Setup. " +
+                "You enter your password on Google's own sign-in screen, never in EarthOS Setup. " +
                     "You can add or remove accounts later in Settings > Accounts.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

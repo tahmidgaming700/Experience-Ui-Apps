@@ -16,7 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * The daily automatic check of Experience Desktop OS mode (JobScheduler: once a day, when a network
+ * The daily automatic check of EarthOS S Desktop mode (JobScheduler: once a day, when a network
  * is connected; kept across restarts). It only reads GitHub's release list and, for a newer Desktop
  * OS, posts one notification per version; it downloads nothing. Scheduled only in Desktop OS mode,
  * and cancelled when the user turns automatic checks off.

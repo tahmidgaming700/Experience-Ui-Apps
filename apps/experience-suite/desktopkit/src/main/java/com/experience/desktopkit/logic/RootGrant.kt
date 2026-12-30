@@ -29,7 +29,7 @@ object RootGrant {
 
         data class NoSu(val detail: String) : Outcome {
             override val message = "Root is not available to this app ($detail). In the KernelSU manager, " +
-                "allow root (superuser) for Experience UI Desktop Kit and try again, or use the adb command."
+                "allow root (superuser) for EarthOS Desktop Kit and try again, or use the adb command."
         }
 
         data class Denied(val exitCode: Int, val output: String) : Outcome {

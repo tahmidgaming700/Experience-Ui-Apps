@@ -37,6 +37,33 @@ backend() {
 	fi
 }
 
+# edition: phosh (default) or plasma, from /etc/altura-y9/edition (written at rootfs build time
+# by hooks/50-shell.sh from ALTURA_EDITION). Decides the default session when the user has set
+# none in <store>/altura/config/session.
+edition() {
+	local f=$AY_ROOT/etc/altura-y9/edition v
+	if [ -f "$f" ]; then
+		v=$(head -n1 "$f" | tr -d '[:space:]')
+		case $v in phosh | plasma) printf '%s\n' "$v"; return 0 ;; esac
+	fi
+	printf 'phosh\n'
+}
+
+# Plasma Mobile session (plasma edition): KWin + plasmashell mobile, started by this unit the same
+# way the phosh/altura sessions are (no display manager). hwcomposer env is best-effort and has
+# NOT been booted on a phone; the drm path is what the QEMU boot test exercises.
+run_plasma() {
+	local be=$1
+	export XDG_CURRENT_DESKTOP=KDE
+	export XDG_SESSION_DESKTOP=plasma-mobile
+	export QT_QPA_PLATFORM=wayland
+	if [ "$be" = hwcomposer ]; then
+		export QT_QPA_PLATFORM=hwcomposer
+		export KWIN_DRM_NO_AMS=1
+	fi
+	launch dbus-run-session -- startplasma-mobile
+}
+
 state_get() {
 	local key=$1 line
 	[ -f "$STATE" ] || return 0
@@ -64,10 +91,12 @@ prepare() {
 	crashes=$starts   # earlier starts in the window = crashes before this start
 	choice=altura
 	reason=default
+	if [ "$(edition)" = plasma ]; then choice=plasma; reason=edition; fi
 	if [ -f "$AY_RUN/session" ]; then
 		case $(head -n1 "$AY_RUN/session" | tr -d '[:space:]') in
 			phosh) choice=phosh; reason=config ;;
 			altura) choice=altura; reason=config ;;
+			plasma) choice=plasma; reason=config ;;
 		esac
 	fi
 	if [ "$choice" = altura ]; then
@@ -96,7 +125,7 @@ prepare() {
 
 launch() {
 	if [ "${ALTURA_Y9_SESSION_DRYRUN:-0}" = 1 ]; then
-		env | grep -E '^(WLR_|EGL_|GSK_|GDK_|XDG_CURRENT|XDG_SESSION|ALTURA_SHELL|ALTURA_COMPOSITOR)' | sort
+		env | grep -E '^(WLR_|EGL_|GSK_|GDK_|QT_QPA_PLATFORM|KWIN_|XDG_CURRENT|XDG_SESSION|ALTURA_SHELL|ALTURA_COMPOSITOR)' | sort
 		printf 'EXEC'
 		printf ' %q' "$@"
 		printf '\n'
@@ -112,6 +141,10 @@ run() {
 	be=$(state_get backend)
 	export XDG_SESSION_TYPE=wayland
 	export LANG=${LANG:-C.UTF-8}
+	# Plasma Mobile edition: KWin stack, no wlroots/phoc env. run_plasma execs and never returns.
+	if [ "$s" = plasma ]; then
+		run_plasma "$be"
+	fi
 	if [ "$be" = hwcomposer ]; then
 		export WLR_BACKENDS=hwcomposer,libinput
 		export EGL_PLATFORM=hwcomposer

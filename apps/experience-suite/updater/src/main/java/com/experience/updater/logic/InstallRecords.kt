@@ -29,7 +29,7 @@ object InstallRecords {
     }
 
     /**
-     * The installed build number: ro.experience.build.number when the system has it (Experience
+     * The installed build number: ro.experience.build.number when the system has it (EarthOS
      * UI), else the confirmed record.
      */
     fun installedBuild(experienceBuildNumber: String, state: State): String? =

@@ -47,7 +47,7 @@ sealed interface DesktopDownloadState {
 }
 
 /**
- * Experience Desktop OS: the download of an installation image into the shared Downloads folder,
+ * EarthOS S Desktop: the download of an installation image into the shared Downloads folder,
  * with pause and resume, checked against the release's SHA256SUMS. The file is only written, never
  * opened or installed by the app: the user writes it to a USB stick (DesktopGuide).
  *
@@ -337,7 +337,7 @@ class DesktopDownloadService : Service() {
     private fun finish(result: DesktopDownloadState) {
         stopForeground(STOP_FOREGROUND_REMOVE)
         when (result) {
-            is DesktopDownloadState.Verified -> notify(doneNotification("Download verified", "${result.saved.displayName} is in Downloads. Open Experience Updater for the upgrade steps."))
+            is DesktopDownloadState.Verified -> notify(doneNotification("Download verified", "${result.saved.displayName} is in Downloads. Open EarthOS Updater for the upgrade steps."))
             is DesktopDownloadState.Failed -> notify(doneNotification("Download stopped", result.message))
             else -> Unit
         }

@@ -102,7 +102,7 @@ class DesktopActivity : ComponentActivity() {
         removeFromDesktop = { id -> services.addToDesktop(id, false) },
         sortDesktop = { services.sortDesktop() },
         appInfo = { pkg -> open(SystemPanels.appInfo(pkg), "App info is not available.") },
-        forceStop = { pkg -> if (!services.tasks.forceStop(pkg)) toast("Force stop needs Experience Desktop OS (FORCE_STOP_PACKAGES).") },
+        forceStop = { pkg -> if (!services.tasks.forceStop(pkg)) toast("Force stop needs EarthOS S Desktop (FORCE_STOP_PACKAGES).") },
         changeWallpaper = {
             // A new task: started from the home task it would otherwise stay full screen behind the windows.
             runCatching { startActivity(Intent.createChooser(SystemPanels.setWallpaper, "Change wallpaper").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -110,11 +110,11 @@ class DesktopActivity : ComponentActivity() {
         },
         restoreWallpaper = {
             lifecycleScope.launch {
-                toast(if (services.setup.setExperienceWallpaper()) "Experience wallpaper restored." else "The wallpaper could not be set.")
+                toast(if (services.setup.setExperienceWallpaper()) "EarthOS wallpaper restored." else "The wallpaper could not be set.")
             }
         },
         displaySettings = { open(SystemPanels.displaySettings, "Display settings are not available.") },
-        personalize = { open(Intent(this, SettingsActivity::class.java), "Experience Desktop settings cannot be opened.") },
+        personalize = { open(Intent(this, SettingsActivity::class.java), "EarthOS Desktop settings cannot be opened.") },
         systemSettings = { open(SystemPanels.systemSettings, "Settings are not available.") },
         openFiles = {
             val files = services.filesApp()

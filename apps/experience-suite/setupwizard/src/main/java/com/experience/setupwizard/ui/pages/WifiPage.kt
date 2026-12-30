@@ -76,7 +76,7 @@ fun WifiPage(setup: SetupViewModel) {
         if (wifi.canScan) {
             content()
         } else {
-            // Outside Experience UI (no NETWORK_SETTINGS) scan results need location.
+            // Outside EarthOS (no NETWORK_SETTINGS) scan results need location.
             Column {
                 PermissionGate(
                     listOf(Manifest.permission.ACCESS_FINE_LOCATION),

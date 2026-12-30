@@ -9,7 +9,7 @@
   [Iceows/android_kernel_huawei_kirin710-9](https://github.com/Iceows/android_kernel_huawei_kirin710-9),
   commit `259fed3e43b6edada452e43cf008da7c86160277`.
 - Only for the **Huawei Y9 2019 (model JKM, for example JKM-LX2)** with
-  **EMUI 9.1 firmware and a GSI** (for example our Experience UI GSI).
+  **EMUI 9.1 firmware and a GSI** (for example our EarthOS GSI).
 - Android (your GSI) keeps running on top of it. This is **not** Altura OS for
   phones. That is not ready.
 - SELinux stays **enforcing**. No root, no KernelSU, no spoofing.

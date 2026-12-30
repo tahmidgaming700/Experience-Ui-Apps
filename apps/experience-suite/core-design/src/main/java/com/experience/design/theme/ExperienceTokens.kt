@@ -52,7 +52,7 @@ object ExperienceShape {
 /**
  * Type: Poppins (OFL; a geometric face in the spirit of One UI's SamsungOne) for
  * display, headline and title roles; the platform sans-serif for body and labels so
- * the system font chosen in Experience Settings still applies to running text.
+ * the system font chosen in EarthOS Settings still applies to running text.
  */
 val ExperienceDisplayFamily = FontFamily(
     Font(R.font.poppins_regular, FontWeight.Normal),

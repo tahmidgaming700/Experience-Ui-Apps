@@ -1,7 +1,9 @@
 """Tests for the EarthOS su (root) integration.
 
-Covers the clean-room rebuild and its four ROM targets:
-PixelOS 12, PixelOS 13, PixelExperience 12, PixelExperience 13.
+Covers the clean-room rebuild and its ROM targets. SU integrates into
+every EarthOS-supported ROM: PixelOS 12/13, PixelExperience 12/13,
+EarthOS Mobile and Altura OS Mobile, with optional jkm-lx2 / wine device
+hints.
 """
 
 import os
@@ -11,7 +13,11 @@ import struct
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SU_DIR = REPO / "mobile" / "earthos" / "su-integration"
 
-TARGETS = ("pixelos12", "pixelos13", "pixelexperience12", "pixelexperience13")
+TARGETS = (
+    "pixelos12", "pixelos13", "pixelexperience12", "pixelexperience13",
+    "earthos_mobile", "altura_mobile",
+)
+DEVICE_HINTS = ("jkm-lx2", "wine")
 
 
 class TestSuStructure:
@@ -109,7 +115,8 @@ class TestSuHeader:
 
     def test_defines_rom_targets(self):
         for name in ("PIXELOS12", "PIXELOS13",
-                     "PIXELEXPERIENCE12", "PIXELEXPERIENCE13"):
+                     "PIXELEXPERIENCE12", "PIXELEXPERIENCE13",
+                     "EARTHOS_MOBILE", "ALTURA_MOBILE"):
             assert name in self.src, f"missing SU_ROM_{name}"
 
 
@@ -166,6 +173,18 @@ class TestInstallScript:
     def test_supports_pixelexperience(self):
         assert "pixelexperience" in self.src
 
+    def test_supports_earthos_and_altura_mobile(self):
+        assert "earthos_mobile" in self.src
+        assert "altura_mobile" in self.src
+
+    def test_supports_device_hints(self):
+        for d in DEVICE_HINTS:
+            assert d in self.src, f"installer does not mention device hint {d}"
+
+    def test_has_device_hint_handling(self):
+        assert "--device" in self.src
+        assert "device_note" in self.src
+
 
 class TestSepolicy:
     """Verify SELinux policy module."""
@@ -203,6 +222,17 @@ class TestConfigs:
         assert "android_version=13" in self._conf("pixelos13")
         assert "android_version=12" in self._conf("pixelexperience12")
         assert "android_version=13" in self._conf("pixelexperience13")
+        assert "android_version=13" in self._conf("earthos_mobile")
+        assert "android_version=13" in self._conf("altura_mobile")
+
+    def test_earthos_mobile_base_is_pixelos(self):
+        assert "base_rom=pixelos" in self._conf("earthos_mobile")
+
+    def test_earthos_mobile_uses_kernelsu(self):
+        assert "kernelsu" in self._conf("earthos_mobile").lower()
+
+    def test_altura_mobile_uses_overlay(self):
+        assert "method=system_overlay" in self._conf("altura_mobile")
 
     def test_all_have_su_binary_path(self):
         for t in TARGETS:

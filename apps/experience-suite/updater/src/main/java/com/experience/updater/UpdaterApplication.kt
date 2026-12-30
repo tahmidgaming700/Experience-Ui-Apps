@@ -10,7 +10,7 @@ class UpdaterApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         DownloadService.createChannel(this)
-        // Experience Desktop OS mode only: its notification channel and the daily check.
+        // EarthOS S Desktop mode only: its notification channel and the daily check.
         if (DeviceInfo.desktop != null) {
             DesktopModel.createChannel(this)
             DesktopCheckJob.sync(this)

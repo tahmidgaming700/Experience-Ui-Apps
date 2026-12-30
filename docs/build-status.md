@@ -1,4 +1,4 @@
-# Build status — Experience UI 1.0
+# Build status — EarthOS 1.0
 
 Last updated with the commit that added this file. "Verified" means the check was run
 and passed; anything else says what is missing.
@@ -7,10 +7,10 @@ and passed; anything else says what is missing.
 |---|---|---|
 | Repository audit | Done | Existing `app/` (legacy updater) and `apps/experience-virtual-os/` kept unchanged; sibling repos' app stubs inspected and reimplemented |
 | Source base selection | Done | LineageOS 18.1 + phh/TrebleDroid `android-11.0` + AndyCGYan lineage-18.1 patch sets, pinned (`rom/manifests/`) |
-| Experience apps (14) — compile | **Verified** | `./gradlew assembleRelease` (14 release APKs, 53 MB total) |
-| Experience apps — unit tests | **Verified** | 220 tests, 0 failures (`testDebugUnitTest`) |
-| Experience apps — lint | **Verified** | `lintDebug`, 0 errors (remaining warnings: icon folder `-v26`, no monochrome icon layer) |
-| GSI + Experience patch stack | **Verified** on frameworks/base, Settings, Trebuchet | `scripts/rom/check-patches.sh` — 49 patches apply to current lineage-18.1 heads |
+| EarthOS apps (14) — compile | **Verified** | `./gradlew assembleRelease` (14 release APKs, 53 MB total) |
+| EarthOS apps — unit tests | **Verified** | 220 tests, 0 failures (`testDebugUnitTest`) |
+| EarthOS apps — lint | **Verified** | `lintDebug`, 0 errors (remaining warnings: icon folder `-v26`, no monochrome icon layer) |
+| GSI + EarthOS patch stack | **Verified** on frameworks/base, Settings, Trebuchet | `scripts/rom/check-patches.sh` — 49 patches apply to current lineage-18.1 heads |
 | Overlay resources exist upstream | **Verified** | `check-tree.py --upstream` — 29 resources |
 | ROM tree consistency | **Verified** | `check-tree.py` (XML, versions, module lists, copy-file sources) |
 | Privileged permission allowlist | **Generated** from the release APKs | `gen-privapp-permissions.py` (CI re-checks it) |

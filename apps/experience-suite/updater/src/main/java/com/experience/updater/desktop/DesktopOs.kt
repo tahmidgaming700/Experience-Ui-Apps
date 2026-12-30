@@ -1,7 +1,7 @@
 package com.experience.updater.desktop
 
 /**
- * Experience Desktop OS mode. The image (scripts/desktopos/remaster.sh) appends
+ * EarthOS S Desktop mode. The image (scripts/desktopos/remaster.sh) appends
  * ro.experience.desktop.version (e.g. "1.0.1") and ro.experience.desktop.base (the base's label) to
  * /system/build.prop. When the version property is set the updater runs in Desktop OS mode: it
  * checks GitHub releases experience-desktop-os-<version> instead of the phone manifests, never
@@ -10,7 +10,7 @@ package com.experience.updater.desktop
 object DesktopOs {
     const val VERSION_PROP = "ro.experience.desktop.version"
     const val BASE_PROP = "ro.experience.desktop.base"
-    const val PRODUCT = "Experience Desktop OS"
+    const val PRODUCT = "EarthOS S Desktop"
 
     /**
      * The running Desktop OS, or null on anything else (a phone). [prop] reads a system property

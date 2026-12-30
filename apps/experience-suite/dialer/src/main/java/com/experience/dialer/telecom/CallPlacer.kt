@@ -77,7 +77,7 @@ class CallPlacer(private val context: Context) {
             return runCatching { telecom?.placeCall(uri, extras); telecom != null }.getOrDefault(false)
         }
         // Without CALL_PHONE an emergency call still has to go through. CALL_PRIVILEGED
-        // (granted to Experience Dialer in priv-app) lets us use the privileged action.
+        // (granted to EarthOS Dialer in priv-app) lets us use the privileged action.
         if (isEmergency(number)) {
             return runCatching {
                 context.startActivity(

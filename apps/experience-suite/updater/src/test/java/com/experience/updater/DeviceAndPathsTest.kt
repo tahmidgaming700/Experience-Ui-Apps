@@ -295,7 +295,7 @@ class DeviceAndPathsTest {
         // Something else flashed: dropped.
         assertNull(InstallRecords.reconcile(pending, 34, 200).confirmed)
         assertNull(InstallRecords.reconcile(after, 33, 300).confirmed)
-        // Experience UI's own property wins.
+        // EarthOS's own property wins.
         assertEquals("EXP2.0.0.1.user", InstallRecords.installedBuild("EXP2.0.0.1.user", after))
     }
 
@@ -321,7 +321,7 @@ class DeviceAndPathsTest {
 
     @Test fun baseNames() {
         assertEquals("Pixel Experience 12.1", DeviceInfo.baseName("", "", "PixelExperience_treble_arm64_bvN-12.1-20221117-0952-UNOFFICIAL", "twelve", "12"))
-        assertEquals("Experience UI 2.0", DeviceInfo.baseName("Experience UI 2.0", "2.0.0", "PixelExperience_x-12.1-20221117-0952-UNOFFICIAL", "twelve", "12"))
+        assertEquals("EarthOS 2.0", DeviceInfo.baseName("EarthOS 2.0", "2.0.0", "PixelExperience_x-12.1-20221117-0952-UNOFFICIAL", "twelve", "12"))
         assertEquals("Android 14", DeviceInfo.baseName("", "", "", "", "14"))
     }
 }

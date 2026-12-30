@@ -16,7 +16,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Experience">
+        android:theme="@style/Theme.EarthOS">
 
         <!-- The VIEW filters match Calendar Provider content types (time/epoch, events),
              not web links, so the App Links URL check does not apply. -->

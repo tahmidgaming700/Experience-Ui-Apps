@@ -1,4 +1,4 @@
-# TEMPLATE: gbOS86 + Experience UI Desktop Kit 1.0, built in YOUR OWN PRIVATE repository.
+# TEMPLATE: gbOS86 + EarthOS Desktop Kit 1.0, built in YOUR OWN PRIVATE repository.
 #
 # This file lives in tools/desktop-kit/ of Experience-Ui-Apps, outside .github/workflows, so it never runs
 # in that public repository. To use it, copy it into your own PRIVATE repository as
@@ -28,7 +28,7 @@
 #   gbOS86-YYYYMMDD.img.zst (or gbOS86-YYYYMMDD.img.zst.part00, .part01, ... when over 2 GiB) + SHA256SUMS.
 # Reassemble and unpack:  cat gbOS86-*.img.zst.part* > gbOS86.img.zst && zstd -d --long gbOS86.img.zst
 
-name: gbOS86 + Experience UI Desktop Kit (private build)
+name: gbOS86 + EarthOS Desktop Kit (private build)
 
 on:
   workflow_dispatch:
@@ -151,7 +151,7 @@ jobs:
           ./build.sh --standard -y
           ls -la dist/
 
-      - name: Download Experience UI Desktop Kit and apply.sh
+      - name: Download EarthOS Desktop Kit and apply.sh
         run: |
           set -eu
           mkdir -p kit tool
@@ -209,7 +209,7 @@ jobs:
           fi
           ( cd out && sha256sum -- * > SHA256SUMS && cat SHA256SUMS )
           {
-            echo "gbOS86 $GBOS_COMMIT (standard image) + Experience UI Desktop Kit $KIT_VERSION (apply.sh from $KIT_REF)."
+            echo "gbOS86 $GBOS_COMMIT (standard image) + EarthOS Desktop Kit $KIT_VERSION (apply.sh from $KIT_REF)."
             echo
             echo "PRIVATE: contains Google's proprietary OS; Google's terms apply. Do not share. Not tested on a device."
             echo
@@ -230,5 +230,5 @@ jobs:
             gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file notes.md
           else
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "gbOS86 + Experience UI Desktop Kit $KIT_VERSION ($TAG)" --notes-file notes.md out/*
+              --title "gbOS86 + EarthOS Desktop Kit $KIT_VERSION ($TAG)" --notes-file notes.md out/*
           fi

@@ -27,8 +27,8 @@ import com.experience.settings.ui.Hub
 import com.experience.settings.ui.pages.PageContent
 
 /**
- * Experience Settings hub. Also opened directly on a page by:
- * - [ACTION_ABOUT] (the ROM's patched AOSP Settings) -> About Experience UI,
+ * EarthOS Settings hub. Also opened directly on a page by:
+ * - [ACTION_ABOUT] (the ROM's patched AOSP Settings) -> About EarthOS,
  * - android.settings.SYSTEM_UPDATE_SETTINGS -> System updates,
  * - [EXTRA_PAGE] with a [Page] name.
  */

@@ -1,12 +1,12 @@
-# Experience UI Desktop Kit 1.0 (pre-release) - for your own gbOS86 build
+# EarthOS Desktop Kit 1.0 (pre-release) - for your own gbOS86 build
 
-An unofficial **Experience UI branding add-on** for a gbOS86 system you have built yourself.
+An unofficial **EarthOS branding add-on** for a gbOS86 system you have built yourself.
 [gbOS86](https://github.com/linuxkid473/gbos-x86) is a third-party project that boots Google's
 Googlebook OS (Android 17, SDK 37 desktop build) on ordinary x86 laptops; you build its image
 yourself with its own build script. The Desktop Kit is three things:
 
-- an ordinary **app**, Experience UI Desktop Kit (`ExperienceDesktopKit-1.0.apk`), that sets an
-  Experience wallpaper, a Material You accent colour and the device name, and can put them back;
+- an ordinary **app**, EarthOS Desktop Kit (`ExperienceDesktopKit-1.0.apk`), that sets an
+  EarthOS wallpaper, a Material You accent colour and the device name, and can put them back;
 - **`experience-desktop-kit-apply.sh`**, a script that copies the app onto a gbOS86 image you
   built, so gbOS86 installs it at first boot;
 - **`experience-desktop-kit-private-build.yml`**, a GitHub Actions template for building gbOS86
@@ -36,9 +36,9 @@ yourself with its own build script. The Desktop Kit is three things:
 
 Only user settings, the same ones the system's own Settings and Wallpaper & style pages change:
 
-- **Wallpaper**: a calm Experience gradient with the Experience mark, drawn on the device at its
+- **Wallpaper**: a calm EarthOS gradient with the EarthOS mark, drawn on the device at its
   screen size (home and lock screen). No Google or Chrome artwork is used.
-- **Accent colour**: one of six Experience preset colours (Indigo, Azure, Teal, Violet, Rose,
+- **Accent colour**: one of six EarthOS preset colours (Indigo, Azure, Teal, Violet, Rose,
   Coral) written to `Settings.Secure theme_customization_overlay_packages`, as the Wallpaper &
   style picker does. The JSON is merged: other keys are kept, and the previous value is saved for
   Reset.
@@ -114,7 +114,7 @@ needs root. With `--checkout` it also checks that your gbOS86 checkout is at the
 
 At first boot (`sys.boot_completed`) gbOS86's hook installs every `gbos/apps/*.apk` with
 `pm install -r` as an ordinary user app (again whenever the file's SHA-256 changes), so
-Experience UI Desktop Kit appears in the app list. Once installed it lives in `/data` and stays
+EarthOS Desktop Kit appears in the app list. Once installed it lives in `/data` and stays
 installed across gbOS86 updates; a gbOS86 update may delete the APK file from `gbos/apps/` (its
 updater removes unlisted files there), which does not uninstall the app. Run the script again on
 a new image if you want the file there.
@@ -138,7 +138,7 @@ which Android never gives an app on its own. Grant it once, from a computer:
 adb shell pm grant com.experience.desktopkit android.permission.WRITE_SECURE_SETTINGS
 ```
 
-or, with gbOS86's KernelSU, allow root for Experience UI Desktop Kit in the KernelSU manager and
+or, with gbOS86's KernelSU, allow root for EarthOS Desktop Kit in the KernelSU manager and
 press **Grant with root (KernelSU)** in the app. The app runs exactly one root command, that same
 `pm grant`; you can revoke root afterwards.
 

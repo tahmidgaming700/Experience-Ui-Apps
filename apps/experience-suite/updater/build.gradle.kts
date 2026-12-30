@@ -5,16 +5,16 @@ plugins {
 }
 
 /*
- * Experience Updater: a standalone, ordinary app (no system or privileged permissions, no
+ * EarthOS Updater: a standalone, ordinary app (no system or privileged permissions, no
  * platform signature) for the owner's Huawei Y9 2019 (JKM-LX2). It is not part of any phone ROM image.
- * Experience Desktop OS preinstalls it as a plain system app (desktop-os/apps.txt): there it runs in
+ * EarthOS S Desktop preinstalls it as a plain system app (desktop-os/apps.txt): there it runs in
  * its Desktop OS mode (com.experience.updater.desktop), detected by ro.experience.desktop.version.
  *
  * minSdk 30 is fixed (not the experience.minSdk property used by the ROM apps): the app needs the
  * Android 11 storage APIs (StorageVolume.getDirectory / getMediaStoreVolumeName,
  * MediaStore.getExternalVolumeNames) to save updates on the microSD card. It installs on Pixel
- * Experience 12.1 (API 32), 13 (33) and Android 14 (34). targetSdk stays 30 like every other
- * Experience module (set in the root build.gradle.kts).
+ * EarthOS 12.1 (API 32), 13 (33) and Android 14 (34). targetSdk stays 30 like every other
+ * EarthOS module (set in the root build.gradle.kts).
  *
  * Own version numbers: the updater is released on its own (experience-updater-<version>).
  */

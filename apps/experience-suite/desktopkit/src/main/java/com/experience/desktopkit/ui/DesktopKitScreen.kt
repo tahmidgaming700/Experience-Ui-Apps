@@ -149,10 +149,10 @@ private fun Header() {
             MarkImage(size = 76.dp)
             Spacer(Modifier.width(20.dp))
             Column(Modifier.weight(1f)) {
-                Text("Experience UI Desktop Kit", style = MaterialTheme.typography.headlineSmall)
+                Text("EarthOS Desktop Kit", style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Unofficial Experience UI branding for your own gbOS86 build. Not made by or affiliated with Google or gbOS86. Not tested on a device.",
+                    "Unofficial EarthOS branding for your own gbOS86 build. Not made by or affiliated with Google or gbOS86. Not tested on a device.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -215,7 +215,7 @@ private fun PermissionCard(state: UiState, actions: UiActions) {
         }
         Text(
             "or grant it with root. gbOS86 ships KernelSU: open the KernelSU manager, allow root (superuser) for " +
-                "Experience UI Desktop Kit, then press the button. The app runs exactly one root command, " +
+                "EarthOS Desktop Kit, then press the button. The app runs exactly one root command, " +
                 "\"${RootGrant.GRANT_COMMAND}\", and nothing else.",
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -244,18 +244,18 @@ private fun WallpaperCard(state: UiState, actions: UiActions) {
         ) {
             val preview = state.wallpaperPreview
             if (preview != null) {
-                Image(preview, contentDescription = "Experience wallpaper preview", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Image(preview, contentDescription = "EarthOS wallpaper preview", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
                 CircularProgressIndicator()
             }
         }
         Text(
-            "A calm Experience gradient with the Experience mark, drawn on this device" +
+            "A calm EarthOS gradient with the EarthOS mark, drawn on this device" +
                 (if (size != null) " at ${size.width} x ${size.height} pixels" else "") + " (the display size, at most 3840 x 2160).",
             style = MaterialTheme.typography.bodyMedium,
         )
         Button(onClick = actions.onApplyWallpaper, enabled = state.busy == null && state.wallpaperAllowed) {
-            BusyLabel(state.busy == Busy.WALLPAPER, "Apply Experience wallpaper")
+            BusyLabel(state.busy == Busy.WALLPAPER, "Apply EarthOS wallpaper")
         }
         Note(
             if (state.wallpaperAllowed) {
@@ -384,6 +384,6 @@ private fun AboutCard(state: UiState) {
             "Changes only the wallpaper, the Material You accent setting and the device name, and can reset them.",
             "Not tested on a device.",
         ).forEach { Text("\u2022 $it", style = MaterialTheme.typography.bodyMedium) }
-        Note("Experience UI Desktop Kit is an unofficial add-on. gbOS86 is a separate project with its own authors.")
+        Note("EarthOS Desktop Kit is an unofficial add-on. gbOS86 is a separate project with its own authors.")
     }
 }

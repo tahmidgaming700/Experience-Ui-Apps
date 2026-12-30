@@ -19,7 +19,7 @@ import com.experience.desktopos.system.SystemPanels
 import com.experience.design.theme.ExperienceTheme
 import kotlinx.coroutines.launch
 
-/** Experience Desktop settings, About Experience Desktop OS and the open-source licences. */
+/** EarthOS Desktop settings, About EarthOS S Desktop and the open-source licences. */
 class SettingsActivity : ComponentActivity() {
     private enum class Page { MAIN, ABOUT, LICENCES }
 
@@ -61,7 +61,7 @@ class SettingsActivity : ComponentActivity() {
         movePin = { id, i -> services.movePin(id, i) },
         resetPins = { services.resetPins(); toast("Pinned apps reset.") },
         restoreWallpaper = {
-            lifecycleScope.launch { toast(if (services.setup.setExperienceWallpaper()) "Experience wallpaper restored." else "The wallpaper could not be set.") }
+            lifecycleScope.launch { toast(if (services.setup.setExperienceWallpaper()) "EarthOS wallpaper restored." else "The wallpaper could not be set.") }
         },
         changeWallpaper = {
             runCatching { startActivity(Intent.createChooser(SystemPanels.setWallpaper, "Change wallpaper")) }

@@ -149,7 +149,7 @@ fun DonePage(vm: SetupViewModel) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.size(8.dp))
-                Text("Tap Finish to start using Experience UI.", style = MaterialTheme.typography.bodyLarge)
+                Text("Tap Finish to start using EarthOS.", style = MaterialTheme.typography.bodyLarge)
             }
         }
     }

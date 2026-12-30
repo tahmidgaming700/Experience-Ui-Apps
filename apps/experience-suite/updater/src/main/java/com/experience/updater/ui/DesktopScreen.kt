@@ -81,7 +81,7 @@ class DesktopUiActions(
     val onNotificationSettings: () -> Unit = {},
 )
 
-/** Experience Desktop OS mode: Desktop OS releases, the image download and the upgrade steps. */
+/** EarthOS S Desktop mode: Desktop OS releases, the image download and the upgrade steps. */
 @Composable
 fun DesktopUpdaterContent(state: DesktopUiState, actions: DesktopUiActions, startWithGuide: Boolean = false) {
     var guide by rememberSaveable { mutableStateOf(startWithGuide) }
@@ -90,7 +90,7 @@ fun DesktopUpdaterContent(state: DesktopUiState, actions: DesktopUiActions, star
         UpgradeGuide(state) { guide = false }
         return
     }
-    ExperienceScaffold(title = "Experience Updater") { padding ->
+    ExperienceScaffold(title = "EarthOS Updater") { padding ->
         Column(Modifier.verticalScroll(rememberScrollState())) {
             ScreenColumn(padding) {
                 ThisPc(state)
@@ -290,7 +290,7 @@ private fun DownloadArea(r: DesktopRelease, state: DesktopUiState, actions: Desk
 
 @Composable
 private fun AppsSection(apps: List<InstalledApp>) {
-    SectionHeader("Experience apps on this PC")
+    SectionHeader("EarthOS apps on this PC")
     apps.forEachIndexed { i, a ->
         GroupedRow(title = a.name, summary = a.version?.let { "Version $it" } ?: "Not installed", icon = Icons.Outlined.Apps, index = i, count = apps.size)
     }

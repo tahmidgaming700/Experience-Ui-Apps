@@ -89,7 +89,7 @@ class DeviceStore(
         val parsed = try {
             json.decodeFromString(DeviceExport.serializer(), text)
         } catch (e: Exception) {
-            throw IOException("This file is not an Experience Virtual OS device configuration.", e)
+            throw IOException("This file is not an EarthOS Virtual OS device configuration.", e)
         }
         if (parsed.format != DeviceExport.FORMAT) throw IOException("Unknown configuration format '${parsed.format}'.")
         if (parsed.version != 1) throw IOException("Configuration version ${parsed.version} is not supported.")

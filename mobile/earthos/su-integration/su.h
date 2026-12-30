@@ -42,13 +42,17 @@
 #define MAX_LOG_SIZE      (1024 * 1024)
 #define SU_MAX_CMD        4096
 
-/* Supported ROM targets (see *.conf and install-su.sh). */
+/* Supported ROM targets (see *.conf and install-su.sh).
+ * SU integrates into every EarthOS-supported ROM, not just the Pixel
+ * family: EarthOS Mobile and Altura OS Mobile are first-class targets. */
 enum su_rom {
     SU_ROM_UNKNOWN = 0,
     SU_ROM_PIXELOS12,
     SU_ROM_PIXELOS13,
     SU_ROM_PIXELEXPERIENCE12,
-    SU_ROM_PIXELEXPERIENCE13
+    SU_ROM_PIXELEXPERIENCE13,
+    SU_ROM_EARTHOS_MOBILE,
+    SU_ROM_ALTURA_MOBILE
 };
 
 struct su_request {

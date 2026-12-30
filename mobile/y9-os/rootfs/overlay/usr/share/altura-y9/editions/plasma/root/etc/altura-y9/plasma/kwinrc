@@ -1,0 +1,12 @@
+# Altura OS Mobile (Y9) — Plasma Mobile edition KWin defaults (activated by hooks/50-shell.sh
+# when ALTURA_EDITION=plasma). Phone geometry: 1080x2340 panel at scale ~3 (same as the Phosh
+# edition's /etc/phosh/phoc.ini). Not booted on a phone; values are a starting point.
+[Wayland]
+InputMethod=/usr/share/applications/com.github.maliit.keyboard.desktop
+
+[Xwayland]
+Scale=3
+
+[Compositing]
+Backend=OpenGL
+GLCore=false

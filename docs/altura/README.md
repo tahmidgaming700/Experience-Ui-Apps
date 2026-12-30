@@ -1,6 +1,6 @@
 # Altura OS
 
-Altura OS is a desktop operating system for 64-bit PCs in the Experience UI design language (frosted
+Altura OS is a desktop operating system for 64-bit PCs in the EarthOS design language (frosted
 glass, rounded shapes, soft gradients, dark by default). Version 1.1 is a **pre-release** for x86_64
 PCs. **It has not been tested on any real PC; only in QEMU virtual machines.**
 

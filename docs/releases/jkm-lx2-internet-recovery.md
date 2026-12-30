@@ -32,7 +32,7 @@ connected, the battery and the clock. The card lists:
   manifest's `boot_tested`; today every published build says *not boot-tested*), and says
   before anything happens whether installing it **keeps your data** or **erases the phone**:
   - *keeps data* only when the manifest says so and the installed system matches its
-    conditions (Android version, Experience UI or not);
+    conditions (Android version, EarthOS or not);
   - *erases the phone* (TWRP **Format Data**, the only safe wipe of this phone's encrypted
     `/data`) when the build needs it, when the installed system cannot be read, or when the
     manifest is in the older format that cannot say. You must type `ERASE` to go on.
@@ -42,7 +42,7 @@ connected, the battery and the clock. The card lists:
   installed Android version (a recovery is for phones that no longer start): those always
   erase the phone, and the details say that the app would not offer them. When the kernel
   partition does not hold the stock EMUI 9.1 kernel (PixelOS 14 replaces it), the details of
-  every Android 12/13 or Experience UI build warn to run **Repair kernel** first.
+  every Android 12/13 or EarthOS build warn to run **Repair kernel** first.
 - **Restore from backup**: TWRP's own Restore and Backup pages.
 - **Disk tools**: TWRP's Wipe, Format Data, advanced wipe / repair / change file system of
   single partitions, Mount, and **Partition info**, a read-only list of the partitions (size
@@ -296,7 +296,7 @@ partitions:
 
 ## Logo
 
-The updater screen shows the Experience logo (`twrp/inetrec/branding/logo.png`). The public
+The updater screen shows the EarthOS logo (`twrp/inetrec/branding/logo.png`). The public
 image always carries that file. For a **personal** copy with another logo (for example one you
 are allowed to use privately), replace that single picture in the downloaded image on your PC;
 do not redistribute the result:

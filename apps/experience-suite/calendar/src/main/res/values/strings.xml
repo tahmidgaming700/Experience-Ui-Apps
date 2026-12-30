@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Calendar</string>
-    <string name="local_calendar_name">Experience</string>
+    <string name="local_calendar_name">EarthOS</string>
     <string name="permission_title">Calendar access needed</string>
     <string name="permission_body">Calendar shows and edits the events stored on this device and in your synced accounts.</string>
     <string name="view_month">Month</string>

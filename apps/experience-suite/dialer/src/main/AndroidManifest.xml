@@ -27,7 +27,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Experience">
+        android:theme="@style/Theme.EarthOS">
 
         <!-- Main dialer UI. ACTION_DIAL with and without tel: data is required by the
              Android 11 DIALER role; VIEW tel:, CALL_BUTTON and VIEW of the call log

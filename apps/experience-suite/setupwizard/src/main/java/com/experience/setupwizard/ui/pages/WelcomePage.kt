@@ -130,7 +130,7 @@ private fun WelcomeHero(version: String) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Welcome to", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                "Experience UI",
+                "EarthOS",
                 style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp, fontWeight = FontWeight.SemiBold),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { heading() },

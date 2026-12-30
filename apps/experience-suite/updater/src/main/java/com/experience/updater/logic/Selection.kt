@@ -3,7 +3,7 @@ package com.experience.updater.logic
 /**
  * What is installed, as far as the updater can tell.
  *
- * [buildNumber] is known when the system says it (ro.experience.build.number on Experience UI),
+ * [buildNumber] is known when the system says it (ro.experience.build.number on EarthOS),
  * when the updater recorded installing it ([InstallRecords]), or when a manifest build carries
  * this system's ro.system.build.date.utc ([Selection.identify]). Pure Pixel Experience has no
  * build-number property of its own, hence the other two.
@@ -23,7 +23,7 @@ enum class OfferKind {
     /** Newer Android version. */
     Upgrade,
 
-    /** Same Android version, the other line (Experience UI <-> pure Pixel Experience). */
+    /** Same Android version, the other line (EarthOS <-> pure Pixel Experience). */
     Switch,
 
     /** Older Android version: needs a factory data reset. */
@@ -56,7 +56,7 @@ sealed interface CheckResult {
  * Build selection. Pure; unit-tested.
  *
  * For the chosen channel the updater keeps the builds that may be installed from the running
- * API level (schema 2 "requires.from_sdk"; schema 1 has no such list) and, on Experience UI, only
+ * API level (schema 2 "requires.from_sdk"; schema 1 has no such list) and, on EarthOS, only
  * those not marked "requires.experience_ui": false; classifies each against
  * the installed system and offers:
  *  1. the newest (highest sdk, then highest build number) Update / Upgrade / Switch;
@@ -77,7 +77,7 @@ object Selection {
     }
 
     /**
-     * [known] are extra builds (e.g. from the Pixel Experience manifest while the Experience UI
+     * [known] are extra builds (e.g. from the Pixel Experience manifest while the EarthOS
      * source is chosen) used only to recognise the installed build.
      */
     fun evaluate(manifest: Manifest, channel: String, device: Installed, known: List<OsBuild> = emptyList()): CheckResult {

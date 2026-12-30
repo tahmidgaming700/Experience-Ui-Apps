@@ -45,23 +45,23 @@ object PlayProtect {
 
     // --- Device identity disclosure ---------------------------------------------------
 
-    /** ro.experience.base of Experience UI 2.0 (Pixel Experience 12.1). 1.x images set a human-readable label instead. */
+    /** ro.experience.base of EarthOS 2.0 (Pixel Experience 12.1). 1.x images set a human-readable label instead. */
     const val BASE_PE12 = "pe12"
 
     /** The closing note on 1.x (LineageOS base): nothing in the image changes the device's identity. */
     const val IDENTITY_NOTE =
-        "Experience UI doesn't disguise this device as another model or change its security patch level; it only helps you " +
+        "EarthOS doesn't disguise this device as another model or change its security patch level; it only helps you " +
             "register it with Google. Registering doesn't change Play Integrity results, so apps that check them may still refuse to run."
 
     /**
-     * The closing note on 2.0. The Pixel Experience base (upstream, not Experience UI) contains
+     * The closing note on 2.0. The Pixel Experience base (upstream, not EarthOS) contains
      * PixelPropsUtils, which reports a Pixel identity to Google Play services, Play Store and some
      * Google apps and blocks hardware key attestation for SafetyNet / Play Integrity, so the 1.x
      * sentence would be false there.
      */
     const val IDENTITY_NOTE_PE12 =
         "The Pixel Experience base of this build reports a Pixel device identity to Google Play services, Play Store and " +
-            "some Google apps, and limits key attestation for SafetyNet/Play Integrity. Experience UI doesn't add or change " +
+            "some Google apps, and limits key attestation for SafetyNet/Play Integrity. EarthOS doesn't add or change " +
             "this, and doesn't change the security patch level; it only helps you register this device with Google. " +
             "Registering doesn't change Play Integrity results, so apps that check them may still refuse to run."
 

@@ -2,7 +2,7 @@ package com.experience.updater.logic
 
 /**
  * Paths as the phone's recovery (ExperienceTWRP) sees them, and the OpenRecoveryScript used by
- * "Install automatically". Pure; unit-tested. Adapted from Experience Settings' OpenRecovery.
+ * "Install automatically". Pure; unit-tested. Adapted from EarthOS Settings' OpenRecovery.
  *
  * The JKM-LX2's TWRP cannot decrypt Huawei's file-based encryption, so it can't read internal
  * storage at all: updates must be on the microSD card, which TWRP mounts as /external_sd (its
@@ -54,7 +54,7 @@ object RecoveryPaths {
     /**
      * Root shell script: checks the zip at its Android path, writes /cache/recovery/openrecoveryscript
      * (or /data/cache/recovery on a phone without a /cache partition) and reboots to recovery.
-     * Each step prints a marker so a failure can be reported. As in Experience Settings, the misc
+     * Each step prints a marker so a failure can be reported. As in EarthOS Settings, the misc
      * partition node is relabelled first: Huawei Kirin vendors leave it labelled block_device and
      * init may then refuse "reboot recovery".
      */

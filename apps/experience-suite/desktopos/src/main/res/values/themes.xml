@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The desktop: the system wallpaper shows through (windowShowWallpaper). -->
-    <style name="Theme.ExperienceDesktop.Home" parent="Theme.Experience.Wallpaper">
+    <style name="Theme.ExperienceDesktop.Home" parent="Theme.EarthOS.Wallpaper">
         <item name="android:windowNoTitle">true</item>
     </style>
 
     <!-- Start menu and tray flyouts: a transparent full-screen window over the open windows. -->
-    <style name="Theme.ExperienceDesktop.Flyout" parent="Theme.Experience">
+    <style name="Theme.ExperienceDesktop.Flyout" parent="Theme.EarthOS">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowNoTitle">true</item>

@@ -14,7 +14,7 @@ import com.experience.launcher.ui.LauncherRoot
 
 /**
  * The HOME activity (singleTask, stateNotNeeded). The wallpaper shows through the
- * transparent window (Theme.Experience.Wallpaper), so the system bars always use
+ * transparent window (Theme.EarthOS.Wallpaper), so the system bars always use
  * light icons regardless of the light/dark theme.
  */
 class LauncherActivity : ComponentActivity() {

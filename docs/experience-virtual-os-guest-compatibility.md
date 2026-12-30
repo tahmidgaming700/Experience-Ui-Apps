@@ -1,4 +1,4 @@
-# Experience Virtual OS — guest compatibility and implementation matrix
+# EarthOS Virtual OS — guest compatibility and implementation matrix
 
 Last verified: 2026-11-14. Every "verified" entry below was actually executed; the evidence
 files are in [`docs/evidence/`](evidence/). Nothing here was tested on a physical phone yet —

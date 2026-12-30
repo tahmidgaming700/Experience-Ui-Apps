@@ -111,7 +111,7 @@ fun SettingsScreen(vm: AppViewModel, padding: PaddingValues, restartSetup: () ->
                 Notice(host.accelerationDetail, Tone.INFO)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Experience Virtual OS diagnostics").putExtra(Intent.EXTRA_TEXT, vm.diagnosticsReport())
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "EarthOS Virtual OS diagnostics").putExtra(Intent.EXTRA_TEXT, vm.diagnosticsReport())
                         context.startActivity(Intent.createChooser(send, "Share diagnostics"))
                     }) { Text("Share report") }
                     TextButton(onClick = { vm.refreshAll() }) { Text("Re-check") }
@@ -139,7 +139,7 @@ fun SettingsScreen(vm: AppViewModel, padding: PaddingValues, restartSetup: () ->
 
         item {
             SectionCard(eyebrow = "About") {
-                Text("Experience Virtual OS runs QEMU (GPL-2.0) inside an Ubuntu userspace under PRoot (GPL-2.0, Termux build). Android system images are downloaded from Google under the Android SDK licence. Source and build scripts: github.com/tahmidgaming700/Experience-Ui-Apps.", style = MaterialTheme.typography.bodySmall)
+                Text("EarthOS Virtual OS runs QEMU (GPL-2.0) inside an Ubuntu userspace under PRoot (GPL-2.0, Termux build). Android system images are downloaded from Google under the Android SDK licence. Source and build scripts: github.com/tahmidgaming700/Experience-Ui-Apps.", style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = restartSetup) { Text("Run setup again") }
             }
         }

@@ -7,21 +7,21 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
-/** Desktop settings (Experience Desktop settings screen). */
+/** Desktop settings (EarthOS Desktop settings screen). */
 data class DesktopSettings(
     val taskbarPosition: TaskbarPosition = TaskbarPosition.BOTTOM,
     /** Open apps in a window that fills the desktop (above the taskbar) instead of a smaller one. */
     val openMaximized: Boolean = false,
     /** 24-hour clock; null = follow the system setting. */
     val clock24h: Boolean? = null,
-    /** Accent seed (ARGB) shared with the Experience apps; null = the system accent. */
+    /** Accent seed (ARGB) shared with the EarthOS apps; null = the system accent. */
     val accentSeed: Int? = null,
     /** A lone Meta (logo) key press opens Start. */
     val metaKeyOpensStart: Boolean = true,
     val showDesktopIcons: Boolean = true,
 )
 
-/** Accents offered in the settings (the Experience accent seeds, M3 tone 40). */
+/** Accents offered in the settings (the EarthOS accent seeds, M3 tone 40). */
 object Accents {
     data class Accent(val name: String, val seed: Int)
 
@@ -94,7 +94,7 @@ object NotificationCount {
     }
 }
 
-/** About Experience Desktop OS. */
+/** About EarthOS S Desktop. */
 object AboutInfo {
     const val BASE = "BlissOS 16.9.7 FOSS (Android 13)"
     /** GPL source pins; they must equal desktop-os/base.lock (tests/desktopos/test_shell_app.py checks it). */
@@ -109,14 +109,14 @@ object AboutInfo {
     data class Licence(val name: String, val licence: String, val note: String)
 
     val LICENCES: List<Licence> = listOf(
-        Licence("Experience Desktop (this shell) and the Experience apps", "Apache License 2.0", "Source: the Experience-Ui-Apps repository (apps/experience-suite)."),
-        Licence("BlissOS 16.9.7 FOSS", "Apache License 2.0 (and the licences of its components)", "The base system. BlissOS is a project of BlissLabs; Experience Desktop OS is not made or endorsed by BlissLabs."),
+        Licence("EarthOS Desktop (this shell) and the EarthOS apps", "Apache License 2.0", "Source: the Experience-Ui-Apps repository (apps/experience-suite)."),
+        Licence("BlissOS 16.9.7 FOSS", "Apache License 2.0 (and the licences of its components)", "The base system. BlissOS is a project of BlissLabs; EarthOS S Desktop is not made or endorsed by BlissLabs."),
         Licence("Android Open Source Project 13", "Apache License 2.0", "The framework, system apps and libraries; NOTICE files are kept in the system image."),
         Licence("Linux kernel 6.1", "GNU General Public License v2.0", "Source: $KERNEL_SOURCE. Pinned in desktop-os/base.lock."),
         Licence("KernelSU (built into the kernel)", "GNU General Public License v2.0 (kernel part)", "Source: $KERNELSU_SOURCE."),
         Licence("Initrd and installer", "GNU General Public License (as stated in each file)", "Source: $INSTALLER_SOURCE. The modified initrd script is in desktop-os/ of the Experience-Ui-Apps repository."),
-        Licence("Jetpack Compose, AndroidX, Material Components", "Apache License 2.0", "Libraries used by the Experience apps."),
-        Licence("Kotlin standard library and coroutines", "Apache License 2.0", "Libraries used by the Experience apps."),
-        Licence("Poppins typeface", "SIL Open Font License 1.1", "Display font of the Experience apps."),
+        Licence("Jetpack Compose, AndroidX, Material Components", "Apache License 2.0", "Libraries used by the EarthOS apps."),
+        Licence("Kotlin standard library and coroutines", "Apache License 2.0", "Libraries used by the EarthOS apps."),
+        Licence("Poppins typeface", "SIL Open Font License 1.1", "Display font of the EarthOS apps."),
     )
 }

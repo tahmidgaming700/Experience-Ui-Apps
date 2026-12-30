@@ -8,7 +8,7 @@ import android.widget.Toast
 
 /**
  * "System update" in Android TV Settings resolves here (priority 2, above the treble
- * updater and GMS) and is forwarded to Experience Settings > System updates. The manifest
+ * updater and GMS) and is forwarded to EarthOS Settings > System updates. The manifest
  * is chosen there, in one place (Updater.manifestUrl -> UpdateLogic.selectManifestUrl):
  * ro.experience.updater.uri on the TV GSI, else the TV manifest on any television
  * (leanback or the television UI mode). This activity does not pick a manifest of its own.
@@ -21,7 +21,7 @@ class SystemUpdatesActivity : Activity() {
         try {
             startActivity(forward)
         } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, "Experience Settings is not installed", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "EarthOS Settings is not installed", Toast.LENGTH_LONG).show()
         }
         finish()
     }

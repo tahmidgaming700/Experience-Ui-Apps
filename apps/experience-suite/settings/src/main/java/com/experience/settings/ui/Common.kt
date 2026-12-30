@@ -319,7 +319,7 @@ object SystemSettings {
     fun hasSecureWrite(context: Context): Boolean =
         context.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
-    const val NEEDS_SYSTEM = "Requires the Experience UI system installation"
+    const val NEEDS_SYSTEM = "Requires the EarthOS system installation"
 }
 
 @Composable

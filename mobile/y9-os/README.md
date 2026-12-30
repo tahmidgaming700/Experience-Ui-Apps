@@ -4,6 +4,24 @@ Experimental. **Not tested on any phone.** Built and tested only in QEMU virtual
 GitHub Actions. User documentation is in [docs/y9-os/](../../docs/y9-os/README.md); the release
 notes are [docs/releases/altura-os-y9-1.0.md](../../docs/releases/altura-os-y9-1.0.md).
 
+## Editions
+
+Version 1.0 ships in **two editions** that share one base (kernel, initramfs, the Android/Halium
+container, the Droidian base) and differ only in the mobile shell:
+
+| edition | shell | compositor | keyboard | package delta |
+|---|---|---|---|---|
+| **Phosh** (default) | GTK4 altura-shell on phosh/phoc (upstream phosh selectable) | phoc | squeekboard | `rootfs/packages-phosh.txt` |
+| **Plasma Mobile** | KDE Plasma Mobile (plasmashell mobile) | KWin | Maliit | `rootfs/packages-plasma.txt` |
+
+The edition is chosen at rootfs-build time with `ALTURA_EDITION=phosh|plasma`;
+`rootfs/hooks/50-shell.sh` records it in `/etc/altura-y9/edition` and activates the staged overlay.
+The build installs `rootfs/packages-base.txt` plus the edition delta, where `base ∪ packages-phosh
+== packages.txt`. The session launcher (`/usr/libexec/altura-y9/session`) starts the matching shell;
+the installer flashes a per-edition `rootfs.img` and records the edition in `manifest.json`. Both
+editions are QEMU/structure-validated only — neither has been booted on a phone. Descriptors are in
+`rootfs/editions/{phosh,plasma}.conf`.
+
 This directory holds the phone-specific inputs. Generic shell code stays in `altura/shell/`
 (no device names there).
 

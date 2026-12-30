@@ -5,8 +5,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * Root shell access through whichever `su` the device has. Experience UI arm64_bgS images
- * (1.x, LineageOS 18.1) and Experience UI 2.0 (Pixel Experience 12.1) both include phh-su;
+ * Root shell access through whichever `su` the device has. EarthOS arm64_bgS images
+ * (1.x, LineageOS 18.1) and EarthOS 2.0 (Pixel Experience 12.1) both include phh-su;
  * 2.0 also ships phh's Superuser app, 1.x needs it installed. phh-su asks the Superuser app
  * to grant the request; without that app, requests from apps are denied. Magisk's su is
  * still used when a device has it instead.
@@ -39,7 +39,7 @@ object Root {
         candidates.map(::File).firstOrNull(usable)?.path
             ?: path?.split(':')?.filter { it.isNotBlank() }?.map { File(it, "su") }?.firstOrNull(usable)?.path
 
-    /** ro.experience.su of Experience UI 2.0: phh-su and phh's Superuser app are in the image. */
+    /** ro.experience.su of EarthOS 2.0: phh-su and phh's Superuser app are in the image. */
     const val SU_PHH = "phh"
 
     /**
@@ -51,7 +51,7 @@ object Root {
 
     /** 1.x arm64_bgS: phh's su is in the image, its Superuser app is not. */
     const val HELP_INSTALL_APP =
-        "Experience UI arm64_bgS includes phh's su. Apps only get root once phh's Superuser app is installed:\n" +
+        "EarthOS arm64_bgS includes phh's su. Apps only get root once phh's Superuser app is installed:\n" +
             "1. Install \"Phh's SuperUser\" (package me.phh.superuser) from F-Droid or IzzyOnDroid.\n" +
             "2. Open it once.\n" +
             "3. Come back here and tap Try again, then Allow on the root prompt.\n" +
@@ -60,12 +60,12 @@ object Root {
 
     /** 2.0: phh-su and phh's Superuser app are both in the image; no Magisk. */
     const val HELP_BUILT_IN =
-        "Experience UI 2.0 includes phh's su and phh's Superuser app, so there is nothing to install. " +
+        "EarthOS 2.0 includes phh's su and phh's Superuser app, so there is nothing to install. " +
             "Magisk isn't included and isn't needed.\n" +
             "1. Tap Try again, then Allow on the Superuser root prompt. Android may first say Superuser was built for an " +
             "older version of Android; continue.\n" +
             "2. If no prompt appears, open Superuser from the app list once, then come back and tap Try again.\n" +
-            "If there is no su at all, root was removed; reinstall the Experience UI 2.0 zip or image to get it back. " +
+            "If there is no su at all, root was removed; reinstall the EarthOS 2.0 zip or image to get it back. " +
             "Don't install Magisk on top of phh-su: they don't work together."
 
     /** Which root provider [findSu] found, for messages. */

@@ -1,4 +1,4 @@
-Experience UI 1.0.2 for Samsung Galaxy Tab S 10.5 (chagalllte / SM-T805)
+EarthOS 1.0.2 for Samsung Galaxy Tab S 10.5 (chagalllte / SM-T805)
 =====================================================================
 File: ExperienceUI-1.0.2-chagalllte.zip
 Build: EXP1.0.2.<build id>.userdebug (exact number in repack-manifest.json)   Edition: Vanilla (no Google apps)
@@ -7,20 +7,20 @@ Android 11 (SDK 30), 32-bit ARM. NOT boot-tested by me - your tablet is the firs
 What this is
 ------------
 Your own unofficial LineageOS 18.1 build for chagalllte (lineage-18.1-20221230),
-with Experience UI added: the 14 Experience apps, Experience overlays (rounded
+with EarthOS added: the 14 EarthOS apps, EarthOS overlays (rounded
 Material 3 Expressive look, 9 accent colours), boot animation, wallpapers and
 sounds. It is signed with the SAME AOSP test key as that LineageOS build, using the
 proper recovery whole-file signature, so LineageOS recovery and TWRP both accept it.
 The device identity stays SM-T805; the security patch level (2022-12-05) and the
 LineageOS version are unchanged.
 
-Replaced by Experience apps: LineageOS Setup Wizard, Dialer, Contacts, Clock,
+Replaced by EarthOS apps: LineageOS Setup Wizard, Dialer, Contacts, Clock,
 Calendar, Calculator, Gallery, Camera. Kept: LineageOS Messaging (it has MMS;
-Experience Messages is SMS-only and is also installed), Jelly browser, Eleven music,
-Recorder, and Trebuchet (recent-apps/gestures). Experience Launcher is added - pick it
+EarthOS Messages is SMS-only and is also installed), Jelly browser, Eleven music,
+Recorder, and Trebuchet (recent-apps/gestures). EarthOS Launcher is added - pick it
 as Home in the Setup Wizard or in Settings > Apps > Default apps.
 
-Already on Experience UI 1.0.1?
+Already on EarthOS 1.0.1?
 -------------------------------
 1.0.2 only updates the Setup Wizard (a Google sign-in step that stays hidden on this
 Vanilla build). Flashing the full zip from recovery without wiping data updates in place.
@@ -35,7 +35,7 @@ This is a clean flash of system+boot. BACK UP first.
          clean is safest for a first try.)
   4. Install / Apply update > from this zip (adb sideload or from internal/SD):
        adb sideload ExperienceUI-1.0.2-chagalllte.zip
-  5. Reboot. First boot takes a few minutes; the Experience Setup Wizard runs.
+  5. Reboot. First boot takes a few minutes; the EarthOS Setup Wizard runs.
 
 Notes / honesty
 ---------------

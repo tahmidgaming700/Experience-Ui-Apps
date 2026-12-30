@@ -6,7 +6,7 @@ import java.util.Locale
 
 /**
  * Read-only [SystemSetup] for "Setup preview": lets the wizard be walked through on a
- * device that is already set up (e.g. a phone that is not running Experience UI)
+ * device that is already set up (e.g. a phone that is not running EarthOS)
  * without changing anything. Every read comes from the real system; every change is
  * accepted and ignored, and the device always reports itself as not yet provisioned.
  * Google sign-in is not started either: it would add a real account to the device.

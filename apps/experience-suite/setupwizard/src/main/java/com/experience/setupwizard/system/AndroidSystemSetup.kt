@@ -36,7 +36,7 @@ import java.util.function.Consumer
 import kotlin.coroutines.resume
 
 /**
- * Production [SystemSetup]. Inside Experience UI the wizard is a platform-signed
+ * Production [SystemSetup]. Inside EarthOS the wizard is a platform-signed
  * priv-app, so the hidden APIs used here (reached by reflection; platform-signed apps
  * are exempt from hidden-API restrictions) and the signature|privileged permissions
  * are available. Anywhere else each call fails with a readable [SetupException].

@@ -21,7 +21,7 @@ data class OverlayEntry(
  * Android 11 has no public theming API; AOSP's ThemePicker and Settings switch
  * accent colour, icon shape, font and navigation mode by enabling one overlay per
  * "category" with setEnabledExclusiveInCategory. That requires
- * CHANGE_OVERLAY_PACKAGES (signature|privileged), which Experience Settings holds as a
+ * CHANGE_OVERLAY_PACKAGES (signature|privileged), which EarthOS Settings holds as a
  * platform-signed priv-app. Everywhere else every call fails and returns
  * false/empty, so the UI hides or disables those controls.
  */

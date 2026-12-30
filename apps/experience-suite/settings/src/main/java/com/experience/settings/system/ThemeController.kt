@@ -7,8 +7,8 @@ import com.experience.design.theme.ExperienceColors
 import com.experience.design.theme.ExperienceThemeSettings
 
 /**
- * Writes the system-wide Experience theme (Settings.Secure keys read by every
- * Experience app through ExperienceThemeSettings) and keeps the framework/SystemUI
+ * Writes the system-wide EarthOS theme (Settings.Secure keys read by every
+ * EarthOS app through ExperienceThemeSettings) and keeps the framework/SystemUI
  * accent overlay in step, so system UI matches the apps.
  */
 class ThemeController(private val context: Context) {
@@ -20,7 +20,7 @@ class ThemeController(private val context: Context) {
     companion object {
         /** Curated seed colours offered in Style & wallpaper. */
         val PALETTE = listOf(
-            Swatch("Experience indigo", ExperienceColors.BRAND_SEED),
+            Swatch("EarthOS indigo", ExperienceColors.BRAND_SEED),
             Swatch("Ocean", 0xFF0061A4.toInt()),
             Swatch("Teal", 0xFF006A6A.toInt()),
             Swatch("Forest", 0xFF386A20.toInt()),

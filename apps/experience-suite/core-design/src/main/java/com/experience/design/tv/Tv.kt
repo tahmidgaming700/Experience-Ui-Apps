@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 /**
- * Android TV (10-foot UI) support shared by every Experience app.
+ * Android TV (10-foot UI) support shared by every EarthOS app.
  *
  * Everything here is a no-op unless the app runs on a television, so phone and tablet
  * behaviour is unchanged. On TV: visible focus (ring, glow, slight scale), overscan-safe

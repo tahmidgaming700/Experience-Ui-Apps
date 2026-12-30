@@ -6,7 +6,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * Geometry of the Experience mark: four tonal shapes (circle, squircle, scalloped cookie, soft
+ * Geometry of the EarthOS mark: four tonal shapes (circle, squircle, scalloped cookie, soft
  * flower) in a 2x2 cluster. Same shapes, colours and proportions as the repository's renderers
  * (scripts/twrp/skin.py draw_mark, scripts/rom/generate-assets.py MARK / shape_points), so the app
  * draws the mark in code and ships no image.

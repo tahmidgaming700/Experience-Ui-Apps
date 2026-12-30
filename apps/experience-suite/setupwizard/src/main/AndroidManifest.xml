@@ -28,7 +28,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Experience">
+        android:theme="@style/Theme.EarthOS">
         <!--
             First-boot HOME activity. priority=5 makes it win over the launcher until it
             disables itself when setup completes (or immediately if already provisioned).

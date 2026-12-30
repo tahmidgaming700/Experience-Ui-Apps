@@ -34,7 +34,7 @@ class SetupFlowTest {
         assertEquals(SetupPage.GOOGLE_ACCOUNT, google.next(SetupPage.WIFI))
         assertEquals(SetupPage.DATE_TIME, google.next(SetupPage.GOOGLE_ACCOUNT))
         assertEquals(SetupPage.WIFI, google.previous(SetupPage.GOOGLE_ACCOUNT))
-        // Before every Experience personalisation step.
+        // Before every EarthOS personalisation step.
         val i = google.pages.indexOf(SetupPage.GOOGLE_ACCOUNT)
         listOf(SetupPage.DATE_TIME, SetupPage.PRIVACY, SetupPage.COPY_DATA, SetupPage.ACCOUNTS, SetupPage.NAVIGATION)
             .forEach { assertTrue(it.name, google.pages.indexOf(it) > i) }

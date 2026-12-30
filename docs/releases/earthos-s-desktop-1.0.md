@@ -8,7 +8,7 @@
 ## What's new
 
 EarthOS S Desktop 1.0 is the first release under the EarthOS S brand
-(formerly Experience Desktop OS). Built on Android 13 with the BlissOS
+(formerly EarthOS S Desktop). Built on Android 13 with the BlissOS
 FOSS base, it ships as a bootable ISO for x86_64 PCs.
 
 ### Harmony Boot (custom bootloader)
@@ -22,7 +22,7 @@ Replaces GRUB with our own UEFI bootloader:
 
 ### Root updater integration
 
-The Experience Updater app now uses KernelSU (built into the BlissOS
+The EarthOS Updater app now uses KernelSU (built into the BlissOS
 kernel) to apply system updates directly:
 - No USB stick needed for updates
 - Automatic backup before applying
@@ -32,8 +32,8 @@ kernel) to apply system updates directly:
 ### Included apps
 
 - EarthOS Desktop Shell (Wayland/labwc compositor, panel, start menu)
-- Experience Files, Notes, Calculator, Calendar, Clock, Gallery, Converter
-- Experience Updater (with root update support)
+- EarthOS Files, Notes, Calculator, Calendar, Clock, Gallery, Converter
+- EarthOS Updater (with root update support)
 
 ### Altura OS integration
 

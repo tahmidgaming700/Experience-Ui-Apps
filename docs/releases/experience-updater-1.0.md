@@ -1,9 +1,9 @@
-# Experience Updater 1.0 (pre-release) - for the Huawei Y9 2019 (JKM-LX2)
+# EarthOS Updater 1.0 (pre-release) - for the Huawei Y9 2019 (JKM-LX2)
 
 A small, standalone **updater app** for one phone: the repository owner's Huawei Y9 2019
 (JKM-LX2). It is an ordinary app you install yourself (`ExperienceUpdater-1.0.apk`). It does not
 need root or any system permission, and it is not part of any ROM image. It works on Pixel
-Experience 12.1 (Android 12L), Pixel Experience 13 (Android 13) and Android 14.
+EarthOS 12.1 (Android 12L), Pixel Experience 13 (Android 13) and Android 14.
 
 > **Read this first**
 > - **This app has not been tested on a phone.** It was built and unit-tested on a computer only.
@@ -20,7 +20,7 @@ Experience 12.1 (Android 12L), Pixel Experience 13 (Android 13) and Android 14.
 
 | File | What it is |
 |---|---|
-| `ExperienceUpdater-1.0.apk` | The app (package `com.experience.updater`, minSdk 30, targetSdk 30 like the other Experience apps). |
+| `ExperienceUpdater-1.0.apk` | The app (package `com.experience.updater`, minSdk 30, targetSdk 30 like the other EarthOS apps). |
 | `SHA256SUMS` | Checksum of the APK. |
 
 ## What it does
@@ -28,15 +28,15 @@ Experience 12.1 (Android 12L), Pixel Experience 13 (Android 13) and Android 14.
 The main screen shows **this phone** (Android version, system, build, and the installed build
 when the updater can tell), the **update source** and its **channel**, and **Check for updates**.
 
-- **Source: Pixel Experience** (the default, except on Experience UI, where the default is
-  Experience UI). Reads
+- **Source: Pixel Experience** (the default, except on EarthOS, where the default is
+  EarthOS). Reads
   `https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download/ota/pixel-experience-jkm-lx2.json`,
   a new manifest (schema 2) that lists a sequence of builds per channel (Pixel Experience 12.1,
   13, ...), each with the Android versions it installs from (`requires.from_sdk`) and whether it
   keeps or erases data. A build marked `"requires": {"experience_ui": false}` (Pixel
-  Experience 13 and the Android 14 build) is never offered to a phone running Experience UI.
+  EarthOS 13 and the Android 14 build) is never offered to a phone running EarthOS.
 - **Beta channel** switch: on = the beta channel of the current source, off = stable.
-- **Switch to Experience UI** / **Switch to Pixel Experience**: changes the source. Experience UI
+- **Switch to EarthOS** / **Switch to Pixel Experience**: changes the source. EarthOS
   reads the existing `experience-ui-12-jkm-lx2.json` (or `experience-ui-11-jkm-lx2.json` on
   Android 11), stable or beta.
 
@@ -46,7 +46,7 @@ build-number property, so the updater recognises the installed build by the syst
 (`ro.system.build.date.utc`, recorded in the manifest) and by its own record of what it
 downloaded, so a build is not offered again once it is installed.
 
-**Going back to Experience UI 2.0 (Android 12L) from Android 13 or 14 is a downgrade**: the
+**Going back to EarthOS 2.0 (Android 12L) from Android 13 or 14 is a downgrade**: the
 updater says so in red and adds the **Factory data reset** step, which erases the phone's
 internal storage, apps and accounts (not the microSD card). Builds marked `"data": "erase"` get
 the same warning.
@@ -79,7 +79,7 @@ Without root (pure Pixel Experience has none), the app shows the steps:
    are shown instead).
 6. **Reboot system now**.
 
-If an `su` binary is present (Experience UI 2.0 includes phh-su), **Install automatically (root)**
+If an `su` binary is present (EarthOS 2.0 includes phh-su), **Install automatically (root)**
 asks for root, checks the file's SHA-256 again, writes the OpenRecoveryScript
 `install /external_sd/Download/ExperienceUpdates/<file>` to `/cache/recovery/openrecoveryscript`
 and restarts into recovery. It never wipes anything itself. If the restart does not happen, the
@@ -109,7 +109,7 @@ Android installs a new version of an app only over one signed with the same key.
   says so below, but only when the workflow is run with `allow_one_off_key` set; otherwise a
   publish without the secrets fails. Setting only some of the three secrets always fails. If the
   release already holds the APK, a new one must be signed with the same certificate or the
-  workflow refuses to replace it. A later version cannot be installed over it: uninstall Experience Updater first.
+  workflow refuses to replace it. A later version cannot be installed over it: uninstall EarthOS Updater first.
   No keystore is ever stored in this public repository or attached to a release, because anyone
   holding it could sign an "update" that installs over this app and takes over its data and any
   root permission granted to it.

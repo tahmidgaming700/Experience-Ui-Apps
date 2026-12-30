@@ -37,7 +37,7 @@ class UiSmokeTest {
         compose.onNodeWithText("Install the runtime").assertIsDisplayed()
         compose.onNodeWithText("Next").performClick()
         compose.onNodeWithText("Stay informed").assertIsDisplayed()
-        compose.onNodeWithText("Start using Experience Virtual OS").performClick()
+        compose.onNodeWithText("Start using EarthOS Virtual OS").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Runtime not installed").assertIsDisplayed()
         val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("settings", Context.MODE_PRIVATE)

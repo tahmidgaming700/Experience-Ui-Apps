@@ -24,7 +24,7 @@ import com.experience.tvlauncher.model.TvApp
 import com.experience.tvlauncher.ui.HomeActions
 import com.experience.tvlauncher.ui.HomeScreen
 
-/** The Experience TV Home (HOME activity). */
+/** The EarthOS TV Home (HOME activity). */
 class HomeActivity : ComponentActivity(), HomeActions {
     private val vm: HomeViewModel by viewModels()
     private val homeSignal = mutableIntStateOf(0)

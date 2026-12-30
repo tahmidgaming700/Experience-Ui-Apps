@@ -1,4 +1,4 @@
-# Experience Virtual OS runtime releases
+# EarthOS Virtual OS runtime releases
 
 The runtime is distributed separately from the APK as a GitHub Release asset set:
 
