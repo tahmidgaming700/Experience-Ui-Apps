@@ -1,0 +1,86 @@
+name: EarthOS S Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. earthos-s-1.0)"
+        required: true
+        type: string
+      title:
+        description: "Release title"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark as pre-release"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Run tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install pytest
+
+      - name: Run full test suite
+        run: python -m pytest tests/ -q --tb=short
+
+  release:
+    name: Create release
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Package APK
+        run: |
+          mkdir -p release-assets
+          cp mobile/y9-root-helper/Y9RootHelper.apk release-assets/ 2>/dev/null || true
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BODY="## ${{ inputs.title }}
+
+          **Manufacturer:** Harmony | **Base:** Android 13 (API 33) | **Security Patch:** 2022-08-01
+
+          ### Components
+          - **Harmony Boot** — Custom UEFI bootloader replacing GRUB
+          - **Harmony Recovery** — Custom Android recovery (not TWRP)
+          - **Dual-Boot System** — Flashable ZIP for Android + EarthOS
+          - **SU Integration** — Custom su binary for PixelOS 12/13
+          - **EarthOS S Desktop** — KernelSU root updater, full rebrand
+          - **Y9 Temporary Rooter APK** — Root exploit tester (935 KB)
+          - **Security Patches** — 29 monthly patches tracked (2022-08 to 2024-12)
+
+          ### Test Results
+          Full test suite passed before release."
+
+          ARGS=(
+            "${{ inputs.tag }}"
+            --title "${{ inputs.title }}"
+            --notes "$BODY"
+            --target "${{ github.sha }}"
+          )
+
+          if [ "${{ inputs.prerelease }}" = "true" ]; then
+            ARGS+=(--prerelease)
+          fi
+
+          for f in release-assets/*; do
+            [ -f "$f" ] && ARGS+=("$f")
+          done
+
+          gh release create "${ARGS[@]}"
