@@ -161,6 +161,10 @@ jobs:
         if: ${{ inputs.su }}
         run: |
           set -euo pipefail
+          # Unshare the fitted ext4 image's read-only shared blocks before add-phh-su
+          # (e2fsck returns 1 when it makes changes; image size stays PARTITION_BYTES).
+          e2fsck -fy -E unshare_blocks "$WORK/out/system.img" && rc=0 || rc=$?
+          [ "$rc" -le 2 ] || { echo "::error::unshare_blocks e2fsck failed (rc=$rc)"; exit 1; }
           python3 -I scripts/gsi/add-phh-su.py apply --image "$WORK/out/system.img" \
             --repack-manifest "$WORK/out/repack-manifest.json"
           python3 -I scripts/gsi/add-phh-su.py verify --image "$WORK/out/system.img"
