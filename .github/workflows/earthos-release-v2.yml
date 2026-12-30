@@ -117,12 +117,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Create release
+      - name: Build stub flashable package
+        run: bash scripts/rom/build_earthos.sh --patch-level 2022-08-01 --out out
+      - name: Publish / attach
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="earthos-s-2.0"
-          if gh release view "$TAG" >/dev/null 2>&1; then echo "exists, skip"; exit 0; fi
           BODY="## EarthOS S 2.0 (Mobile)
 
           Android 13 mobile ROM, **based on PixelOS**, under the **Harmony** manufacturer brand.
@@ -131,9 +132,19 @@ jobs:
           - Root via the EarthOS SU integration; custom Harmony Recovery
           - Flashable-package build via scripts/rom/build_earthos.sh
 
-          No Play Integrity / fingerprint spoofing. Compile-only; not tested on a device."
-          gh release create "$TAG" --title "EarthOS S 2.0 (Mobile)" --target "${{ github.sha }}" \
-            --notes "$BODY"
+          ### Attached artifact
+          A **stub flashable package** (+ SHA-256) produced by scripts/rom/build_earthos.sh:
+          a staged overlay/branding tree at security patch 2022-08-01. It is **compile/validate
+          only** — NOT a full AOSP/PixelOS ROM image and not device-tested (boot_tested=false).
+
+          No Play Integrity / fingerprint spoofing."
+          FILES=$(ls out/*.zip out/*.sha256)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $FILES --clobber
+            gh release edit "$TAG" --notes "$BODY"
+          else
+            gh release create "$TAG" --title "EarthOS S 2.0 (Mobile)" --target "${{ github.sha }}" --notes "$BODY" $FILES
+          fi
 
   altura-mobile:
     name: Release Altura Mobile 2.0
@@ -141,12 +152,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Create release
+      - name: Build two-edition flashable packages (stub images)
+        run: |
+          mkdir -p stub dist
+          python3 -c "open('stub/kernel.img','wb').write(b'ANDROID!'+b'\0'*4088)"
+          python3 -c "open('stub/rootfs.img','wb').write(b'STUB Altura Mobile rootfs - not a bootable image\n'*40)"
+          python3 -c "open('stub/home.img','wb').write(b'STUB home\n'*10)"
+          for ed in phosh plasma; do
+            python3 scripts/y9-os/make-zips.py \
+              --kernel stub/kernel.img --rootfs stub/rootfs.img --home stub/home.img \
+              --out "out-$ed" --version "2.0-$ed" \
+              --installer-dir mobile/y9-os/installer
+            cp "out-$ed"/*.zip dist/
+            cp "out-$ed/zips.json" "dist/zips-$ed.json"
+          done
+          ls -la dist/
+      - name: Publish / attach
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="altura-mobile-2.0"
-          if gh release view "$TAG" >/dev/null 2>&1; then echo "exists, skip"; exit 0; fi
           BODY="## Altura Mobile 2.0 — Phosh + Plasma Mobile editions
 
           Droidian/Debian-based Linux phone OS for the Huawei Y9 2019 (JKM-LX2), now in **two
@@ -154,8 +179,20 @@ jobs:
           - **Phosh edition** — GTK/Phosh shell (byte-identical to the historical image)
           - **Plasma Mobile edition** — KDE Plasma Mobile shell + session
 
-          Edition is chosen at build time (ALTURA_EDITION=phosh|plasma); each produces its own
-          flashable package. Includes an Android (Halium/LXC) container.
-          Compile/QEMU/structure-validation only; not booted on a phone."
-          gh release create "$TAG" --title "Altura Mobile 2.0 (Phosh + Plasma)" --target "${{ github.sha }}" \
-            --notes "$BODY"
+          Edition is chosen at build time (ALTURA_EDITION=phosh|plasma). Includes an Android
+          (Halium/LXC) container.
+
+          ### Attached artifacts
+          The full flashable **install-zip structure** for both editions, built by
+          scripts/y9-os/make-zips.py (install / rootfs-part / to-android / to-altura / remove zips
+          + zips.json per edition). These are packaged with **stub placeholder images** to exercise
+          the two-edition packaging — they are **NOT bootable images**. Real kernel/rootfs/home
+          images are produced by the altura-os-y9 build pipeline (needs root + qemu + the pinned
+          Droidian snapshot). Compile/structure-validation only; not booted on a phone."
+          FILES=$(ls dist/*)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $FILES --clobber
+            gh release edit "$TAG" --notes "$BODY"
+          else
+            gh release create "$TAG" --title "Altura Mobile 2.0 (Phosh + Plasma)" --target "${{ github.sha }}" --notes "$BODY" $FILES
+          fi
