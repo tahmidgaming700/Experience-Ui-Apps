@@ -246,12 +246,19 @@ jobs:
       group: ota-pixel-experience-jkm-lx2
       cancel-in-progress: false
     env:
-      TAG: ${{ inputs.tag }}
+      # Must match the build job's TAG so an su build publishes to the -su family,
+      # never the plain release (else publish-release.sh wipes the plain zip).
+      TAG: ${{ inputs.su && inputs.tag == 'jkm-lx2-personal-pe13' && 'jkm-lx2-personal-pe13-su' || inputs.tag }}
       OFFER_CHANNELS: ${{ inputs.channels }}
     steps:
       - name: Release tag is this build's own personal tag (jkm-lx2-personal-pe13*)
         run: |
           [[ "$TAG" =~ ^jkm-lx2-personal-pe13([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-personal-pe13 or jkm-lx2-personal-pe13.<suffix> / -<suffix> (got '$TAG'): another build's release would lose its zip"; exit 1; }
+          if [[ "${{ inputs.su }}" == "true" ]]; then
+            [[ "$TAG" == *-su || "$TAG" == *-su.* ]] || { echo "::error::su build must publish to a -su tag (got '$TAG')"; exit 1; }
+          else
+            [[ "$TAG" != *-su && "$TAG" != *-su.* ]] || { echo "::error::$TAG is an su tag but su=false"; exit 1; }
+          fi
 
       - uses: actions/checkout@v5
 
