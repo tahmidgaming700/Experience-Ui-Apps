@@ -1079,7 +1079,9 @@ class WorkflowAndDocTest(unittest.TestCase):
         # phh-su is added only on an su build (gated on $SU), injected into the EROFS content; a
         # plain build adds nothing. The EROFS build receives "${add[@]}".
         self.assertIn('if [[ "$SU" == true ]]; then', build)
-        self.assertIn("add=(--add-manifest scripts/gsi/phh-su/manifest.json --system-date-utc-plus 1)", build)
+        # su adds phh-su AND preinstalls the Harmony Updater (/system/app) via a second --add-manifest.
+        self.assertIn('add=(--add-manifest scripts/gsi/phh-su/manifest.json --add-manifest "$WORK/updater/updater-add.json" --system-date-utc-plus 1)', build)
+        self.assertIn("scripts/gsi/updater-app/make-add-manifest.py", build)
         self.assertIn('"${excl[@]}" "${add[@]}" --partition-bytes', build)
         self.assertNotIn("repack-gsi.py", self.text)
         # Static checks: the EROFS image FITS the stock partition (<=, not ==), and compare confirms

@@ -84,6 +84,9 @@ env:
   DOC: ${{ inputs.su && 'docs/releases/jkm-lx2-personal-pe13-su.md' || 'docs/releases/jkm-lx2-personal-pe13.md' }}
   MANIFEST_VERSION: ${{ inputs.su && 'Pixel Experience 13 (phh su)' || 'Pixel Experience 13' }}
   OTA_MANIFEST: pixel-experience-jkm-lx2.json
+  # The su build also preinstalls the Harmony/EarthOS Updater from this published release (its APK
+  # is one-off signed, so the SHA-256 is computed at build time, not pinned). Bump with the updater.
+  UPDATER_TAG: experience-updater-1.4
   WORK: /mnt/jkm-pe13
 
 jobs:
@@ -142,7 +145,13 @@ jobs:
             # phh su exactly as pinned in scripts/gsi/phh-su, added into the EROFS content (the same
             # manifest the SDK 34 PixelOS 14 build adds). ro.system.build.date.utc + 1 so Experience
             # Updater tells the su build apart. No attestation/SafetyNet spoofing.
-            add=(--add-manifest scripts/gsi/phh-su/manifest.json --system-date-utc-plus 1)
+            # The su build ALSO preinstalls the Harmony/EarthOS Updater (a normal /system/app). Its
+            # APK is one-off signed, so fetch it now and compute the SHA-256 (not pinned in the repo).
+            mkdir -p "$WORK/updater"
+            curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${UPDATER_TAG}/ExperienceUpdater-${UPDATER_TAG#experience-updater-}.apk" \
+              -o "$WORK/updater/ExperienceUpdater.apk"
+            python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$WORK/updater/ExperienceUpdater.apk" --out-dir "$WORK/updater"
+            add=(--add-manifest scripts/gsi/phh-su/manifest.json --add-manifest "$WORK/updater/updater-add.json" --system-date-utc-plus 1)
           fi
           echo "ADD=${add[*]}" >> "$GITHUB_ENV"
           python3 -I scripts/gsi/pe-pure-base-manifest.py --profile pe13-pure --image "$WORK/pe.img" \

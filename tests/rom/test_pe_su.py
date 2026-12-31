@@ -46,11 +46,24 @@ class PeSuWiring(unittest.TestCase):
         # so plain builds never add su, and the EROFS build receives "${add[@]}".
         for name, path in self.cases.items():
             src = read(path)
-            self.assertIn("add=(--add-manifest scripts/gsi/phh-su/manifest.json --system-date-utc-plus 1)", src,
-                          f"{name}: no phh-su --add-manifest in the EROFS build")
+            self.assertIn('add=(--add-manifest scripts/gsi/phh-su/manifest.json --add-manifest "$WORK/updater/updater-add.json" --system-date-utc-plus 1)', src,
+                          f"{name}: no phh-su + updater --add-manifest in the EROFS build")
             self.assertIn('if [[ "$SU" == true ]]; then', src, f"{name}: su add not gated on $SU")
             self.assertIn('"${excl[@]}" "${add[@]}" --partition-bytes', src,
                           f"{name}: the EROFS build does not receive the su additions")
+
+    def test_su_preinstalls_the_updater(self):
+        # Every phh-su build (pe12.1-su, pe13-su) also preinstalls the Harmony/EarthOS Updater as a
+        # /system/app via a second --add-manifest. The APK is one-off signed, so it is fetched from
+        # the published release and its SHA-256 is computed at build time (not pinned in the repo).
+        for name, path in self.cases.items():
+            src = read(path)
+            self.assertIn("UPDATER_TAG: experience-updater-", src, f"{name}: no UPDATER_TAG")
+            self.assertIn("scripts/gsi/updater-app/make-add-manifest.py", src,
+                          f"{name}: updater add-manifest helper not invoked")
+            self.assertIn("ExperienceUpdater", src, f"{name}: updater APK not fetched")
+            self.assertRegex(src, r"releases/download/\$\{UPDATER_TAG\}",
+                             f"{name}: updater APK not downloaded from the release")
 
     def test_concurrency_group_is_su_aware(self):
         for name, path in self.cases.items():

@@ -44,9 +44,11 @@ Both run as root in CI (the base has files only root can read, and only root see
 extended attribute). compare walks both trees and fails on any difference except the excluded
 paths and timestamps.
 
-Additions (the PixelOS 14 su build: .github/workflows/jkm-lx2-personal-pixelos14.yml with su):
+Additions (the su builds, e.g. .github/workflows/jkm-lx2-personal-pixelos14.yml with su):
   build ... --add-manifest scripts/gsi/phh-su/manifest.json [--add-payload DIR]
   compare ... --add-manifest scripts/gsi/phh-su/manifest.json [--add-payload DIR]
+--add-manifest is repeatable (the pe12.1-su/pe13-su builds add phh-su AND the preinstalled
+Harmony Updater, scripts/gsi/updater-app/make-add-manifest.py); no path may be added twice.
 The manifest is add-phh-su.py's (phh-su/manifest.json): "dirs" and "files" with path, mode, uid,
 gid and SELinux label, and for files the payload file and its SHA-256. build checks every payload
 file against its pin, refuses a base that already has any "refuse_if_present" path, and checks the
@@ -374,6 +376,27 @@ def load_additions(manifest_path, payload=None):
     return man, out, payload
 
 
+def load_all_additions(manifest_paths, payload_paths):
+    """Load one or more add-phh-su.py style manifests (each paired with its --add-payload by
+    position; a manifest with no payload uses its own directory). Returns (triples, merged):
+    triples is a list of (manifest, adds, payload) and merged is every manifest's adds together,
+    checked across the union for a path added twice and for an addition whose parent is an added
+    file. One manifest behaves exactly as load_additions did."""
+    payload_paths = payload_paths or []
+    triples = [load_additions(mp, payload_paths[i] if i < len(payload_paths) else None)
+               for i, mp in enumerate(manifest_paths)]
+    merged = [x for (_, a_list, _) in triples for x in a_list]
+    rels = [x["rel"] for x in merged]
+    if len(set(rels)) != len(rels):
+        dup = sorted({r for r in rels if rels.count(r) > 1})
+        raise SystemExit("--add-manifest: more than one manifest adds " + ", ".join("/" + r for r in dup))
+    for x in merged:
+        parent = os.path.dirname(x["rel"])
+        if any(b["rel"] == parent and b["kind"] != "d" for b in merged):
+            raise SystemExit(f"--add-manifest: the parent of {x['path']} is a file")
+    return triples, merged
+
+
 def label_value(label):
     """security.selinux as Android's images store it: the context and a NUL."""
     return label.encode() + b"\0"
@@ -548,17 +571,17 @@ def cmd_build(a):
     ts = a.timestamp if a.timestamp is not None else int(props.get("ro.system.build.date.utc", "0") or 0)
     if ts <= 0:
         sys.exit("no --timestamp and no ro.system.build.date.utc in the base")
-    adds, add_man, add_report, date_change = [], None, None, None
+    adds, triples, add_reports, date_change = [], [], [], None
     if a.system_date_utc_plus and not a.add_manifest:
         sys.exit("--system-date-utc-plus is only for a build with --add-manifest")
     if a.system_date_utc_plus < 0:
         sys.exit("--system-date-utc-plus must not be negative")
     if a.add_manifest:
-        add_man, adds, payload = load_additions(a.add_manifest, a.add_payload)
+        triples, adds = load_all_additions(a.add_manifest, a.add_payload)
         for x in adds:
             if any(x["rel"] == e or x["rel"].startswith(e + "/") for e in excludes):
                 sys.exit(f"{x['path']} is both added and excluded")
-        add_report = check_base_for_additions(src, add_man, adds, payload)
+        add_reports = [check_base_for_additions(src, m, a_list, pay) for (m, a_list, pay) in triples]
     if os.path.exists(a.out):
         os.remove(a.out)
     tmp = tempfile.mkdtemp(prefix="erofs-add-", dir=os.path.dirname(os.path.abspath(a.out))) if adds else None
@@ -653,15 +676,24 @@ def cmd_build(a):
         "pure_base": {"properties_unchanged": True, "converted_to": "erofs"},
     })
     if adds:
-        manifest["added"] = {
-            "manifest": os.path.relpath(os.path.abspath(a.add_manifest)),
-            "source": (add_man.get("source") or {}).get("url"),
-            "source_sha256": (add_man.get("source") or {}).get("xz_sha256"),
-            "paths": [{k: x[k] for k in ("path", "uid", "gid", "selinux", "sha256", "bytes") if k in x}
-                      | {"type": "dir" if x["kind"] == "d" else "file", "mode": "%04o" % x["mode"]} for x in adds],
-            "bytes": sum(x.get("bytes", 0) for x in adds),
-            "policy": add_report,
-        }
+        def paths_of(a_list):
+            return [{k: x[k] for k in ("path", "uid", "gid", "selinux", "sha256", "bytes") if k in x}
+                    | {"type": "dir" if x["kind"] == "d" else "file", "mode": "%04o" % x["mode"]} for x in a_list]
+        per = []
+        for mp, (m, a_list, _), rep in zip(a.add_manifest, triples, add_reports):
+            s = m.get("source") or {}
+            per.append({
+                "manifest": os.path.relpath(os.path.abspath(mp)),
+                "source": s.get("url"),
+                "source_sha256": s.get("xz_sha256"),
+                "paths": paths_of(a_list),
+                "bytes": sum(x.get("bytes", 0) for x in a_list),
+                "policy": rep,
+            })
+        # Top-level fields describe the first manifest (back-compatible with a single --add-manifest);
+        # "paths"/"bytes" are the union, and "manifests" details each one.
+        manifest["added"] = {**per[0], "paths": paths_of(adds),
+                             "bytes": sum(x.get("bytes", 0) for x in adds), "manifests": per}
         manifest["pure_base"]["added_files"] = len([x for x in adds if x["kind"] == "f"])
     if date_change:
         # The one property changed: Experience Updater tells this build from the plain one by it.
@@ -719,8 +751,8 @@ def cmd_compare(a):
             sys.exit(f"--exclude /{rel}: no such path in the base")
     base = walk(a.base, excludes)
     img = walk(a.image_dir)
-    # The su build's additions (--add-manifest): these paths are expected on top of the base.
-    adds = load_additions(a.add_manifest, a.add_payload)[1] if a.add_manifest else []
+    # The su build's additions (--add-manifest, repeatable): these paths are expected on top of the base.
+    adds = load_all_additions(a.add_manifest, a.add_payload)[1] if a.add_manifest else []
     expected_adds, add_checks = addition_checks(img, adds)
     date_change = None
     if a.system_date_utc_plus:
@@ -819,8 +851,10 @@ def main():
     b.add_argument("--manifest-out")
     b.add_argument("--device", default="jkm-lx2")
     b.add_argument("--device-label", default="Huawei Y9 2019 (JKM-LX2)")
-    b.add_argument("--add-manifest", help="add the files of this add-phh-su.py style manifest (e.g. scripts/gsi/phh-su/manifest.json)")
-    b.add_argument("--add-payload", help="payload directory of --add-manifest (default: the manifest's directory)")
+    b.add_argument("--add-manifest", action="append", default=[], metavar="MANIFEST",
+                   help="add the files of this add-phh-su.py style manifest (repeatable, e.g. scripts/gsi/phh-su/manifest.json)")
+    b.add_argument("--add-payload", action="append", default=[], metavar="DIR",
+                   help="payload directory for the matching --add-manifest by position (default: each manifest's own directory)")
     b.add_argument("--system-date-utc-plus", type=int, default=0, metavar="SECONDS",
                    help="with --add-manifest: raise ro.system.build.date.utc in /system/build.prop by SECONDS")
     c = sub.add_parser("compare")
@@ -831,8 +865,9 @@ def main():
     c.add_argument("--expect-sdk")
     c.add_argument("--expect-security-patch")
     c.add_argument("--expect-present", action="append", default=[], metavar="PATH")
-    c.add_argument("--add-manifest", help="the --add-manifest the image was built with: these paths are expected")
-    c.add_argument("--add-payload")
+    c.add_argument("--add-manifest", action="append", default=[], metavar="MANIFEST",
+                   help="the --add-manifest(s) the image was built with: these paths are expected (repeatable)")
+    c.add_argument("--add-payload", action="append", default=[], metavar="DIR")
     c.add_argument("--system-date-utc-plus", type=int, default=0, metavar="SECONDS",
                    help="the build's --system-date-utc-plus: /system/build.prop is expected with that date")
     c.add_argument("--report")

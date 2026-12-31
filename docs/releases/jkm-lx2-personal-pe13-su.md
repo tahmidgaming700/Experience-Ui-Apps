@@ -12,6 +12,7 @@ Writes only the system partition: apps, accounts, internal storage, the recovery
 Pure Pixel Experience 13 (ponces' last PE 13 GSI, v2023.09.14, security patch 2023-08-05) with phh-su (root) added and no EarthOS apps.
 Root is phh's superuser (phh-su), added exactly as pinned in scripts/gsi/phh-su/manifest.json - the files phh's own su builds carry: /system/bin/phh-su, /system/xbin/su, /system/etc/init/su.rc and the me.phh.superuser app. Its SELinux policy is checked against the image at build time and only missing statements are appended.
 This is plain root. It adds no Play Integrity, SafetyNet, fingerprint or attestation spoofing of any kind.
+The Harmony/EarthOS Updater (com.experience.updater) is preinstalled as a /system/app, so you can check for and install later builds from the phone; it gets root from phh-su at runtime.
 Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream; this build adds no spoofing of its own). userdebug build: USB debugging is on without authorization.
 Not boot-tested: nobody has tried it on a phone. Install with the recovery's Apply update from SD card (the zip on the microSD card), then tap Reboot system now.
 Needs the stock EMUI 9.1 vendor.
