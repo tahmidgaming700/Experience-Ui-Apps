@@ -27,7 +27,7 @@ on EarthOS 12.1 (Android 12L), Pixel Experience 13 (Android 13) and Android 14.
 
 | File | What it is |
 |---|---|
-| `ExperienceUpdater-1.6.apk` | The app (package `com.experience.updater`, versionCode 6, minSdk 30, targetSdk 30 like the other EarthOS apps). |
+| `ExperienceUpdater-1.6.apk` | The app (package `com.experience.updater`, versionCode 7, minSdk 30, targetSdk 30 like the other EarthOS apps). |
 | `SHA256SUMS` | Checksum of the APK. |
 
 ## What changed since 1.4

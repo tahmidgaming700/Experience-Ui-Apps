@@ -90,7 +90,7 @@ class UpdaterWiring(unittest.TestCase):
     def test_su_builds_embed_updater_1_5(self):
         for wf in ("jkm-lx2-personal-pe-pure.yml", "jkm-lx2-personal-pe13.yml"):
             w = self._read(os.path.join(".github", "workflows", wf))
-            self.assertIn("UPDATER_TAG: experience-updater-1.5", w)
+            self.assertIn("UPDATER_TAG: experience-updater-1.6", w)
             self.assertNotIn("experience-updater-1.4", w)
 
 
