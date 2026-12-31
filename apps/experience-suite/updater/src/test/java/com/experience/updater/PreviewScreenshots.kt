@@ -235,14 +235,9 @@ class PreviewScreenshots {
         }
     }
 
-    /** The checking state: the EarthOS orbit logo with its sweep + "Checking for updates". */
-    @Test fun harmonyHeroChecking() {
-        render("updater_hero_checking_dark", heightScale = 2) {
-            ExperienceTheme(darkTheme = true) {
-                UpdaterContent(state(CheckState.Checking, source = Source.ExperienceUi, beta = false), UiActions())
-            }
-        }
-    }
+    // No screenshot of the Checking state: its EarthOsLogo runs an infinite orbit animation
+    // (rememberInfiniteTransition), which never reaches an idle frame, so a Robolectric
+    // idleFor-based screenshot render would hang. The animation is exercised in the app, not here.
 
     @Test fun harmonyHeroDownloading() {
         val r = Selection.evaluate(pe, "beta", Installed(32, false, null, Fixtures.PE121_DATE)) as CheckResult.Available
