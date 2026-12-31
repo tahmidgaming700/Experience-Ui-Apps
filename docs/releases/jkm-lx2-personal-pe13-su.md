@@ -12,9 +12,10 @@ Writes only the system partition: apps, accounts, internal storage, the recovery
 Pure Pixel Experience 13 (ponces' last PE 13 GSI, v2023.09.14, security patch 2023-08-05) with phh-su (root) added and no EarthOS apps.
 Root is phh's superuser (phh-su), added exactly as pinned in scripts/gsi/phh-su/manifest.json - the files phh's own su builds carry: /system/bin/phh-su, /system/xbin/su, /system/etc/init/su.rc and the me.phh.superuser app. Its SELinux policy is checked against the image at build time and only missing statements are appended.
 This is plain root. It adds no Play Integrity, SafetyNet, fingerprint or attestation spoofing of any kind.
+Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream; this build adds no spoofing of its own). userdebug build: USB debugging is on without authorization.
 Not boot-tested: nobody has tried it on a phone. Install with the recovery's Apply update from SD card (the zip on the microSD card), then tap Reboot system now.
 Needs the stock EMUI 9.1 vendor.
-Only for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 bytes.
+Installs on the stock JKM-LX2 system partition (2,508,193,792 bytes): no repartition is needed because the system is built as EROFS. Checking, writing and verifying the system image each take a few minutes.
 <!-- /changelog -->
 
 > **Only for a repartitioned JKM-LX2** (system partition 22,573,744,128 bytes), same as the plain
