@@ -286,8 +286,8 @@ jobs:
           start, end = "<!-- changelog -->", "<!-- /changelog -->"
           log = doc[doc.index(start) + len(start):doc.index(end)].strip()
           log = " ".join(line.strip() for line in log.splitlines() if line.strip())
-          first = "Pixel Experience 13 (Android 13). Keeps your data - back up first."
-          assert log.startswith(first), log[:120]
+          # Plain: "Pixel Experience 13 (Android 13). Keeps ..."; su: "... (Android 13) with phh su (root). Keeps ...".
+          assert log.startswith("Pixel Experience 13 (Android 13)") and "Keeps your data - back up first." in log, log[:120]
           assert "PixelPropsUtils" in log and "not boot-tested" in log.lower(), log
           open("changelog.txt", "w").write(log + "\n")
           reasons = {}
@@ -370,7 +370,7 @@ jobs:
               assert b["boot_tested"] is False and b["data"] == "keep" and b["sdk"] == 33, b
               # Pure Pixel Experience 12L/13 only: never a keep-data upgrade of Experience UI 2.0.
               assert b["requires"] == {"from_sdk": [32, 33], "experience_ui": False}, b["requires"]
-              assert b["changelog"].startswith("Pixel Experience 13 (Android 13). Keeps your data - back up first."), b["changelog"][:80]
+              assert b["changelog"].startswith("Pixel Experience 13 (Android 13)") and "Keeps your data - back up first." in b["changelog"], b["changelog"][:80]
           print(new_p, "channels", chans, "->", bn)
           PY
           echo "PE_BN=$bn" >> "$GITHUB_ENV"
