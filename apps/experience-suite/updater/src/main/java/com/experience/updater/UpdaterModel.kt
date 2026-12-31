@@ -155,7 +155,10 @@ object UpdaterModel {
     }
 
     /** Whether an `su` binary exists (not whether root is granted: that is asked on install). */
-    fun suPath(): String? = Root.findSu()
+    fun suPath(context: Context): String? {
+        Root.customPath = Prefs(context).customSuPath
+        return Root.findSu()
+    }
 
     /**
      * "Install automatically" (root only): re-verifies the zip, writes the OpenRecoveryScript
@@ -166,6 +169,7 @@ object UpdaterModel {
         if (installJob?.isActive == true) return
         if (DeviceInfo.desktop != null) return // never root, never recovery on EarthOS S Desktop
         val app = context.applicationContext
+        Root.customPath = Prefs(app).customSuPath
         installJob = scope.launch {
             if (Root.findSu() == null) {
                 _install.value = InstallState.Failed("This phone has no su (root), so the updater can't start the install. Use the steps below.")
@@ -252,6 +256,7 @@ object UpdaterModel {
     /** Reboot straight into the recovery (root). The phone restarts, so there is no success UI. */
     fun rebootToRecovery(context: Context) {
         if (DeviceInfo.desktop != null) return
+        Root.customPath = Prefs(context).customSuPath
         scope.launch {
             if (Root.findSu() == null) {
                 _install.value = InstallState.Failed("This phone has no su (root), so the updater can't reboot to recovery. Turn the phone off, then hold Power + Volume Up.")
@@ -291,6 +296,7 @@ object UpdaterModel {
     fun installLocalWithRoot(context: Context, saved: Saved) {
         if (installJob?.isActive == true) return
         if (DeviceInfo.desktop != null) return
+        Root.customPath = Prefs(context).customSuPath
         installJob = scope.launch {
             if (Root.findSu() == null) {
                 _install.value = InstallState.Failed("This phone has no su (root), so install it by hand from the recovery.")

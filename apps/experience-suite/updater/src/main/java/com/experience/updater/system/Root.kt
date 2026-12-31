@@ -31,12 +31,29 @@ object Root {
     /** Every directory crossed with every name, searched in order; PATH is also searched below. */
     internal val CANDIDATES: List<String> = SU_DIRS.flatMap { dir -> SU_NAMES.map { "$dir/$it" } }
 
-    fun findSu(): String? = findSu(CANDIDATES, System.getenv("PATH")) { it.exists() && it.canExecute() }
+    /**
+     * An su path the owner set by hand (Updater → Set su path), e.g. /data/local/tmp/phh-su,
+     * or null/blank for auto-detect. When set it is used as-is so [run] tries exactly that
+     * binary and any exec/SELinux error surfaces honestly instead of being hidden. The app sets
+     * this from Prefs before using root.
+     */
+    @Volatile
+    var customPath: String? = null
 
-    internal fun findSu(candidates: List<String>, path: String?, usable: (File) -> Boolean): String? =
-        candidates.map(::File).firstOrNull(usable)?.path
+    /** Membership test: a candidate only needs to EXIST (a temp-root su may not report +x to an app). */
+    private fun usableDefault(f: File): Boolean = f.exists()
+
+    fun findSu(): String? = findSu(customPath)
+
+    /** [custom] wins when non-blank (returned as-is); otherwise the candidate dirs, then PATH. */
+    fun findSu(custom: String?): String? = findSu(custom, CANDIDATES, System.getenv("PATH"), ::usableDefault)
+
+    internal fun findSu(custom: String?, candidates: List<String>, path: String?, usable: (File) -> Boolean): String? {
+        if (!custom.isNullOrBlank()) return custom
+        return candidates.map(::File).firstOrNull(usable)?.path
             ?: path?.split(':')?.filter { it.isNotBlank() }
                 ?.flatMap { dir -> SU_NAMES.map { File(dir, it) } }?.firstOrNull(usable)?.path
+    }
 
     /** Runs [script] in a root shell (on stdin). Exit -1: no su; -2: timeout (unanswered prompt). */
     fun run(script: String, timeoutSeconds: Long = 60): Result {

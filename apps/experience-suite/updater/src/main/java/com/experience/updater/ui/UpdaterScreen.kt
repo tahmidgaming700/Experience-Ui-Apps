@@ -115,6 +115,8 @@ data class UiState(
     val alturaEdition: AlturaEdition = AlturaEdition.Phosh,
     /** The Altura lane's fetched awareness of the latest published builds. */
     val altura: AlturaState = AlturaState.Idle,
+    /** An su/phh-su path the owner forced (e.g. /data/local/tmp/phh-su), or null for auto-detect. */
+    val customSuPath: String? = null,
 )
 
 class UiActions(
@@ -150,6 +152,8 @@ class UiActions(
     val onSetAlturaEdition: (AlturaEdition) -> Unit = {},
     /** (Re)load the Altura OTA manifest. */
     val onLoadAltura: () -> Unit = {},
+    /** Force the app to use a specific su/phh-su path; blank/trimmed-empty clears to auto-detect. */
+    val onSetSuPath: (String) -> Unit = {},
 )
 
 // Secondary ("drill-in") screens reached from the overflow or a Details affordance.
@@ -165,6 +169,7 @@ fun UpdaterContent(state: UiState, actions: UiActions) {
     var showEnroll by rememberSaveable { mutableStateOf(false) }
     var showAdmin by rememberSaveable { mutableStateOf(false) }
     var showReboot by rememberSaveable { mutableStateOf(false) }
+    var showSuPath by rememberSaveable { mutableStateOf(false) }
     var detail by rememberSaveable { mutableStateOf(DETAIL_NONE) }
 
     if (showEnroll) {
@@ -209,12 +214,15 @@ fun UpdaterContent(state: UiState, actions: UiActions) {
             dismissButton = { HarmonyTextAction(if (state.suPath != null) "Cancel" else "OK", onClick = { showReboot = false }) },
         )
     }
+    if (showSuPath) {
+        SuPathDialog(current = state.customSuPath, onDismiss = { showSuPath = false }, onSave = { actions.onSetSuPath(it); showSuPath = false })
+    }
     ExperienceScaffold(
         title = "Software update",
         centered = true,
         flatBackdrop = true,
         actions = {
-            OverflowMenu(state, actions, onEnroll = { showEnroll = true }, onAdmin = { showAdmin = true }, onReboot = { showReboot = true }, onDetail = { detail = it })
+            OverflowMenu(state, actions, onEnroll = { showEnroll = true }, onAdmin = { showAdmin = true }, onReboot = { showReboot = true }, onSetSu = { showSuPath = true }, onDetail = { detail = it })
         },
     ) { padding ->
         when {
@@ -260,7 +268,7 @@ private fun UnsupportedFront(state: UiState, padding: PaddingValues) {
 }
 
 @Composable
-private fun OverflowMenu(state: UiState, actions: UiActions, onEnroll: () -> Unit, onAdmin: () -> Unit, onReboot: () -> Unit, onDetail: (String) -> Unit) {
+private fun OverflowMenu(state: UiState, actions: UiActions, onEnroll: () -> Unit, onAdmin: () -> Unit, onReboot: () -> Unit, onSetSu: () -> Unit, onDetail: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -277,6 +285,7 @@ private fun OverflowMenu(state: UiState, actions: UiActions, onEnroll: () -> Uni
                 leadingIcon = { Icon(Icons.Outlined.RestartAlt, contentDescription = null) },
                 onClick = { open = false; onReboot() },
             )
+            DropdownMenuItem(text = { Text("Set su path (advanced)") }, onClick = { open = false; onSetSu() })
             DropdownMenuItem(text = { Text("About updates") }, onClick = { open = false; onDetail(DETAIL_ABOUT) })
         }
         if (state.osLane != OsLane.EarthOS) {
@@ -343,8 +352,43 @@ private fun AdminUnlockDialog(onDismiss: () -> Unit, onUnlock: (String, String) 
     )
 }
 
+/** Force a specific su/phh-su path (e.g. /data/local/tmp/phh-su); blank = auto-detect. */
+@Composable
+private fun SuPathDialog(current: String?, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var path by rememberSaveable { mutableStateOf(current ?: "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        title = { Text("Set su path") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Force the updater to use a specific su or phh-su binary. Leave blank to auto-detect.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = path, onValueChange = { path = it }, singleLine = true,
+                    label = { Text("su path") }, placeholder = { Text("/data/local/tmp/phh-su") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "A normal app often cannot run an su in /data/local/tmp (SELinux); the reliable root is the " +
+                        "rooted ROM, where su is in /system/bin. This override just makes the app try the path you set.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { HarmonyPill("Save", onClick = { onSave(path) }) },
+        dismissButton = { HarmonyTextAction("Use auto-detect", onClick = { onSave("") }) },
+    )
+}
+
 @Composable
 private fun AdminPanel(state: UiState, actions: UiActions) {
+    var showSu by rememberSaveable { mutableStateOf(false) }
+    if (showSu) {
+        SuPathDialog(current = state.customSuPath, onDismiss = { showSu = false }, onSave = { actions.onSetSuPath(it); showSu = false })
+    }
     SectionHeader("Admin / developer")
     GlassCard {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -360,13 +404,17 @@ private fun AdminPanel(state: UiState, actions: UiActions) {
                 "Source / channel" to "${state.source.title} · ${if (state.beta) "beta" else "stable"}",
                 "OS lane" to state.osLane.display,
                 "su path" to (state.suPath ?: "none"),
+                "su override" to (state.customSuPath ?: "auto-detect"),
                 "Pending build" to (state.pendingBuild ?: "—"),
                 "Installed build" to (state.system.installedBuild ?: "unknown"),
             )
             lines.forEach { (k, v) ->
                 Row { Text("$k: ", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall); Text(v, style = MaterialTheme.typography.bodySmall) }
             }
-            HarmonyTextAction("Lock admin access", onClick = actions.onLockAdmin)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HarmonyTextAction("Set su path", onClick = { showSu = true })
+                HarmonyTextAction("Lock admin access", onClick = actions.onLockAdmin)
+            }
         }
     }
 }

@@ -91,6 +91,7 @@ class MainActivity : ExperienceActivity() {
         var betaEnrolled by remember { mutableStateOf(prefs.betaEnrolled) }
         var adminUnlocked by remember { mutableStateOf(prefs.adminUnlocked) }
         var alturaEdition by remember { mutableStateOf(prefs.alturaEdition) }
+        var customSuPath by remember { mutableStateOf(prefs.customSuPath) }
         var resumed by remember { mutableIntStateOf(0) }
         var marked by remember { mutableIntStateOf(0) }
         LifecycleResumeEffect(Unit) { resumed++; onPauseOrDispose { } }
@@ -103,11 +104,11 @@ class MainActivity : ExperienceActivity() {
             if (uri != null) UpdaterModel.stageLocalZip(context, uri)
         }
         // Re-read on every resume: a card may have been inserted, a permission changed.
-        val env = remember(resumed, check, marked, install) {
+        val env = remember(resumed, check, marked, install, customSuPath) {
             val installed = UpdaterModel.installed(context)
             Env(
                 system = SystemSummary(DeviceInfo.androidVersion, DeviceInfo.sdk, DeviceInfo.buildName, DeviceInfo.base, installed.buildNumber),
-                suPath = UpdaterModel.suPath(),
+                suPath = UpdaterModel.suPath(context),
                 sdCard = Storage.hasSdCard(context),
                 notifications = Build.VERSION.SDK_INT < 33 ||
                     context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
@@ -120,6 +121,7 @@ class MainActivity : ExperienceActivity() {
             osLane = osLane, betaEnrolled = betaEnrolled, betaEmail = prefs.betaEmail, betaId = prefs.betaId,
             adminUnlocked = adminUnlocked, adminEmail = prefs.adminEmail,
             localStage = localStage, alturaEdition = alturaEdition, altura = altura,
+            customSuPath = customSuPath,
         )
         UpdaterContent(
             state,
@@ -170,6 +172,13 @@ class MainActivity : ExperienceActivity() {
                 onRebootRecovery = { UpdaterModel.rebootToRecovery(context) },
                 onSetAlturaEdition = { alturaEdition = it; prefs.alturaEdition = it },
                 onLoadAltura = { UpdaterModel.loadAltura() },
+                onSetSuPath = { path ->
+                    val v = path.trim().ifBlank { null }
+                    prefs.customSuPath = v
+                    com.experience.updater.system.Root.customPath = v
+                    customSuPath = v
+                    UpdaterModel.resetCheck()
+                },
             ),
         )
     }

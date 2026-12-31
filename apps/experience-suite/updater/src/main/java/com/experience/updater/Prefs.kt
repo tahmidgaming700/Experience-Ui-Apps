@@ -61,6 +61,14 @@ class Prefs(context: Context) {
         get() = p.getString(KEY_ADMIN_EMAIL, null)
         set(v) { p.edit().putString(KEY_ADMIN_EMAIL, v).apply() }
 
+    /**
+     * An su/phh-su path the owner forces (Updater → Set su path), e.g. /data/local/tmp/phh-su,
+     * or null/blank for auto-detection. Used as-is so the app tries exactly that binary.
+     */
+    var customSuPath: String?
+        get() = p.getString(KEY_CUSTOM_SU, null)?.takeIf { it.isNotBlank() }
+        set(v) { p.edit().putString(KEY_CUSTOM_SU, v?.takeIf { it.isNotBlank() }).apply() }
+
     var records: InstallRecords.State
         get() = InstallRecords.State(
             pending = p.getString(KEY_PENDING, null)?.let { s ->
@@ -110,6 +118,7 @@ class Prefs(context: Context) {
         const val KEY_BETA_ID = "beta_id"
         const val KEY_ADMIN_UNLOCKED = "admin_unlocked"
         const val KEY_ADMIN_EMAIL = "admin_email"
+        const val KEY_CUSTOM_SU = "custom_su_path"
         const val KEY_PENDING = "pending_install"
         const val KEY_CONFIRMED = "installed_via_updater"
         const val KEY_DOWNLOAD = "download"
