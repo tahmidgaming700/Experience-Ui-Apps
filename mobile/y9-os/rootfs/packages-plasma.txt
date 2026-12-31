@@ -1,34 +1,35 @@
 # Altura OS Mobile (Y9) — Plasma Mobile edition shell delta (added on top of packages-base.txt).
 # The KDE Plasma Mobile stack: KWin (Wayland), the Plasma Mobile shell + settings, the Maliit
-# on-screen keyboard, Breeze styling, and the Plasma phone apps (dialer, SMS, browser, terminal).
+# on-screen keyboard, Breeze icons, and the Plasma phone apps (dialer, SMS, browser, terminal).
 # A Plasma image installs packages-base.txt PLUS this list (the build selects it when
 # ALTURA_EDITION=plasma); it does NOT install the Phosh delta (packages-phosh.txt).
 #
-# These target the same Droidian snapshot as the Phosh set but are NOT individually version-pinned
-# the way the phosh/phoc packages are (see rootfs/pins / packages.txt): the Plasma edition is
-# QEMU/structure-validated only and has NOT been booted on a phone. Names that the snapshot may not
-# carry are noted; the build resolves the final set with apt against the pinned snapshot.
-
-# --- Halium shell adaptation (Plasma counterpart of adaptation-hybris-phosh) ---
-adaptation-hybris-plasma
+# Every name below was validated against the pinned Droidian snapshot (101.20261023, suite
+# rolling, arm64) — the same snapshot droidian.lock pins. The Plasma edition is
+# QEMU/structure-validated only and has NOT been booted on a phone (boot_tested=false).
+#
+# Droidian is Phosh-centric and ships NO Plasma-specific Halium adaptation: the base's
+# adaptation-hybris-phosh is the shell-agnostic hybris/Halium layer and already pulls the
+# container bits, so no adaptation package is added here (the earlier adaptation-hybris-plasma
+# does not exist in the snapshot). Likewise the snapshot has kwin-wayland (not a separate
+# -backend-drm) and the mobile session comes from plasma-mobile/plasma-nano (there is no
+# plasma-workspace-wayland); QtQuick Controls styling is pulled transitively by the Plasma
+# Mobile stack, so no standalone qqc2 style package is listed.
 
 # --- Plasma Mobile shell + compositor ---
 plasma-mobile
 plasma-nano
 plasma-settings
-plasma-workspace-wayland
 kwin-wayland
-kwin-wayland-backend-drm
 powerdevil
 plasma-nm
 
-# --- input / styling ---
+# --- input / icons ---
 maliit-keyboard
-qqc2-breeze-style
 breeze-icon-theme
 
 # --- Plasma phone apps (counterparts of the GNOME apps in the Phosh delta) ---
 plasma-dialer
 spacebar
-plasma-angelfish
+angelfish
 konsole
