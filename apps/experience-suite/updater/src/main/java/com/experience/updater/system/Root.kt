@@ -16,6 +16,8 @@ object Root {
 
     internal val CANDIDATES = listOf(
         "/system/xbin/su", "/system/bin/su", "/system/bin/phh-su", "/sbin/su", "/debug_ramdisk/su",
+        // Temporary root (e.g. the Y9's CVE temp-root) leaves su/phh-su here, not in /system.
+        "/data/local/tmp/su", "/data/local/tmp/phh-su",
     )
 
     fun findSu(): String? = findSu(CANDIDATES, System.getenv("PATH")) { it.exists() && it.canExecute() }
