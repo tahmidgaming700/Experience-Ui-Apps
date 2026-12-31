@@ -97,8 +97,15 @@ PRODUCT_FULL_TREBLE_OVERRIDE := true
 # (TW_INCLUDE_CRYPTO is left unset on purpose: TWRP tests it both for "true" and non-empty.)
 
 # TWRP
+# Harmony Recovery is this TWRP build re-skinned and re-branded (OrangeFox-style fork: a
+# full TWRP underneath, same engine). The on-device version string reads "Harmony-unofficial";
+# the released artifact file names stay ExperienceTWRP-* (OTA/release continuity, see CLAUDE.md
+# "do not rename"). Display text only.
 TW_THEME := portrait_hdpi
-TW_DEVICE_VERSION := Experience-unofficial
+TW_DEVICE_VERSION := Harmony-unofficial
+# OpenRecoveryScript is native TWRP and stays ON: TWRP reads /cache/recovery/openrecoveryscript
+# and the boot-time /cache/recovery/command here. No TW_NO_* / disable flag is set for it, so the
+# ORS + command queue the internet-recovery and OTA flows rely on is available by default.
 TW_EXCLUDE_DEFAULT_USB_INIT := true
 TW_EXTRA_LANGUAGES := true
 TW_INCLUDE_NTFS_3G := true

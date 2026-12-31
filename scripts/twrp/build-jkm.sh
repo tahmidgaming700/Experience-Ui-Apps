@@ -65,6 +65,24 @@ prepare)
     log "recovery FBE wipe-guard patch does not apply"; exit 1
   fi
   grep -qF "$MARK" bootable/recovery/partition.cpp
+  # Harmony signed-package lockdown (STRUCTURE-ONLY, boot_tested=false). Vendor the host-tested
+  # verifier into bootable/recovery and try to apply the install-gate patch. This is best-effort:
+  # if the context does not match the pinned twrp-11 tree, warn and continue WITHOUT the lockdown
+  # compiled in rather than fail the build or fake success. See device/huawei/jkm/harmony/README.md.
+  install -D -m 0644 "$SRC/device/huawei/jkm/harmony/verify.c" bootable/recovery/harmony/verify.c
+  install -D -m 0644 "$SRC/device/huawei/jkm/harmony/verify.h" bootable/recovery/harmony/verify.h
+  install -D -m 0644 "$SRC/device/huawei/jkm/harmony/sha256.c" bootable/recovery/harmony/sha256.c
+  install -D -m 0644 "$SRC/device/huawei/jkm/harmony/sha256.h" bootable/recovery/harmony/sha256.h
+  P3="$SRC/device/huawei/jkm/patches/0003-harmony-signed-lockdown.patch"
+  if git -C bootable/recovery apply --check "$P3" 2>/dev/null; then
+    git -C bootable/recovery apply "$P3"
+    log "applied Harmony signed-lockdown install gate (NOTE: module wiring/compile unverified; boot_tested=false)"
+  elif grep -qF "Harmony lockdown" bootable/recovery/twinstall.cpp 2>/dev/null; then
+    log "Harmony signed-lockdown gate already present"
+  else
+    echo "::warning::Harmony signed-lockdown patch 0003 did not apply against this bootable/recovery; lockdown is NOT compiled in (structure-only, boot_tested=false)" >&2
+    log "Harmony signed-lockdown gate NOT applied (context mismatch) — continuing without it"
+  fi
   ;;
 
 build)

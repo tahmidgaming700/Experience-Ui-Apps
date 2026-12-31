@@ -6,7 +6,7 @@ Removal never wipes or formats anything and keeps your kernel backups.
 
 ## With the zip (TWRP)
 
-TWRP > Install > `AlturaOS-Mobile-Y9-1.0-remove.zip` > swipe.
+TWRP > Install > `AlturaOS-Mobile-Y9-1.1-remove.zip` > swipe.
 
 1. If the `kernel` partition does not already hold the recorded Android kernel, it writes
    `/data/altura/kernels/android.img` (or the newest matching backup on the microSD card in

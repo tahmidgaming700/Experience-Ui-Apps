@@ -1,7 +1,7 @@
 #!/sbin/sh
 # shellcheck shell=sh
 #
-# Altura OS Mobile for the Huawei Y9 2019 (JKM), version 1.0, experimental.
+# Altura OS Mobile for the Huawei Y9 2019 (JKM), version 1.1, experimental.
 # TWRP installer. Args: $1 = recovery API version, $2 = command pipe fd, $3 = zip path.
 # One script for four zips; the file altura/mode inside the zip says what it does:
 #
@@ -470,7 +470,7 @@ EDITION="$(unzip -p "$ZIP" altura/edition 2>/dev/null | tr -d ' \r\n')"
 case "$EDITION" in phosh|plasma) ;; *) EDITION=phosh ;; esac
 ui_print " "
 ui_print "============================================"
-ui_print " Altura OS Mobile 1.0 for Huawei Y9 2019"
+ui_print " Altura OS Mobile 1.1 for Huawei Y9 2019"
 ui_print " edition: $EDITION - mode: ${MODE:-unknown}"
 ui_print "============================================"
 ui_print "Nobody has run this on a phone yet."
@@ -720,7 +720,7 @@ pieces_present() {
     done
     return 0
 }
-MISS="$(pieces_present rootfs.img "$R_PIECES")" || abort "rootfs piece problem: $MISS. Put every AlturaOS-Mobile-Y9-1.0-rootfs-part*.zip next to this zip. Nothing was written."
+MISS="$(pieces_present rootfs.img "$R_PIECES")" || abort "rootfs piece problem: $MISS. Put every AlturaOS-Mobile-Y9-1.1-rootfs-part*.zip next to this zip. Nothing was written."
 HOME_NEEDED=1
 [ -f "$STORE/home.img" ] && HOME_NEEDED=0
 if [ "$HOME_NEEDED" = 1 ]; then
@@ -863,7 +863,7 @@ for f in "$STORE"/backup/*.img; do
     BACKUPS="$BACKUPS${BACKUPS:+, }\"backup/${f##*/}\""
 done
 {
-    echo "{\"format\": 1, \"product\": \"Altura OS Mobile\", \"device\": \"jkm\", \"version\": \"1.0\","
+    echo "{\"format\": 1, \"product\": \"Altura OS Mobile\", \"device\": \"jkm\", \"version\": \"1.1\","
     echo " \"edition\": \"$EDITION\","
     echo " \"installed_utc\": \"$UTC\", \"installer\": \"$INSTALLER_KIND\", \"layout\": \"kernel-swap\","
     echo " \"erecovery\": \"$EREC\", \"recovery\": \"$REC\","

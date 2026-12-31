@@ -196,7 +196,7 @@ class Workflow(unittest.TestCase):
         # zips-plasma packs the real plasma images and runs the (name-agnostic) installer gate
         zp = self.runs("zips-plasma")
         self.assertIn("scripts/y9-os/make-zips.py", zp)
-        self.assertIn("--version 1.0-plasma", zp)
+        self.assertIn("--version 1.1-plasma", zp)
         self.assertIn("mobile/y9-os/installer/check-installer.sh", zp)
         # publish attaches the real plasma zips (checksummed) to the same release
         pub = self.runs("publish")
@@ -309,7 +309,7 @@ class Workflow(unittest.TestCase):
         self.assertNotIn("bash scripts/y9-dfe/build.sh", self.text)
         pub = self.runs("publish")
         self.assertIn("grep -qx 'check-dfe: OK'", pub)
-        self.assertIn("1.0 releases no disable-encryption zip", pub)
+        self.assertIn("1.1 releases no disable-encryption zip", pub)
         self.assertNotIn("SHA256SUMS-dfe", self.text)
         self.assertFalse(os.path.exists(os.path.join(REPO, "scripts", "y9-dfe", "build.sh")))
 

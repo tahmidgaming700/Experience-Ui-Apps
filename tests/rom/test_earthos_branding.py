@@ -115,9 +115,10 @@ class TestHarmonyConfig:
         assert feats["ota_updates"] is True
         assert feats["monthly_security_patches"] is True
 
-    def test_recovery_not_twrp(self):
+    def test_recovery_is_twrp_based(self):
+        # Harmony Recovery is now a TWRP-based (OrangeFox-style) fork, re-skinned/re-branded.
         assert self.cfg["recovery"]["name"] == "Harmony Recovery"
-        assert self.cfg["recovery"]["based_on_twrp"] is False
+        assert self.cfg["recovery"]["based_on_twrp"] is True
 
 
 # ── patch-tracker.json ─────────────────────────────────────────────────────

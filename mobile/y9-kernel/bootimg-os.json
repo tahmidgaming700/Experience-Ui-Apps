@@ -1,6 +1,6 @@
 {
   "_comment": "Header of the Altura OS Mobile (Y9) kernel image, profile \"os\" (profiles/os.conf). Same addresses, header v1, os_version 9.0.0 and patch level 2019-05 as bootimg.json (the 1.0 kernel), so the TEE is not moved to a newer patch level. The command line is the stock one plus three log arguments; androidboot.selinux=enforcing stays, so a recovery booted with this kernel behaves as with 1.0. The image is written only to the 25,165,824-byte 'kernel' partition: max_image_size is a hard limit, warn_image_size prints a warning, max_decompressed_image_size keeps the kernel below the tags at 0x7a00000.",
-  "output": "AlturaOS-Mobile-Y9-1.0-kernel.img",
+  "output": "AlturaOS-Mobile-Y9-1.1-kernel.img",
   "kernel_payload": "Image.gz",
   "magic": "ANDROID!",
   "header_version": 1,

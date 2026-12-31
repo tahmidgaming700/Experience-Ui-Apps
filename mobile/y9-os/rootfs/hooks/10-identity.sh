@@ -8,10 +8,10 @@ if ! dpkg-divert --list /usr/lib/os-release | grep -q altura; then
 	dpkg-divert --package altura-y9-identity --divert /usr/lib/os-release.debian --rename /usr/lib/os-release
 fi
 cat > /usr/lib/os-release <<'OSR'
-PRETTY_NAME="Altura OS Mobile 1.0 (Y9, experimental)"
+PRETTY_NAME="Altura OS Mobile 1.1 (Y9, experimental)"
 NAME="Altura OS Mobile"
-VERSION="1.0 (Y9, experimental)"
-VERSION_ID=1.0
+VERSION="1.1 (Y9, experimental)"
+VERSION_ID=1.1
 ID=altura-mobile
 ID_LIKE=debian
 VARIANT="Huawei Y9 2019 (JKM)"
@@ -26,8 +26,8 @@ for f in /etc/issue /etc/issue.net; do
 		dpkg-divert --package altura-y9-identity --divert "$f.debian" --rename "$f"
 	fi
 done
-printf 'Altura OS Mobile 1.0 (Y9, experimental) \\n \\l\n\n' > /etc/issue
-printf 'Altura OS Mobile 1.0 (Y9, experimental)\n' > /etc/issue.net
+printf 'Altura OS Mobile 1.1 (Y9, experimental) \\n \\l\n\n' > /etc/issue
+printf 'Altura OS Mobile 1.1 (Y9, experimental)\n' > /etc/issue.net
 
 echo altura-y9 > /etc/hostname
 cat > /etc/hosts <<'HOSTS'
@@ -44,4 +44,4 @@ if [ -f /etc/locale.gen ]; then
 fi
 printf 'LANG=en_US.UTF-8\n' > /etc/default/locale
 mkdir -p /usr/share/altura
-printf '1.0\n' > /usr/share/altura/y9-os-version
+printf '1.1\n' > /usr/share/altura/y9-os-version

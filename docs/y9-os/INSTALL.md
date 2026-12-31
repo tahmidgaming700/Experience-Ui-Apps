@@ -1,4 +1,4 @@
-# Install Altura OS Mobile 1.0 on the Huawei Y9 2019 (JKM)
+# Install Altura OS Mobile 1.1 on the Huawei Y9 2019 (JKM)
 
 > **Not tested on any phone.** Built and tested only in QEMU virtual machines on GitHub Actions;
 > nobody has booted it on a Huawei Y9 2019. It is an experimental pre-release. Read this page to
@@ -173,7 +173,7 @@ Put every file of the release in one folder on the PC and run:
     sha256sum -c SHA256SUMS
 
 Every line must say OK. Copy to the microSD card (or the phone's internal storage) the install
-zip and **all** `AlturaOS-Mobile-Y9-1.0-rootfs-partK.zip` files, in the same folder.
+zip and **all** `AlturaOS-Mobile-Y9-1.1-rootfs-partK.zip` files, in the same folder.
 
 ## Staged first use
 
@@ -186,7 +186,7 @@ Do these steps in order. You decide after each step whether to go on. Report eac
 1. **Kernel-only test, no install, userdata untouched.**
    - Create a folder `altura` on the microSD card (any of exFAT, FAT32, ext4). Leave it empty.
    - Back up the kernel partition and copy the backup to the PC (see above).
-   - `fastboot flash kernel AlturaOS-Mobile-Y9-1.0-kernel.img`, then `fastboot reboot`.
+   - `fastboot flash kernel AlturaOS-Mobile-Y9-1.1-kernel.img`, then `fastboot reboot`.
    - Expected: after about 1 minute, rescue mode. A PC sees a USB network (usb0) with the phone
      at 172.16.42.1, and `<sd>/altura/logs/boot-0001/` exists. userdata is never mounted in
      this step.
@@ -206,7 +206,7 @@ Do these steps in order. You decide after each step whether to go on. Report eac
 ## Install with the zip (step 2)
 
 1. Boot TWRP (Power + Volume Up without USB; or `adb reboot recovery` from Android).
-2. TWRP > Install > select `AlturaOS-Mobile-Y9-1.0-install.zip` (the part zips must be in the
+2. TWRP > Install > select `AlturaOS-Mobile-Y9-1.1-install.zip` (the part zips must be in the
    same folder) > swipe.
 3. The installer checks, before it writes anything: the device (JKM, VNDK 28), the `kernel`
    partition (named exactly `kernel` or `kernel_a`, exactly 25,165,824 bytes), Internet Recovery

@@ -59,8 +59,8 @@ REQUIRED_UNITS = ["altura-y9-store-config.service", "altura-y9-password.service"
                   "altura-y9-usbnet.service", "altura-y9-logs.service", "altura-y9-logs.timer",
                   "altura-y9-logs-final.service", "altura-y9-boot-ok.service",
                   "altura-mobile-session.service", "altura-boottest.service"]
-OS_RELEASE = {"NAME": "Altura OS Mobile", "VERSION": "1.0 (Y9, experimental)", "ID": "altura-mobile",
-              "ID_LIKE": "debian", "VARIANT_ID": "y9", "VERSION_ID": "1.0",
+OS_RELEASE = {"NAME": "Altura OS Mobile", "VERSION": "1.1 (Y9, experimental)", "ID": "altura-mobile",
+              "ID_LIKE": "debian", "VARIANT_ID": "y9", "VERSION_ID": "1.1",
               "HOME_URL": "https://github.com/tahmidgaming700/Experience-Ui-Apps"}
 INCLUDE_LINE = "lxc.include = /etc/altura-y9/lxc-android-blockdev.conf"
 AUDIT_PATTERNS = {

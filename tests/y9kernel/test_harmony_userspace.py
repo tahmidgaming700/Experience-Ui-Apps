@@ -107,13 +107,11 @@ def test_pack_ramdisk_minimal_still_works_without_tools():
         assert out.exists() and out.stat().st_size > 0
 
 
-def test_workflow_builds_and_wires_userspace():
+def test_userspace_tooling_present_for_legacy_engine():
+    # Harmony Recovery is now TWRP-based; harmony-recovery-image.yml publishes the TWRP-built
+    # images (ExperienceTWRP / InternetRecovery) and no longer builds/packs the from-scratch C
+    # ramdisk. The userspace build + pack-ramdisk tooling is retained for the legacy C engine.
+    assert BUILD_US.exists() and PACK.exists()
     wf = WF.read_text()
-    # a dedicated arm64 job builds the userspace
-    assert "ubuntu-24.04-arm" in wf, "need an arm64 runner to build the aarch64 userspace"
-    assert "build-userspace.sh" in wf
-    assert "alpine:3.20" in wf
-    # it is passed to the ramdisk packer (5th arg = toolsdir)
-    assert "harmony-userspace" in wf  # artifact name
-    assert "download-artifact" in wf
-    assert "pack-ramdisk.sh" in wf and "userspace" in wf
+    assert "ExperienceTWRP-jkm-lx2.img" in wf and "InternetRecovery-jkm-lx2.img" in wf
+    assert "build-userspace.sh" not in wf and "pack-ramdisk.sh" not in wf

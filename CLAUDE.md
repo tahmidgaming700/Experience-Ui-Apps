@@ -32,14 +32,20 @@ Harmony** (display names only — see "Do not rename" below).
 - **Altura Mobile** — Droidian/Debian Linux phone OS for the Huawei Y9, shipped in
   **two editions: Phosh and Plasma Mobile** (one shared base, selectable shell).
 - **Harmony** — the manufacturer brand.
-- **Harmony Recovery** — custom Android recovery written from scratch in C
-  (framebuffer + touch, **not TWRP**). Material 3 Expressive UI; RSA-2048
-  PKCS#1v1.5 + SHA-256 **signed-package lockdown** (installs only Harmony-signed
-  zips); signed partition flash including `erecovery_ramdisk` (which fastboot
-  refuses) as a deliberate, explicit, signature-gated action.
+- **Harmony Recovery** — **TWRP-based** custom recovery (an OrangeFox-style fork:
+  full TWRP 3.7.0_11 underneath, re-skinned/re-branded "Harmony Recovery"), built
+  from the `twrp/` from-source stack (`twrp/device/huawei/jkm`). **OpenRecoveryScript**
+  on (native TWRP). On top of TWRP it adds the Harmony RSA-2048 PKCS#1v1.5 + SHA-256
+  **signed-package lockdown** (installs only Harmony-signed zips; verifier +
+  `patches/0003-harmony-signed-lockdown.patch` under `twrp/device/huawei/jkm/harmony/`),
+  and signed partition flash including `erecovery_ramdisk` (which fastboot refuses) as a
+  deliberate, explicit, signature-gated action. The lockdown's TWRP integration is
+  compile/structure-only (`boot_tested=false`); its RSA verifier is host-tested. A legacy
+  from-scratch C recovery engine is retained under `mobile/harmony-recovery/` for reference.
 - **Harmony Internet Recovery** — network-enabled, signature-locked variant of
-  Harmony Recovery (also non-TWRP); fetches signed EarthOS Mobile / Altura Mobile
-  images over the network and installs them.
+  Harmony Recovery (also **TWRP-based**, OrangeFox-style, with OpenRecoveryScript; built by
+  `jkm-lx2-internet-recovery.yml` with ORS patches 0003/0004 → `erecovery_ramdisk`); fetches
+  signed EarthOS Mobile / Altura Mobile images over the network and installs them.
 - **SU integration** — su/root for PixelOS 12/13, PixelExperience 12/13, EarthOS
   Mobile and Altura Mobile.
 - Plus a dual-boot system and a monthly security-patch pipeline.

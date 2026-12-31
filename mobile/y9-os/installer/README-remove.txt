@@ -1,7 +1,7 @@
-Altura OS Mobile 1.0 (experimental) - REMOVE zip
+Altura OS Mobile 1.1 (experimental) - REMOVE zip
 ================================================
 
-TWRP > Install > AlturaOS-Mobile-Y9-1.0-remove.zip > swipe.
+TWRP > Install > AlturaOS-Mobile-Y9-1.1-remove.zip > swipe.
 
 1. It writes your saved Android kernel back to the kernel partition and reads it back (from
    /data/altura/kernels/android.img, or the matching backup on the microSD card). If no verified

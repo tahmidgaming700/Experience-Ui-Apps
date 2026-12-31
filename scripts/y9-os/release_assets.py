@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Assemble the Altura OS Mobile (Y9) 1.0 release assets and notes (publish job of
+"""Assemble the Altura OS Mobile (Y9) 1.1 release assets and notes (publish job of
 .github/workflows/altura-os-y9.yml, design 5.6 / 7).
 
     release_assets.py --repo . --kernel-dir K --initramfs-dir I --initramfs-test-dir IT \\
         --qemu49-dir Q --boottest-dir B --rootfs-dir R --zips-dir Z --sources-dir S \\
-        --out <asset dir> --notes-out <notes.md> [--run-url URL] [--tag altura-os-y9-1.0]
+        --out <asset dir> --notes-out <notes.md> [--run-url URL] [--tag altura-os-y9-1.1]
 
 - refuses unless every required result passed: initramfs scenarios S1-S14 (initramfs-test.json),
   the 4.9 kernel proofs P1/P2/P4 (kernel49-test.json), the boot test including P3
@@ -45,9 +45,9 @@ ASSET_LIMIT = _ra.ASSET_LIMIT
 replace_result = _ra.replace_result
 sha256 = _ra.sha256
 
-V = "1.0"
+V = "1.1"
 NAME = "AlturaOS-Mobile-Y9"
-TAG = "altura-os-y9-1.0"
+TAG = "altura-os-y9-1.1"
 FIXED_SENTENCE = ("Not tested on any phone. Built and tested only in QEMU virtual machines on GitHub "
                   "Actions; nobody has booted it on a Huawei Y9 2019.")
 CLAIM5 = ("The kernel refuses writes to the phone's NV (nvme) partition and does not sync the clock to it; "
@@ -314,7 +314,7 @@ def main(argv=None):
                                   f"{NAME}-{V}-to-android.zip", f"{NAME}-{V}-to-altura.zip",
                                   f"{NAME}-{V}-remove.zip", "altura-y9-pc.sh"])
     files += collect(a.kernel_dir, [f"{NAME}-{V}-kernel.img", "config-4.9.148-altura-os", "kernel-build.json",
-                                    "halium-check.txt", "altura-y9-os-1.0-changes.tar.gz"])
+                                    "halium-check.txt", "altura-y9-os-1.1-changes.tar.gz"])
     initramfs_cpio = os.path.join(a.initramfs_dir, f"{NAME}-{V}-initramfs.cpio")
     files += collect(a.initramfs_dir, [os.path.basename(initramfs_cpio)])
     files += collect(a.rootfs_dir, ["rootfs-packages.txt"])

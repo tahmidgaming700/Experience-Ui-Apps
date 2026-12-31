@@ -2,7 +2,7 @@
 """Build the TWRP zips of Altura OS Mobile for the Huawei Y9 2019 (design section 4.3).
 
   make-zips.py --kernel K.img --rootfs rootfs.img --home home.img --out DIR
-               [--version 1.0] [--piece-mib 128] [--part-limit-mib 1900]
+               [--version 1.1] [--piece-mib 128] [--part-limit-mib 1900]
                [--kernel-release 4.9.148-altura-os] [--installer-dir mobile/y9-os/installer]
 
 Writes into DIR:
@@ -163,7 +163,7 @@ def main(argv=None):
     ap.add_argument("--rootfs", required=True)
     ap.add_argument("--home", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--version", default="1.0")
+    ap.add_argument("--version", default="1.1")
     ap.add_argument("--piece-mib", type=int, default=128)
     ap.add_argument("--part-limit-mib", type=int, default=1900)
     ap.add_argument("--kernel-release", default="4.9.148-altura-os")

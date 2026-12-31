@@ -1,10 +1,10 @@
-# Altura OS Mobile for Huawei Y9 2019 (JKM), version 1.0
+# Altura OS Mobile for Huawei Y9 2019 (JKM), version 1.1
 
 > **Not tested on any phone.** Built and tested only in QEMU virtual machines on GitHub Actions;
-> nobody has booted it on a Huawei Y9 2019. Experimental pre-release: tag `altura-os-y9-1.0`.
+> nobody has booted it on a Huawei Y9 2019. Experimental pre-release: tag `altura-os-y9-1.1`.
 
 Altura OS Mobile is Altura OS (a Linux system, not Android) for one phone, the Huawei Y9 2019
-(model JKM, for example JKM-LX2) on EMUI 9.1 firmware. Version 1.0 is a **kernel-swap, no-wipe**
+(model JKM, for example JKM-LX2) on EMUI 9.1 firmware. Version 1.1 is a **kernel-swap, no-wipe**
 build:
 
 - Our own kernel `4.9.148-altura-os` (the "os" profile of the Altura Kernel for Huawei Y9 2019)
@@ -23,7 +23,7 @@ build:
 
 What is not known: whether it starts on the phone at all, and whether the display, touch, GPU,
 Wi-Fi, Bluetooth, audio, calls, SMS, mobile data, camera, GPS, fingerprint, sensors, charging or
-suspend work. There is no mandatory access control in Altura OS Mobile 1.0 (SELinux is switched
+suspend work. There is no mandatory access control in Altura OS Mobile 1.1 (SELinux is switched
 off in Linux mode) and no lock screen.
 
 Android's data stays encrypted: Altura uses only `/data/altura` and cannot read Android's own
@@ -41,7 +41,7 @@ which erases everything on the internal storage).
 | [REPORTING.md](REPORTING.md) | what to send back after each step, and how to redact it |
 | [REPORT-TEMPLATE.txt](REPORT-TEMPLATE.txt) | the report form |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | how it works: boot path, startup code, storage, safety layers, interfaces |
-| [release notes](../releases/altura-os-y9-1.0.md) | what was checked, claims, assets |
+| [release notes](../releases/altura-os-y9-1.1.md) | what was checked, claims, assets |
 
 ## Source
 

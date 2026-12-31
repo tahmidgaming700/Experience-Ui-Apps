@@ -16,7 +16,7 @@ sys.dont_write_bytecode = True
 
 # the Y9 OS trees; the disable-encryption tool (y9-dfe) has its own tests and is not scanned here
 SCAN_DIRS = ["mobile/y9-os", "scripts/y9-os", "docs/y9-os", "tests/y9os"]
-SCAN_FILES = [".github/workflows/altura-os-y9.yml", "docs/releases/altura-os-y9-1.0.md"]
+SCAN_FILES = [".github/workflows/altura-os-y9.yml", "docs/releases/altura-os-y9-1.1.md"]
 EXCLUDED_TREES = ("mobile/y9-dfe", "scripts/y9-dfe", "tests/y9dfe", "docs/y9-dfe")
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".ico", ".svg", ".tga", ".xpm",
              ".tif", ".tiff", ".heic", ".avif"}
@@ -61,7 +61,7 @@ class ScanScope(unittest.TestCase):
     def test_scope_has_files(self):
         files = rule_files()
         for must in ("mobile/y9-os/VERSION", "docs/y9-os/INSTALL.md",
-                     ".github/workflows/altura-os-y9.yml", "docs/releases/altura-os-y9-1.0.md"):
+                     ".github/workflows/altura-os-y9.yml", "docs/releases/altura-os-y9-1.1.md"):
             self.assertIn(must, files)
 
     def test_dfe_trees_not_in_scope(self):
@@ -169,7 +169,7 @@ class GenericAlturaCode(unittest.TestCase):
 
 class Version(unittest.TestCase):
     def test_y9os_version(self):
-        self.assertEqual(read_text("mobile/y9-os/VERSION"), "1.0\n")
+        self.assertEqual(read_text("mobile/y9-os/VERSION"), "1.1\n")
 
     def test_notes_match_version(self):
         v = read_text("mobile/y9-os/VERSION").strip()
@@ -245,7 +245,7 @@ class DocsNeverTouch(unittest.TestCase):
                      "fastboot erase userdata", "dd if=x.img of=/dev/block/by-name/system",
                      "fastboot flash erecovery_ramdisk my-own.img", "fastboot oem unlock"):
             self.assertTrue(doc_command_problems(line), line)
-        for line in ("fastboot flash kernel AlturaOS-Mobile-Y9-1.0-kernel.img",
+        for line in ("fastboot flash kernel AlturaOS-Mobile-Y9-1.1-kernel.img",
                      "Never use `fastboot erase`.", IR_FLASH,
                      "dd if=/dev/block/bootdevice/by-name/kernel of=/external_sd/kernel-backup.img"):
             self.assertFalse(doc_command_problems(line), line)

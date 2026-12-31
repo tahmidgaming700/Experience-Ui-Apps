@@ -1,4 +1,4 @@
-# Reporting results of Altura OS Mobile 1.0
+# Reporting results of Altura OS Mobile 1.1
 
 Nobody has run this build on a phone, so every report helps, including "nothing happened".
 Fill in [REPORT-TEMPLATE.txt](REPORT-TEMPLATE.txt) and open an issue in this repository with

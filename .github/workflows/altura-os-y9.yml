@@ -1,6 +1,6 @@
 name: Altura OS Mobile for Huawei Y9 2019
 
-# Altura OS Mobile 1.0 for the Huawei Y9 2019 (JKM): a kernel-swap, no-wipe build. Our 4.9 kernel
+# Altura OS Mobile 1.1 for the Huawei Y9 2019 (JKM): a kernel-swap, no-wipe build. Our 4.9 kernel
 # ("os" profile, 4.9.148-altura-os) with our own busybox startup code built in, an arm64 root
 # file system from Droidian's dated package snapshot, TWRP zips and a PC script.
 #
@@ -12,13 +12,13 @@ name: Altura OS Mobile for Huawei Y9 2019
 #   rootfs          -> mmdebstrap arm64 root file system, rootfs.img + home.img (arm64 runner)
 #   boottest        -> full QEMU boot to the phone shell at 1080x2340, phosh, P3 on 4.9
 #   zips            -> install / rootfs parts / to-android / to-altura / remove zips + gate
-#   dfe             -> checks of the disable-encryption (DFE) material; there is NO DFE zip in 1.0
+#   dfe             -> checks of the disable-encryption (DFE) material; there is NO DFE zip in 1.1
 #                      (no recovery zip can do it on our GSIs, docs/y9-dfe/README.md)
 #   publish         -> pre-release altura-os-y9-<VERSION>, only on workflow_dispatch with
 #                      publish=true, only when every job above passed, add-only
 #
 # A push of this file builds and tests; it never publishes. Nothing here has run on a phone.
-# The release notes (docs/releases/altura-os-y9-1.0.md) say so.
+# The release notes (docs/releases/altura-os-y9-1.1.md) say so.
 
 on:
   push:
@@ -33,7 +33,7 @@ on:
       tag:
         description: "Release tag (must be altura-os-y9-<mobile/y9-os/VERSION> and must not exist yet)"
         type: string
-        default: altura-os-y9-1.0
+        default: altura-os-y9-1.1
 
 permissions:
   contents: read
@@ -43,8 +43,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  Y9OS_VERSION: "1.0"
-  Y9OS_NAME: AlturaOS-Mobile-Y9-1.0
+  Y9OS_VERSION: "1.1"
+  Y9OS_NAME: AlturaOS-Mobile-Y9-1.1
 
 jobs:
   checks:
@@ -578,7 +578,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # Altura OS Mobile 1.0 ships NO disable-encryption (DFE) zip: on our Android 13/14 GSIs the
+      # Altura OS Mobile 1.1 ships NO disable-encryption (DFE) zip: on our Android 13/14 GSIs the
       # system image is EROFS or read-only ext4 (shared_blocks), so no TWRP zip can put the override
       # in place (docs/y9-dfe/README.md). This job only checks the unwired build-time overlay and the
       # documentation, and proves that nothing in mobile/y9-dfe is a zip payload.
@@ -592,7 +592,7 @@ jobs:
           python3 -m unittest discover -s tests/y9dfe -v
           sh scripts/y9-dfe/check-dfe.sh | tee "$out/dfe-check.txt"
           if compgen -G "mobile/y9-dfe/*.zip" > /dev/null || [[ -e scripts/y9-dfe/build.sh ]]; then
-            echo "::error::a DFE zip or zip build script appeared; the 1.0 notes say there is none"; exit 1
+            echo "::error::a DFE zip or zip build script appeared; the 1.1 notes say there is none"; exit 1
           fi
           echo "no disable-encryption zip in Altura OS Mobile $Y9OS_VERSION (see docs/y9-dfe/README.md)" >> "$out/dfe-check.txt"
 
@@ -718,7 +718,7 @@ jobs:
           dfe="$WORK/art/y9os-dfe"
           grep -qx 'check-dfe: OK' "$dfe/dfe-check.txt" || { echo "::error::the DFE checks did not pass"; exit 1; }
           if compgen -G "$dfe/*.zip" > /dev/null; then
-            echo "::error::the dfe artifact holds a zip; 1.0 releases none"; exit 1
+            echo "::error::the dfe artifact holds a zip; 1.1 releases none"; exit 1
           fi
 
       - name: Final asset guard
@@ -731,7 +731,7 @@ jobs:
           for f in *; do
             case "$f" in
               *planb*|tests-modules.cpio|Image-4.9-qemu*|vmlinuz*) echo "::error::$f must never be a release asset"; exit 1 ;;
-              *[Dd][Ff][Ee]*.zip|*[Ee]ncrypt*.zip) echo "::error::$f: 1.0 releases no disable-encryption zip"; exit 1 ;;
+              *[Dd][Ff][Ee]*.zip|*[Ee]ncrypt*.zip) echo "::error::$f: 1.1 releases no disable-encryption zip"; exit 1 ;;
             esac
           done
           find . -type f -size +2047M -print -exec false {} + || { echo "::error::an asset is 2 GiB or larger"; exit 1; }
@@ -778,10 +778,10 @@ jobs:
           set -euo pipefail
           pdir="$WORK/art/y9os-zips-plasma"
           # the real plasma install/part/to-android/to-altura/remove zips + their manifest
-          ( cd "$pdir" && sha256sum AlturaOS-Mobile-Y9-1.0-plasma-*.zip zips.json > SHA256SUMS-plasma )
+          ( cd "$pdir" && sha256sum AlturaOS-Mobile-Y9-1.1-plasma-*.zip zips.json > SHA256SUMS-plasma )
           ( cd "$pdir" && sha256sum -c SHA256SUMS-plasma )
           # plasma zip names are space-free, so word-splitting the glob is safe
-          files=$(ls "$pdir"/AlturaOS-Mobile-Y9-1.0-plasma-*.zip)
+          files=$(ls "$pdir"/AlturaOS-Mobile-Y9-1.1-plasma-*.zip)
           # shellcheck disable=SC2086
           gh release upload "$TAG" $files "$pdir/zips.json" "$pdir/SHA256SUMS-plasma" --clobber
           echo "attached Plasma Mobile edition zips to $TAG"
@@ -882,7 +882,7 @@ jobs:
           zstd -d --rm --sparse "$WORK/rootfs/home.img.zst"
           out="$WORK/zips"
           python3 scripts/y9-os/make-zips.py --kernel "$WORK/kernel/$Y9OS_NAME-kernel.img" \
-            --rootfs "$WORK/rootfs/rootfs.img" --home "$WORK/rootfs/home.img" --out "$out" --version 1.0-plasma
+            --rootfs "$WORK/rootfs/rootfs.img" --home "$WORK/rootfs/home.img" --out "$out" --version 1.1-plasma
           rm -f "$WORK/rootfs/rootfs.img" "$WORK/rootfs/home.img"
           cp mobile/y9-os/pc/altura-y9-pc.sh "$out/altura-y9-pc.sh"
           ls -l "$out"
@@ -895,9 +895,9 @@ jobs:
           bash mobile/y9-os/installer/check-installer.sh "$out" | tee "$RUNNER_TEMP/installer-gate-plasma.txt"
           mv "$RUNNER_TEMP/installer-gate-plasma.txt" "$out/installer-gate.txt"
           for z in install to-android to-altura remove; do
-            test -s "$out/AlturaOS-Mobile-Y9-1.0-plasma-$z.zip" || { echo "::error::plasma $z zip missing"; exit 1; }
+            test -s "$out/AlturaOS-Mobile-Y9-1.1-plasma-$z.zip" || { echo "::error::plasma $z zip missing"; exit 1; }
           done
-          compgen -G "$out/AlturaOS-Mobile-Y9-1.0-plasma-rootfs-part*.zip" > /dev/null || { echo "::error::no plasma rootfs part zips"; exit 1; }
+          compgen -G "$out/AlturaOS-Mobile-Y9-1.1-plasma-rootfs-part*.zip" > /dev/null || { echo "::error::no plasma rootfs part zips"; exit 1; }
           find "$out" -type f -size +2047M -print -exec false {} + || { echo "::error::a file is 2 GiB or larger"; exit 1; }
 
       - uses: actions/upload-artifact@v4

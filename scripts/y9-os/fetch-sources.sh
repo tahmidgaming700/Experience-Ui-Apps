@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetch the source code that the Altura OS Mobile (Y9) 1.0 release must offer (design 5.6), for
+# Fetch the source code that the Altura OS Mobile (Y9) 1.1 release must offer (design 5.6), for
 # the publish job of .github/workflows/altura-os-y9.yml.
 #
 #   fetch-sources.sh --out DIR [--rootfs-packages rootfs-packages.txt] [--jobs 8]
@@ -219,9 +219,9 @@ def pack(dirs, prefix, single=False):
     return names
 
 
-report = ["Altura OS Mobile for Huawei Y9 2019 1.0: source code of what the release contains", "",
+report = ["Altura OS Mobile for Huawei Y9 2019 1.1: source code of what the release contains", "",
           f"Kernel: {kname} (Iceows/android_kernel_huawei_kirin710-9, sha256 checked against "
-          "mobile/y9-kernel/kernel.lock) plus altura-y9-os-1.0-changes.tar.gz (our patches and config).", ""]
+          "mobile/y9-kernel/kernel.lock) plus altura-y9-os-1.1-changes.tar.gz (our patches and config).", ""]
 
 # initramfs: Debian packages of the "release" pins, from the same snapshot
 pins = os.path.join(repo, "mobile", "y9-os", "initramfs", "pins.txt")

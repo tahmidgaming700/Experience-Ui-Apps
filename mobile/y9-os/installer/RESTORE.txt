@@ -1,4 +1,4 @@
-Altura OS Mobile 1.0 (experimental) - how to go back to Android
+Altura OS Mobile 1.1 (experimental) - how to go back to Android
 ================================================================
 
 This file is in /data/altura/ on your phone. Nothing here needs a computer or a microSD card.

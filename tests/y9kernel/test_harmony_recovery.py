@@ -501,11 +501,15 @@ class TestImageWorkflow:
     def test_workflow_exists(self):
         assert self.WF.is_file()
 
-    def test_workflow_fetches_stock_and_repacks(self):
+    def test_workflow_publishes_twrp_built_images(self):
+        # Harmony Recovery is now the TWRP-from-source build (OrangeFox-style): this workflow
+        # publishes the TWRP-built images under the Harmony tags rather than repacking a
+        # from-scratch C ramdisk. It still fetches the stock partition table for the fit check.
         body = read(self.WF)
         assert "jkm_stock.py fetch" in body
-        assert "bootimg_v0.py repack" in body
-        assert "RECOVERY_RAMDISK.img" in body
+        assert "gh release download" in body
+        assert "ExperienceTWRP-jkm-lx2.img" in body
+        assert "InternetRecovery-jkm-lx2.img" in body
 
     def test_workflow_size_checks_both_partitions(self):
         body = read(self.WF)
@@ -521,3 +525,43 @@ class TestImageWorkflow:
     def test_workflow_is_honest_about_boot(self):
         body = read(self.WF).lower()
         assert "boot_tested=false" in body or "not boot-tested" in body
+
+
+class TestTwrpSignedLockdown:
+    """The Harmony signed-package lockdown re-based onto the TWRP stack.
+
+    The verifier is the host-tested RSA-2048 engine (same source + modulus as the legacy C
+    recovery); the TWRP install-gate patch is a documented, structure-only hook (boot_tested
+    stays false). These checks pin the files and the modulus reuse, not an on-device install.
+    """
+
+    TWRP_JKM = ROOT / "twrp" / "device" / "huawei" / "jkm"
+    HARMONY = TWRP_JKM / "harmony"
+    PATCH = TWRP_JKM / "patches" / "0003-harmony-signed-lockdown.patch"
+
+    def test_vendored_verifier_present(self):
+        for name in ("verify.c", "verify.h", "sha256.c", "sha256.h", "harmony_pubkey.pem", "README.md"):
+            assert (self.HARMONY / name).is_file(), name
+
+    def test_verifier_is_same_source_and_modulus_as_c_recovery(self):
+        # Byte-for-byte reuse of the host-tested verifier, so the HARMONY_RSA_N modulus matches.
+        assert read(self.HARMONY / "verify.c") == read(SRC / "verify.c")
+        assert read(self.HARMONY / "sha256.c") == read(SRC / "sha256.c")
+        assert "HARMONY_RSA_N" in read(self.HARMONY / "verify.c")
+
+    def test_patch_gates_zip_install_on_harmony_signature(self):
+        body = read(self.PATCH)
+        assert "harmony_verify_file" in body
+        assert "TWinstall_zip" in body
+        assert "INSTALL_CORRUPT" in body
+
+    def test_patch_is_marked_structure_only(self):
+        body = read(self.PATCH).lower()
+        assert "structure-only" in body
+        assert "boot_tested=false" in body
+
+    def test_build_script_applies_lockdown_best_effort(self):
+        body = read(ROOT / "scripts" / "twrp" / "build-jkm.sh")
+        assert "0003-harmony-signed-lockdown.patch" in body
+        # best-effort: a context mismatch warns and continues, it does not fail the build
+        assert "::warning::Harmony signed-lockdown" in body

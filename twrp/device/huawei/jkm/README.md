@@ -1,8 +1,22 @@
 # device/huawei/jkm — TWRP device tree for the Huawei Y9 2019 (JKM-LX1/LX2/LX3)
 
-Unofficial tree used to build **ExperienceTWRP for JKM-LX2**, a vanilla TWRP 3.7.0_11 image
-for the `recovery_ramdisk` partition. It is not an official TWRP (TeamWin) or Huawei product.
-Nothing in it has been tested on a phone by the people who made it.
+Unofficial tree used to build **ExperienceTWRP for JKM-LX2** — the image released and branded
+on-device as **Harmony Recovery** (an OrangeFox-style fork: full TWRP 3.7.0_11 underneath,
+re-skinned and re-branded; `TW_DEVICE_VERSION := Harmony-unofficial`). It targets the
+`recovery_ramdisk` partition. It is not an official TWRP (TeamWin) or Huawei product. Nothing in
+it has been tested on a phone by the people who made it. The released artifact file names stay
+`ExperienceTWRP-*` for OTA/release continuity (CLAUDE.md "do not rename"); the rename is display
+text only.
+
+**OpenRecoveryScript** is native TWRP and stays on here: TWRP reads
+`/cache/recovery/openrecoveryscript` and the boot-time `/cache/recovery/command`; no `TW_NO_*`
+flag disables it. The internet-recovery and OTA flows use it.
+
+**Harmony signed-package lockdown** lives in `harmony/` (a self-contained, host-tested RSA-2048
+PKCS#1 v1.5 + SHA-256 verifier, same source and modulus as `mobile/harmony-recovery/src/verify.c`)
+and `patches/0003-harmony-signed-lockdown.patch` (gates `TWinstall_zip` so only Harmony-signed
+zips install; OpenRecoveryScript installs go through the same gate). The TWRP integration is
+**compile/structure-only, `boot_tested=false`** — see `harmony/README.md`.
 
 ## Origin and licences
 

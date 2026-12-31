@@ -207,11 +207,11 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(p["FRAGMENTS"].split(), ["config/altura.fragment", "config/os.fragment"])
         self.assertEqual(p["SERIES"], "patches/os.series")
         self.assertEqual(p["BOOTIMG_JSON"], "bootimg-os.json")
-        self.assertEqual(p["OUTPUT_IMAGE"], "AlturaOS-Mobile-Y9-1.0-kernel.img")
+        self.assertEqual(p["OUTPUT_IMAGE"], "AlturaOS-Mobile-Y9-1.1-kernel.img")
         self.assertEqual(p["EXPECT_RELEASE_SUFFIX"], "-altura-os")
         self.assertEqual(p["NEEDS_INITRAMFS"], "1")
-        self.assertEqual(p["CHANGES_NAME"], "altura-y9-os-1.0-changes.tar.gz")
-        self.assertEqual(p["VERSION"], "1.0")
+        self.assertEqual(p["CHANGES_NAME"], "altura-y9-os-1.1-changes.tar.gz")
+        self.assertEqual(p["VERSION"], "1.1")
 
     def test_build_sh_reads_profiles(self):
         t = read(BUILD)
@@ -343,7 +343,7 @@ class BootimgOsTest(unittest.TestCase):
             if key in ("_comment", "output", "cmdline"):
                 continue
             self.assertEqual(o[key], a[key], key)
-        self.assertEqual(o["output"], "AlturaOS-Mobile-Y9-1.0-kernel.img")
+        self.assertEqual(o["output"], "AlturaOS-Mobile-Y9-1.1-kernel.img")
         self.assertEqual(o["cmdline"], a["cmdline"] + " ignore_loglevel log_buf_len=4M printk.devkmsg=on")
         self.assertIn("androidboot.selinux=enforcing", o["cmdline"].split())
         self.assertEqual(o["max_image_size"], 25165824)

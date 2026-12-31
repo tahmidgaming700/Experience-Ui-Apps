@@ -220,7 +220,7 @@ def compose_splash(size, font_path):
     img.alpha_composite(mark, ((size[0] - mark.width) // 2, int(size[1] * 0.06)))
     d = ImageDraw.Draw(img)
     f = ImageFont.truetype(font_path, int(size[0] * 0.12))
-    t = "Experience"
+    t = "Harmony"
     bb = d.textbbox((0, 0), t, font=f)
     d.text(((size[0] - (bb[2] - bb[0])) / 2 - bb[0], int(size[1] * 0.74)), t, font=f, fill=rgb(TEXT))
     return img

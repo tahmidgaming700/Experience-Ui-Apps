@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Altura OS Mobile 1.0 for the Huawei Y9 2019 (JKM), experimental: the PC route (Linux PC with
+# Altura OS Mobile 1.1 for the Huawei Y9 2019 (JKM), experimental: the PC route (Linux PC with
 # adb and fastboot from Android platform-tools). Design section 5.5.
 #
 #   altura-y9-pc.sh facts                         read-only report from Android or TWRP
@@ -24,7 +24,7 @@
 # formats or flashes any other partition. Nobody has run it with a phone yet.
 set -euo pipefail
 
-VERSION=1.0
+VERSION=1.1
 KERN_PART_BYTES=25165824
 UTC="$(date -u +%Y%m%dT%H%M%SZ)"
 PRE="AlturaOS-Mobile-Y9-$VERSION"

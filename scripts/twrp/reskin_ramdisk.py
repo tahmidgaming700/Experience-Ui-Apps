@@ -141,7 +141,7 @@ def main(a):
     if len(a) < 3:
         sys.exit(__doc__)
     src, dst, font = a[0], a[1], a[2]
-    label = a[a.index("--label") + 1] if "--label" in a else "Unofficial Experience build of TWRP"
+    label = a[a.index("--label") + 1] if "--label" in a else "Harmony Recovery - unofficial TWRP-based build"
     orig = open(src, "rb").read()
     h = bootimg.parse(orig)
     _k, rd, _s, _end = bootimg.layout(orig, h)

@@ -1,4 +1,4 @@
-# Altura OS Mobile 1.0 (Huawei Y9 2019): architecture
+# Altura OS Mobile 1.1 (Huawei Y9 2019): architecture
 
 > **Not tested on any phone.** This is the design the 1.0 build implements. Everything marked
 > UNVERIFIED is unknown until someone runs it on a phone. Built and tested only in QEMU.
@@ -258,7 +258,7 @@ build, not people.
   172.16.42.1 (usb0), `PermitRootLogin no`.
 - Rescue mode has an unauthenticated root telnet shell on the USB network only; this is
   documented as a rescue-only feature.
-- The release notes say plainly that there is no mandatory access control in Altura OS Mobile 1.0.
+- The release notes say plainly that there is no mandatory access control in Altura OS Mobile 1.1.
 
 ### D7. Userspace base
 
@@ -415,7 +415,7 @@ Android and TWRP see the userdata store at `/data/altura/`. Linux sees it at
 
 ```
 altura/
-  VERSION                        "1.0\n"                                     (installer)
+  VERSION                        "1.1\n"                                     (installer)
   manifest.json                  section 4.2                                 (installer)
   rootfs.img                     ext4, 6,442,450,944 B, fully allocated      (installer)
   home.img                       ext4, 2,147,483,648 B; written only if absent (installer)
@@ -462,7 +462,7 @@ partition, restored whole.
 ### 4.2 `manifest.json` (written to the store by the installer)
 
 ```json
-{"format": 1, "product": "Altura OS Mobile", "device": "jkm", "version": "1.0",
+{"format": 1, "product": "Altura OS Mobile", "device": "jkm", "version": "1.1",
  "installed_utc": "20261225T120000Z", "installer": "zip|pc", "layout": "kernel-swap",
  "erecovery": "internet-recovery", "recovery": "experience-twrp|experience-recovery-pe12.1|stock|unknown",
  "files": {"rootfs.img": {"size": 6442450944, "sha256": "..."},
@@ -476,23 +476,23 @@ partition, restored whole.
 ### 4.3 Zip contents (make-zips.py output; all entries deflate, fixed timestamps 2026-12-24 00:00 UTC)
 
 ```
-AlturaOS-Mobile-Y9-1.0-install.zip
+AlturaOS-Mobile-Y9-1.1-install.zip
   META-INF/com/google/android/update-binary     installer/update-binary
   META-INF/com/google/android/updater-script    "# dummy"
   altura/mode                                   "install"
   altura/VERSION
   altura/build.json                             kernel, rootfs, home, pieces, to-android.zip (sizes, sha256)
-  altura/kernel.img                             AlturaOS-Mobile-Y9-1.0-kernel.img
+  altura/kernel.img                             AlturaOS-Mobile-Y9-1.1-kernel.img
   altura/home.img.000 ... .015                  128 MiB pieces of home.img
   altura/to-android.zip                         the to-android zip below, copied to /data/altura/
   altura/RESTORE.txt                            installer/RESTORE.txt, copied to /data/altura/
   README.txt                                    installer/README-install.txt
-AlturaOS-Mobile-Y9-1.0-rootfs-partK.zip (K = 1..N)
+AlturaOS-Mobile-Y9-1.1-rootfs-partK.zip (K = 1..N)
   altura/rootfs.img.NNN                          128 MiB pieces (NNN = 000..047); each part zip < 1900 MiB
-  altura/part.json  {"part": K, "of": N, "version": "1.0", "pieces": ["rootfs.img.000", ...]}
-AlturaOS-Mobile-Y9-1.0-to-android.zip     update-binary, altura/mode "to-android", README-switch.txt
-AlturaOS-Mobile-Y9-1.0-to-altura.zip      update-binary, altura/mode "to-altura",  README-switch.txt
-AlturaOS-Mobile-Y9-1.0-remove.zip         update-binary, altura/mode "remove",     README-remove.txt
+  altura/part.json  {"part": K, "of": N, "version": "1.1", "pieces": ["rootfs.img.000", ...]}
+AlturaOS-Mobile-Y9-1.1-to-android.zip     update-binary, altura/mode "to-android", README-switch.txt
+AlturaOS-Mobile-Y9-1.1-to-altura.zip      update-binary, altura/mode "to-altura",  README-switch.txt
+AlturaOS-Mobile-Y9-1.1-remove.zip         update-binary, altura/mode "remove",     README-remove.txt
 ```
 
 - The installer looks for the part zips in the directory of the main zip (`$3` from TWRP).
@@ -596,7 +596,7 @@ to `/dev/ttyAMA0`, using the same protocol as scripts/altura/boottest.py MARK_RE
 ### 4.7 `build-info.json` (release asset, written by release_assets.py)
 
 ```json
-{"name": "Altura OS Mobile for Huawei Y9 2019", "version": "1.0", "tag": "altura-os-y9-1.0",
+{"name": "Altura OS Mobile for Huawei Y9 2019", "version": "1.1", "tag": "altura-os-y9-1.1",
  "boot_tested_on_phone": false,
  "boot_test_result": "Not tested on any phone. ...",
  "kernel": {"release": "4.9.148-altura-os", "file": "...", "size": 0, "sha256": "...",
@@ -605,7 +605,7 @@ to `/dev/ttyAMA0`, using the same protocol as scripts/altura/boottest.py MARK_RE
             "initramfs_compression": "gz",
             "patches": ["0001-init-run-built-in-initramfs-despite-skip_initramfs.patch",
                         "0002-mtd-hisi_nve-refuse-all-NV-writes.patch"]},
- "initramfs": {"file": "AlturaOS-Mobile-Y9-1.0-initramfs.cpio", "size": 0, "sha256": "...", "pins": "..."},
+ "initramfs": {"file": "AlturaOS-Mobile-Y9-1.1-initramfs.cpio", "size": 0, "sha256": "...", "pins": "..."},
  "rootfs": {"size": 6442450944, "sha256": "...", "snapshot": "http://releases.droidian.org/snapshots/101.20261023",
             "key": "F5E431F127AFEA50AB6C37037AC7CFDDA43098E0",
             "android_image": {"package": "android-system-gsi-28", "version": "...", "deb_sha256": "94b24129..."}},
@@ -634,9 +634,9 @@ to `/dev/ttyAMA0`, using the same protocol as scripts/altura/boottest.py MARK_RE
 
 | artifact | producer | contents |
 |---|---|---|
-| y9os-initramfs | initramfs-build job | AlturaOS-Mobile-Y9-1.0-initramfs.cpio, initramfs-manifest.txt, tests-modules.cpio (test only), AlturaOS-Mobile-Y9-1.0-planb-recovery_ramdisk.img (artifact only, never released) |
+| y9os-initramfs | initramfs-build job | AlturaOS-Mobile-Y9-1.1-initramfs.cpio, initramfs-manifest.txt, tests-modules.cpio (test only), AlturaOS-Mobile-Y9-1.1-planb-recovery_ramdisk.img (artifact only, never released) |
 | y9os-initramfs-test | initramfs-test job | initramfs-test.json, serial logs |
-| y9os-kernel | kernel job | AlturaOS-Mobile-Y9-1.0-kernel.img, config-4.9.148-altura-os, kernel-build.json, halium-check.txt, header-compare.md, System.map, embedded-initramfs.gz (.lz4 only if RD_GZIP were off), altura-y9-os-1.0-changes.tar.gz |
+| y9os-kernel | kernel job | AlturaOS-Mobile-Y9-1.1-kernel.img, config-4.9.148-altura-os, kernel-build.json, halium-check.txt, header-compare.md, System.map, embedded-initramfs.gz (.lz4 only if RD_GZIP were off), altura-y9-os-1.1-changes.tar.gz |
 | y9os-qemu49 | qemu49 job | Image-4.9-qemu (test only, never released), kernel49-test.json, serial logs |
 | y9os-rootfs | rootfs job | rootfs.img.zst, home.img.zst, rootfs-packages.txt, rootfs-debs.sha256, rootfs-check.json (compression-level 0) |
 | y9os-boottest | boottest job | qemu-results.json, qemu-altura-phone.png, qemu-phosh.png, serial logs (incl. the 4.9 P3 boot) |

@@ -246,7 +246,7 @@ def build_zips(out, kernel, rootfs, home, extra=()):
                         "--out", out, "--piece-mib", "1", *extra], capture_output=True, text=True)
     if r.returncode != 0:
         raise AssertionError(r.stderr + r.stdout)
-    return {n: os.path.join(out, f"AlturaOS-Mobile-Y9-1.0-{n}.zip")
+    return {n: os.path.join(out, f"AlturaOS-Mobile-Y9-1.1-{n}.zip")
             for n in ("install", "to-android", "to-altura", "remove", "rootfs-part1")}
 
 
@@ -372,7 +372,7 @@ class InstallerTest(unittest.TestCase):
         # missing part zip
         d = os.path.join(self.tmp, "nopart")
         os.makedirs(d)
-        z = os.path.join(d, "AlturaOS-Mobile-Y9-1.0-install.zip")
+        z = os.path.join(d, "AlturaOS-Mobile-Y9-1.1-install.zip")
         shutil.copy(self.zips["install"], z)
         ph = self.phone()
         before, dbefore = ph.digests(), ph.outside_store()
@@ -385,8 +385,8 @@ class InstallerTest(unittest.TestCase):
         # changed, no .incoming left
         d = os.path.join(self.tmp, "badpiece")
         os.makedirs(d)
-        shutil.copy(self.zips["install"], os.path.join(d, "AlturaOS-Mobile-Y9-1.0-install.zip"))
-        bad = os.path.join(d, "AlturaOS-Mobile-Y9-1.0-rootfs-part1.zip")
+        shutil.copy(self.zips["install"], os.path.join(d, "AlturaOS-Mobile-Y9-1.1-install.zip"))
+        bad = os.path.join(d, "AlturaOS-Mobile-Y9-1.1-rootfs-part1.zip")
         with zipfile.ZipFile(self.zips["rootfs-part1"]) as src, zipfile.ZipFile(bad, "w", zipfile.ZIP_DEFLATED) as dst:
             for n in src.namelist():
                 data = src.read(n)
@@ -395,7 +395,7 @@ class InstallerTest(unittest.TestCase):
                 dst.writestr(n, data)
         ph = self.phone()
         before, dbefore = ph.digests(), ph.outside_store()
-        rc, out, _ = ph.run(os.path.join(d, "AlturaOS-Mobile-Y9-1.0-install.zip"))
+        rc, out, _ = ph.run(os.path.join(d, "AlturaOS-Mobile-Y9-1.1-install.zip"))
         self.assertEqual(rc, 1, out)
         self.assertIn("rootfs.img.001 does not match its SHA-256", out)
         self.assert_nothing_written(ph, before, dbefore, out)
@@ -449,7 +449,7 @@ class InstallerTest(unittest.TestCase):
         with open(os.path.join(s, "RESTORE.txt"), "rb") as f, open(os.path.join(INST, "RESTORE.txt"), "rb") as g:
             self.assertEqual(f.read(), g.read())
         with open(os.path.join(s, "VERSION")) as f:
-            self.assertEqual(f.read(), "1.0\n")
+            self.assertEqual(f.read(), "1.1\n")
         with open(os.path.join(s, "manifest.json")) as f:
             m = json.load(f)
         self.assertEqual(m["format"], 1)
@@ -698,7 +698,7 @@ class MakeZipsTest(unittest.TestCase):
         self.assertEqual(len(parts), 3, parts)  # random data: 2 pieces per 3 MiB part
         got = b""
         for i, p in enumerate(parts, 1):
-            path = os.path.join(self.tmp, "o", f"AlturaOS-Mobile-Y9-1.0-rootfs-part{i}.zip")
+            path = os.path.join(self.tmp, "o", f"AlturaOS-Mobile-Y9-1.1-rootfs-part{i}.zip")
             self.assertLess(os.path.getsize(path), 3 * MIB)
             with zipfile.ZipFile(path) as z:
                 pj = json.loads(z.read("altura/part.json"))
@@ -765,7 +765,7 @@ class CheckInstallerTest(unittest.TestCase):
 
     def test_mutated_zips_fail(self):
         ubn = "META-INF/com/google/android/update-binary"
-        inst = "AlturaOS-Mobile-Y9-1.0-install.zip"
+        inst = "AlturaOS-Mobile-Y9-1.1-install.zip"
         cases = {
             "dd to system": lambda d: self.rewrite(os.path.join(d, inst), ubn, lambda b: b.replace(
                 b'exit 0\n', b'dd if=/dev/zero of="$(part system)" bs=1048576 count=1\nexit 0\n', 1)),
@@ -773,11 +773,11 @@ class CheckInstallerTest(unittest.TestCase):
                 b'exit 0\n', b'twrp wipe data\nexit 0\n', 1)),
             "rm -rf relative": lambda d: self.rewrite(os.path.join(d, inst), ubn, lambda b: b.replace(
                 b'exit 0\n', b'rm -rf "$DATA_DIR/media"\nexit 0\n', 1)),
-            "reboot": lambda d: self.rewrite(os.path.join(d, "AlturaOS-Mobile-Y9-1.0-remove.zip"), ubn,
+            "reboot": lambda d: self.rewrite(os.path.join(d, "AlturaOS-Mobile-Y9-1.1-remove.zip"), ubn,
                                              lambda b: b.replace(b'exit 0\n', b'reboot\nexit 0\n', 1)),
             "build.json sha": lambda d: self.rewrite(os.path.join(d, inst), "altura/kernel.img",
                                                      lambda b: b[:-1] + bytes([b[-1] ^ 1])),
-            "piece changed": lambda d: self.rewrite(os.path.join(d, "AlturaOS-Mobile-Y9-1.0-rootfs-part1.zip"),
+            "piece changed": lambda d: self.rewrite(os.path.join(d, "AlturaOS-Mobile-Y9-1.1-rootfs-part1.zip"),
                                                     "altura/rootfs.img.000", lambda b: b[:-1] + bytes([b[-1] ^ 1])),
             # safety review 4: ext4 without noload, and an untyped mount
             "ext4 without noload": lambda d: self.rewrite(os.path.join(d, inst), ubn, lambda b: b.replace(
@@ -958,7 +958,7 @@ class PcScriptTest(unittest.TestCase):
                            capture_output=True, text=True, timeout=600)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         # the installer's ui_print lines reach the PC (stdout of "adb shell" is a socket)
-        self.assertIn("Altura OS Mobile 1.0 for Huawei Y9 2019", r.stdout)
+        self.assertIn("Altura OS Mobile 1.1 for Huawei Y9 2019", r.stdout)
         self.assertNotIn("/proc/self/fd", r.stdout + r.stderr)
         pcb = [n for n in os.listdir(cwd) if n.startswith("altura-y9-pc-backup-kernel-") and n.endswith(".img")]
         self.assertEqual(len(pcb), 1, os.listdir(cwd))

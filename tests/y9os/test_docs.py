@@ -49,7 +49,7 @@ CLAIMS = [  # design 7.1, written exactly (claims 5-8 are generated into BOOT_TE
     "The kernel image header uses the same load addresses as the stock JKM-LX2 kernel.",
     "Do not resize the partition.",
     "Halium's kernel config checker passes except the listed options; each one has a reason",
-    "SELinux is switched off by the startup code when Altura OS Mobile starts. Altura OS Mobile 1.0 "
+    "SELinux is switched off by the startup code when Altura OS Mobile starts. Altura OS Mobile 1.1 "
     "has no mandatory access control. The kernel is not meant to run Android.",
     "The installer writes only the kernel partition, files in /data/altura and backup files on the "
     "microSD card (Download/ExperienceUpdates/: kernel backups, and home.img when you remove Altura "
@@ -61,12 +61,12 @@ CLAIMS = [  # design 7.1, written exactly (claims 5-8 are generated into BOOT_TE
     "Removal and switching steps are documented; they are untested on a phone.",
 ]
 ASSETS = [
-    "AlturaOS-Mobile-Y9-1.0-install.zip", "AlturaOS-Mobile-Y9-1.0-rootfs-part1..N.zip",
-    "AlturaOS-Mobile-Y9-1.0-to-android.zip", "AlturaOS-Mobile-Y9-1.0-to-altura.zip",
-    "AlturaOS-Mobile-Y9-1.0-remove.zip", "AlturaOS-Mobile-Y9-1.0-kernel.img", "altura-y9-pc.sh",
-    "AlturaOS-Mobile-Y9-1.0-initramfs.cpio", "config-4.9.148-altura-os", "kernel-build.json",
+    "AlturaOS-Mobile-Y9-1.1-install.zip", "AlturaOS-Mobile-Y9-1.1-rootfs-part1..N.zip",
+    "AlturaOS-Mobile-Y9-1.1-to-android.zip", "AlturaOS-Mobile-Y9-1.1-to-altura.zip",
+    "AlturaOS-Mobile-Y9-1.1-remove.zip", "AlturaOS-Mobile-Y9-1.1-kernel.img", "altura-y9-pc.sh",
+    "AlturaOS-Mobile-Y9-1.1-initramfs.cpio", "config-4.9.148-altura-os", "kernel-build.json",
     "halium-check.txt", "rootfs-packages.txt", "build-info.json", "qemu-results.json",
-    "qemu-altura-phone.png", "qemu-phosh.png", "qemu-logs.zip", "altura-y9-os-1.0-changes.tar.gz",
+    "qemu-altura-phone.png", "qemu-phosh.png", "qemu-logs.zip", "altura-y9-os-1.1-changes.tar.gz",
     "android_kernel_huawei_kirin710-9-259fed3e", "initramfs-sources.tar", "rootfs-sources-partK.tar",
     "SOURCES.txt", "SHA256SUMS",
 ]
@@ -170,7 +170,7 @@ class Install(unittest.TestCase):
     def test_staged_plan(self):
         staged = self.text[self.text.index("## Staged first use"):]
         for s in ("Facts", "Kernel-only test, no install, userdata untouched", "microSD",
-                  "fastboot flash kernel AlturaOS-Mobile-Y9-1.0-kernel.img", "rescue mode",
+                  "fastboot flash kernel AlturaOS-Mobile-Y9-1.1-kernel.img", "rescue mode",
                   "172.16.42.1", "<sd>/altura/logs/boot-0001/", "15 minutes", "reboot bootloader",
                   "Full install with the zip", "Rename" if "Rename" in staged else "rename",
                   "logs written → USB ssh → screen output → touch", "Switch to Android and back",

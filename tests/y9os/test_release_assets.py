@@ -25,7 +25,7 @@ def _load(name, rel):
 
 
 ra = _load("y9_release_assets_under_test", "scripts/y9-os/release_assets.py")
-N = "AlturaOS-Mobile-Y9-1.0"
+N = "AlturaOS-Mobile-Y9-1.1"
 
 
 def rd(path):
@@ -58,8 +58,8 @@ class Tree:
         self.root = root
         self.repo = os.path.join(root, "repo")
         w = self.write
-        w("repo/mobile/y9-os/VERSION", "1.0\n")
-        w("repo/docs/releases/altura-os-y9-1.0.md", "# Altura OS Mobile 1.0\n\n> BOOT_TEST_RESULT\n\nMore text.\n")
+        w("repo/mobile/y9-os/VERSION", "1.1\n")
+        w("repo/docs/releases/altura-os-y9-1.1.md", "# Altura OS Mobile 1.1\n\n> BOOT_TEST_RESULT\n\nMore text.\n")
         shutil.copytree(os.path.join(REPO, "mobile", "y9-kernel"), os.path.join(self.repo, "mobile", "y9-kernel"),
                         ignore=shutil.ignore_patterns("*.img"))
         w("repo/mobile/y9-os/initramfs/pins.txt", "SNAPSHOT=x\n")
@@ -69,7 +69,7 @@ class Tree:
                   f"{N}-to-altura.zip", f"{N}-remove.zip", "altura-y9-pc.sh"):
             w(f"zips/{f}", "zip " + f)
         w("zips/installer-gate.txt", "checks ...\nRESULT: PASS\n")
-        for f in (f"{N}-kernel.img", "config-4.9.148-altura-os", "halium-check.txt", "altura-y9-os-1.0-changes.tar.gz"):
+        for f in (f"{N}-kernel.img", "config-4.9.148-altura-os", "halium-check.txt", "altura-y9-os-1.1-changes.tar.gz"):
             w(f"kernel/{f}", "k " + f)
         w("kernel/kernel-build.json", json.dumps({"release": "4.9.148-altura-os", "initramfs_compression": "lz4"}))
         w(f"initramfs/{N}-initramfs.cpio", "cpio")
@@ -151,7 +151,7 @@ class ReleaseAssets(unittest.TestCase):
         self.assertEqual(sorted(line.split("  ")[1] for line in sums), [n for n in names if n != "SHA256SUMS"])
         info = json.loads(rd(os.path.join(self.t.out, "build-info.json")))
         self.assertIs(info["boot_tested_on_phone"], False)
-        self.assertEqual(info["tag"], "altura-os-y9-1.0")
+        self.assertEqual(info["tag"], "altura-os-y9-1.1")
         self.assertTrue(info["boot_test_result"].startswith(ra.FIXED_SENTENCE))
         self.assertEqual(info["kernel"]["source_commit"], "259fed3e43b6edada452e43cf008da7c86160277")
         self.assertEqual(info["kernel"]["toolchain_commit"], "a9b70fc1b59747d1334677e539b2ef4c752a59a1")
@@ -212,7 +212,7 @@ class ReleaseAssets(unittest.TestCase):
         self.refuses("qemu-results.json")
 
     def test_placeholder_must_be_unique(self):
-        self.t.write("repo/docs/releases/altura-os-y9-1.0.md", "no placeholder\n")
+        self.t.write("repo/docs/releases/altura-os-y9-1.1.md", "no placeholder\n")
         self.refuses("BOOT_TEST_RESULT")
 
     def test_two_gib_guard(self):

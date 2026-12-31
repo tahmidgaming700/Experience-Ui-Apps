@@ -1,5 +1,31 @@
 # Harmony Recovery
 
+> ## The shipped Harmony Recovery is now **TWRP-based**
+>
+> Harmony Recovery and Harmony Internet Recovery are a **TWRP-based recovery — an
+> OrangeFox-style fork**: full TWRP 3.7.0_11 underneath (same engine), re-skinned and
+> re-branded "Harmony Recovery", with **OpenRecoveryScript** and the Harmony **signed-package
+> lockdown** on top. The real build is the TWRP-from-source stack in **`twrp/`** (device tree
+> `twrp/device/huawei/jkm`, built by `.github/workflows/twrp-jkm-lx2.yml` and
+> `jkm-lx2-internet-recovery.yml`); the lockdown lives in
+> `twrp/device/huawei/jkm/harmony/` + `patches/0003-harmony-signed-lockdown.patch`. The
+> flashable images are published under the Harmony release tags by
+> `.github/workflows/harmony-recovery-image.yml`.
+>
+> - **OpenRecoveryScript is on** (native TWRP): `/cache/recovery/openrecoveryscript` +
+>   `/cache/recovery/command`; no device flag disables it.
+> - **Signed erecovery_ramdisk flash** and the accidental-wipe guard are kept.
+> - **`boot_tested=false`** everywhere — the TWRP integration of the lockdown is
+>   compile/structure-only and has never been booted (see
+>   `twrp/device/huawei/jkm/harmony/README.md`).
+>
+> The directory below documents the **legacy from-scratch C recovery engine** that predates
+> the TWRP re-base. It is retained as a reference implementation (and the source of the
+> host-tested RSA-2048 verifier that the TWRP lockdown reuses, byte-for-byte), but it is no
+> longer the shipped recovery.
+
+## Legacy engine — the from-scratch C recovery (reference only)
+
 A custom Android recovery, written from scratch. It is **not** TWRP and is not
 derived from TWRP or any other existing recovery project.
 

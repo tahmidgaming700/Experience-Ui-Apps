@@ -25,16 +25,16 @@ phone with the Altura OS kernel. The fastboot route does not depend on it.
   If the read-back fails twice, it writes the previous image back; if that fails too, it does
   **not** restart and prints the exact recovery steps (below).
 - **TWRP:** Install > `/data/altura/to-android.zip` (also in the release as
-  `AlturaOS-Mobile-Y9-1.0-to-android.zip`) > swipe > Reboot > System.
+  `AlturaOS-Mobile-Y9-1.1-to-android.zip`) > swipe > Reboot > System.
 - **PC:** `fastboot flash kernel kernel-backup.img` (your PC copy of the backup), then
   `fastboot reboot`. Or `bash altura-y9-pc.sh to-android <folder-with-the-zips>` with TWRP
   running.
 
 ## From Android to Altura
 
-- **TWRP:** Install > `AlturaOS-Mobile-Y9-1.0-to-altura.zip` > swipe > Reboot > System. It
+- **TWRP:** Install > `AlturaOS-Mobile-Y9-1.1-to-altura.zip` > swipe > Reboot > System. It
   writes `/data/altura/kernels/altura.img` after checking it.
-- **PC:** `fastboot flash kernel AlturaOS-Mobile-Y9-1.0-kernel.img`, then `fastboot reboot`. Or
+- **PC:** `fastboot flash kernel AlturaOS-Mobile-Y9-1.1-kernel.img`, then `fastboot reboot`. Or
   `bash altura-y9-pc.sh to-altura <folder-with-the-zips>` with TWRP running.
 
 There is no switch app in Android in 1.0.

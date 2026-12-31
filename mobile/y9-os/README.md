@@ -1,12 +1,12 @@
-# mobile/y9-os: Altura OS Mobile for Huawei Y9 2019 (JKM), version 1.0
+# mobile/y9-os: Altura OS Mobile for Huawei Y9 2019 (JKM), version 1.1
 
 Experimental. **Not tested on any phone.** Built and tested only in QEMU virtual machines on
 GitHub Actions. User documentation is in [docs/y9-os/](../../docs/y9-os/README.md); the release
-notes are [docs/releases/altura-os-y9-1.0.md](../../docs/releases/altura-os-y9-1.0.md).
+notes are [docs/releases/altura-os-y9-1.1.md](../../docs/releases/altura-os-y9-1.1.md).
 
 ## Editions
 
-Version 1.0 ships in **two editions** that share one base (kernel, initramfs, the Android/Halium
+Version 1.1 ships in **two editions** that share one base (kernel, initramfs, the Android/Halium
 container, the Droidian base) and differ only in the mobile shell:
 
 | edition | shell | compositor | keyboard | package delta |
@@ -27,7 +27,7 @@ This directory holds the phone-specific inputs. Generic shell code stays in `alt
 
 | path | what it is |
 |---|---|
-| `VERSION` | `1.0`. The release tag must be `altura-os-y9-<VERSION>`. |
+| `VERSION` | `1.1`. The release tag must be `altura-os-y9-<VERSION>`. |
 | `initramfs/` | our small busybox startup code (`init`, `lib/*.sh`, `shutdown`), the reboot helper source, pinned Debian packages (`pins.txt`) and the exact file list. It is built into the kernel. |
 | `rootfs/` | the root file system recipe: Droidian snapshot lock and key, package and exclude lists, build hooks, and the overlay (systemd units, the container guard, the partition-mounter replacement, logs, password, report, `bootctl`, `clear-bcb`). |
 | `installer/` | the TWRP installer (`update-binary`, one script for install, to-android, to-altura and remove), its static gate and the text files shipped in the zips. |
@@ -38,7 +38,7 @@ Kernel inputs (the `os` profile) are in `mobile/y9-kernel/`. Build scripts are i
 `scripts/y9-os/` and `scripts/y9-kernel/`; tests are in `tests/y9os/` and `tests/y9kernel/`.
 The workflow is `.github/workflows/altura-os-y9.yml`.
 
-There is no disable-encryption (DFE) zip in 1.0: no recovery zip can turn off Android's data
+There is no disable-encryption (DFE) zip in 1.1: no recovery zip can turn off Android's data
 encryption on our read-only GSI system images. The research, a prepared but unused build-time
 overlay and its checks are in `mobile/y9-dfe/`, `scripts/y9-dfe/`, `docs/y9-dfe/` and
 `tests/y9dfe/`; the workflow only runs those checks and releases nothing from them.

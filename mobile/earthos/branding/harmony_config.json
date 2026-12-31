@@ -19,7 +19,7 @@
   },
   "recovery": {
     "name": "Harmony Recovery",
-    "based_on_twrp": false
+    "based_on_twrp": true
   },
   "updater": {
     "channel": "stable",

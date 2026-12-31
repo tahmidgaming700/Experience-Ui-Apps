@@ -1,26 +1,36 @@
 name: Harmony Recovery flashable image (JKM-LX2)
 
-# Builds real flashable recovery_ramdisk / erecovery_ramdisk images for the
-# Huawei Y9 2019 (JKM-LX2) the SAME way Internet Recovery / ExperienceTWRP are
-# built: fetch the stock recovery boot image from Huawei's CDN, swap in the
-# Harmony Recovery ramdisk (keeping the stock kernel + v0 header via
-# scripts/twrp/bootimg_v0.py), size-check against the stock partition table, and
-# attach harmony-recovery.img / harmony-inetrec.img to the releases.
+# Harmony Recovery and Harmony Internet Recovery are now TWRP-based (OrangeFox-style fork:
+# full TWRP underneath, re-skinned + re-branded "Harmony Recovery", with OpenRecoveryScript and
+# the Harmony signed-package lockdown). This workflow no longer repacks the from-scratch C
+# ramdisk; it PUBLISHES the TWRP-from-source images built by the other two workflows under the
+# Harmony release tags:
+#   - recovery_ramdisk  <- ExperienceTWRP-jkm-lx2.img   (built by twrp-jkm-lx2.yml)
+#   - erecovery_ramdisk <- InternetRecovery-jkm-lx2.img (built by jkm-lx2-internet-recovery.yml)
+# It size-checks each against the stock partition table (scripts/twrp/jkm_stock.py, sha256-pinned
+# stock) and attaches them as harmony-recovery.img / harmony-inetrec.img.
 #
-# NOT boot-tested on a device (boot_tested=false). Flashing erecovery_ramdisk is
-# the owner's deliberate signed dev operation (fastboot refuses that partition).
+# NOT boot-tested on a device (boot_tested=false). Flashing erecovery_ramdisk is the owner's
+# deliberate signed dev operation (fastboot refuses that partition).
 
 on:
-  # Scoped push trigger registers the workflow so the REST API can dispatch it
-  # (same pattern as jkm-lx2-internet-recovery.yml). The build job is guarded to
-  # run only on workflow_dispatch, so a push just registers and builds nothing.
+  # Scoped push trigger registers the workflow so the REST API can dispatch it (same pattern as
+  # the other recovery workflows). The build job is guarded to run only on workflow_dispatch.
   push:
     paths:
       - ".github/workflows/harmony-recovery-image.yml"
   workflow_dispatch:
     inputs:
+      recovery_tag:
+        description: "Release tag to take ExperienceTWRP-jkm-lx2.img (recovery_ramdisk) from"
+        required: false
+        default: "twrp-jkm-lx2"
+      inetrec_tag:
+        description: "Release tag to take InternetRecovery-jkm-lx2.img (erecovery_ramdisk) from"
+        required: false
+        default: "jkm-lx2-internet-recovery"
       publish:
-        description: "Upload the .img files to the recovery releases"
+        description: "Upload the .img files to the Harmony recovery releases"
         required: false
         default: true
         type: boolean
@@ -33,94 +43,51 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Build the aarch64 userspace (busybox + ext4/f2fs makers) the ramdisk bundles so
-  # dd/gzip/unzip/mount/mkfs actually run on-device. Native arm64 Alpine container.
-  tools:
+  publish:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build static aarch64 userspace (Alpine arm64)
-        run: |
-          mkdir -p userspace
-          docker run --rm -v "$PWD:/repo:ro" -v "$PWD/userspace:/out" alpine:3.20 \
-            sh /repo/mobile/harmony-recovery/tools/build-userspace.sh /out
-          echo "--- userspace tools.json ---"; cat userspace/tools.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: harmony-userspace
-          path: userspace/
-
-  build:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
-    needs: tools
     runs-on: ubuntu-latest
+    env:
+      RECOVERY_TAG: ${{ inputs.recovery_tag || 'twrp-jkm-lx2' }}
+      INETREC_TAG: ${{ inputs.inetrec_tag || 'jkm-lx2-internet-recovery' }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu cpio gzip python3
+          sudo apt-get install -y python3 gzip
 
-      - name: Download userspace tools
-        uses: actions/download-artifact@v4
-        with:
-          name: harmony-userspace
-          path: userspace
+      - name: Fetch the TWRP-built recovery + internet-recovery images
+        run: |
+          # The TWRP-from-source images built by twrp-jkm-lx2.yml and jkm-lx2-internet-recovery.yml.
+          # Harmony Recovery IS this TWRP build (re-skinned/re-branded); we just re-attach it under
+          # the Harmony tags. Rename to the Harmony artifact names.
+          gh release download "$RECOVERY_TAG" -p 'ExperienceTWRP-jkm-lx2.img' -O harmony-recovery.img --clobber
+          gh release download "$INETREC_TAG"  -p 'InternetRecovery-jkm-lx2.img' -O harmony-inetrec.img --clobber
+          ls -la harmony-recovery.img harmony-inetrec.img
 
-      - name: Build recovery binaries + init
-        run: make -C mobile/harmony-recovery all
-
-      - name: Fetch stock JKM-LX2 recovery firmware (Huawei CDN, sha256-pinned)
+      - name: Fetch stock JKM-LX2 partition table (Huawei CDN, sha256-pinned)
         run: |
           python3 -I scripts/twrp/jkm_stock.py fetch stock
           ls -la stock/
 
-      - name: "Pack Harmony ramdisks (rinit + binary + fstab + real userspace)"
+      - name: Partition-fit checks (recovery_ramdisk + erecovery_ramdisk)
         run: |
-          chmod +x userspace/busybox userspace/sbin/* 2>/dev/null || true
-          bash mobile/harmony-recovery/tools/pack-ramdisk.sh \
-            mobile/harmony-recovery/build/harmony-recovery \
-            mobile/harmony-recovery/fstab.jkm-lx2 \
-            hr-ramdisk.cpio.gz mobile/harmony-recovery/build/rinit userspace
-          bash mobile/harmony-recovery/tools/pack-ramdisk.sh \
-            mobile/harmony-recovery/build/harmony-inetrec \
-            mobile/harmony-recovery/fstab.jkm-lx2 \
-            hi-ramdisk.cpio.gz mobile/harmony-recovery/build/rinit userspace
-          echo "ramdisk sizes:"; ls -la hr-ramdisk.cpio.gz hi-ramdisk.cpio.gz
+          # The two Harmony images target different partitions. jkm_stock.py check also asserts
+          # ExperienceTWRP ramdisk contents; since these ARE the TWRP builds, those content checks
+          # apply. Gate on a valid v0 header and a fit for the right partition.
+          echo "== harmony-recovery.img -> recovery_ramdisk =="
+          python3 -I scripts/twrp/jkm_stock.py check harmony-recovery.img stock/stock.json --partition recovery_ramdisk 2>&1 | tee chk-r.txt
+          grep -q "fits recovery_ramdisk" chk-r.txt || { echo "FATAL: harmony-recovery.img does not fit recovery_ramdisk"; exit 1; }
+          echo "== harmony-inetrec.img -> erecovery_ramdisk =="
+          python3 -I scripts/twrp/jkm_stock.py check harmony-inetrec.img stock/stock.json --partition erecovery_ramdisk 2>&1 | tee chk-e.txt
+          grep -q "fits erecovery_ramdisk" chk-e.txt || { echo "FATAL: harmony-inetrec.img does not fit erecovery_ramdisk"; exit 1; }
+          echo "Both Harmony (TWRP-based) images fit their partitions. boot_tested=false (not boot-tested)."
 
-      - name: Trim stock image to payload (drop Huawei signature block)
-        run: |
-          END=$(python3 scripts/twrp/bootimg_v0.py info stock/RECOVERY_RAMDISK.img | sed -n 's/.*payload_end=\([0-9]*\).*/\1/p')
-          echo "payload_end=$END (was $(stat -c%s stock/RECOVERY_RAMDISK.img) bytes)"
-          [ -n "$END" ] || { echo "could not read payload_end"; exit 1; }
-          truncate -s "$END" stock/RECOVERY_RAMDISK.img
-
-      - name: Repack into the stock recovery boot image (keep stock kernel + header)
-        run: |
-          python3 scripts/twrp/bootimg_v0.py repack stock/RECOVERY_RAMDISK.img hr-ramdisk.cpio.gz harmony-recovery.img
-          python3 scripts/twrp/bootimg_v0.py repack stock/RECOVERY_RAMDISK.img hi-ramdisk.cpio.gz harmony-inetrec.img
-
-      - name: Header + partition-fit checks (enforce; TWRP-content checks N/A)
-        run: |
-          # jkm_stock.py check also asserts ExperienceTWRP-specific ramdisk contents
-          # (system/bin/recovery, twres/*, init.recovery.kirin710.rc, libc_secshared.so),
-          # which a non-TWRP Harmony Recovery does not ship. Run it for the log, but
-          # gate only on the checks that apply: valid v0 header and fits the partition.
-          for img in harmony-recovery.img harmony-inetrec.img; do
-            echo "== $img =="
-            python3 -I scripts/twrp/jkm_stock.py check "$img" stock/stock.json --partition recovery_ramdisk 2>&1 | tee check.txt || true
-            grep -q "fits recovery_ramdisk" check.txt || { echo "FATAL: $img does not fit recovery_ramdisk"; exit 1; }
-            grep -qi "header v0" check.txt || { echo "FATAL: $img is not a valid v0 boot image"; exit 1; }
-          done
-          echo "Header + partition-fit OK for both images. TWRP-specific content checks are N/A for the non-TWRP Harmony recovery."
-
-      - name: Attach to releases
+      - name: Attach to the Harmony releases
         if: ${{ inputs.publish || github.event_name == 'push' }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release upload harmony-recovery-2.0 harmony-recovery.img --clobber
           gh release upload harmony-internet-recovery-1.0 harmony-inetrec.img --clobber
-          echo "Attached harmony-recovery.img and harmony-inetrec.img."
+          echo "Attached harmony-recovery.img (recovery_ramdisk) and harmony-inetrec.img (erecovery_ramdisk)."

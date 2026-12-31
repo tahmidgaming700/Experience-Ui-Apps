@@ -14,8 +14,8 @@
 #   6. the plan-B recovery_ramdisk image (workflow artifact only, never a release asset).
 #
 # Outputs in DIR (default out/y9-os/initramfs):
-#   AlturaOS-Mobile-Y9-1.0-initramfs.cpio, initramfs-manifest.txt,
-#   AlturaOS-Mobile-Y9-1.0-planb-recovery_ramdisk.img
+#   AlturaOS-Mobile-Y9-1.1-initramfs.cpio, initramfs-manifest.txt,
+#   AlturaOS-Mobile-Y9-1.1-planb-recovery_ramdisk.img
 #
 # Environment: SOURCE_DATE_EPOCH (default 1798070400 = 2026-12-24 00:00 UTC), CROSS_CC
 # (default aarch64-linux-gnu-gcc), Y9OS_DEB_CACHE (default DIR/debs).
@@ -50,8 +50,8 @@ OUT=$(cd "$OUT" && pwd)
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1798070400}"
 CROSS_CC="${CROSS_CC:-aarch64-linux-gnu-gcc}"
 CACHE="${Y9OS_DEB_CACHE:-$OUT/debs}"
-CPIO_NAME=AlturaOS-Mobile-Y9-1.0-initramfs.cpio
-PLANB_NAME=AlturaOS-Mobile-Y9-1.0-planb-recovery_ramdisk.img
+CPIO_NAME=AlturaOS-Mobile-Y9-1.1-initramfs.cpio
+PLANB_NAME=AlturaOS-Mobile-Y9-1.1-planb-recovery_ramdisk.img
 MAX_CPIO=8388608
 ALLOW_TOP=/init,/dev,/proc,/sys,/run,/root,/altura
 

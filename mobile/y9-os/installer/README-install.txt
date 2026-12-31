@@ -1,4 +1,4 @@
-Altura OS Mobile 1.0 for the Huawei Y9 2019 (JKM) - INSTALL zip (experimental)
+Altura OS Mobile 1.1 for the Huawei Y9 2019 (JKM) - INSTALL zip (experimental)
 ===============================================================================
 
 Not tested on a phone. Nobody has run this on a phone yet. Read all of this first.
@@ -27,8 +27,8 @@ Before the first boot: copy the kernel backup (/data/altura/backup/*.img or the 
 computer.
 
 Put these files in one folder on the microSD card:
-  AlturaOS-Mobile-Y9-1.0-install.zip
-  AlturaOS-Mobile-Y9-1.0-rootfs-part1.zip, -part2.zip, ... (all of them)
+  AlturaOS-Mobile-Y9-1.1-install.zip
+  AlturaOS-Mobile-Y9-1.1-rootfs-part1.zip, -part2.zip, ... (all of them)
 
 If the install refuses because eRecovery is not Internet Recovery: install Internet Recovery
 first, using its own release notes (release jkm-lx2-internet-recovery), then run this zip again.

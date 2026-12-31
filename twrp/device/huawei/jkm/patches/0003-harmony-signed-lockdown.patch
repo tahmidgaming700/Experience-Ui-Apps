@@ -1,0 +1,53 @@
+From: Harmony Recovery (Experience-Ui-Apps) <ci@users.noreply.github.com>
+Subject: [PATCH] Harmony signed-package lockdown for TWRP zip install
+
+Harmony Recovery is a TWRP-based recovery (OrangeFox-style fork). This patch gates TWRP's zip
+installer so it installs ONLY packages signed by the Harmony RSA-2048 key (same lockdown the
+from-scratch mobile/harmony-recovery C recovery ships). The verifier is vendored, unmodified,
+from device/huawei/jkm/harmony/ (identical source + modulus to mobile/harmony-recovery/src/
+verify.c, which is host-tested in tests/y9kernel/test_harmony_recovery.py::TestSignatureVerifier).
+
+OpenRecoveryScript `install` commands go through the same TWinstall_zip, so scripted installs
+(and the internet-recovery / OTA flows) are gated by the same check.
+
+!!! STRUCTURE-ONLY, boot_tested=false !!!
+This hook is NOT proven to compile inside, or boot from, the full twrp-11 bootable/recovery tree.
+The hunk context is best-effort against TWRP 3.7.0_11 (twrp-11). scripts/twrp/build-jkm.sh
+applies it with `git apply --check` and, if the context does not match the pinned tree, logs a
+warning and continues WITHOUT the lockdown compiled in rather than faking success. Re-base the
+context against the exact pinned tree before relying on it on a device. The crypto itself is real
+and host-tested; only this TWRP integration is unverified.
+
+diff --git a/twinstall.cpp b/twinstall.cpp
+--- a/twinstall.cpp
++++ b/twinstall.cpp
+@@ -40,6 +40,10 @@
+ #include "twcommon.h"
+ #include "twrpDigestDriver.hpp"
+ #include "partitions.hpp"
++extern "C" {
++/* Harmony signed-package lockdown — vendored from device/huawei/jkm/harmony/ */
++#include "harmony/verify.h"
++}
+
+ extern "C" {
+ 	#include "gui/gui.h"
+@@ -360,6 +364,19 @@ int TWinstall_zip(const char* path, int* wipe_cache) {
+ 	int ret_val, zip_verify = 1;
+
+ 	gui_msg(Msg("installing_zip=Installing zip file '{1}'")(path));
++
++	/* Harmony OEM-style lockdown: install ONLY Harmony-signed zips. The signature
++	 * (RSA-2048 PKCS#1 v1.5 over SHA-256, "HARMSIG1" trailer) is checked before the
++	 * update-binary is ever run. Applies to GUI installs and to OpenRecoveryScript
++	 * `install` commands, which both reach this function. */
++	if (harmony_verify_file(path, NULL) != HARMONY_VERIFY_OK) {
++		LOGERR("Harmony lockdown: '%s' is not signed by the Harmony key; refusing install.\n", path);
++		gui_err("harmony_unsigned=Refused: package is not signed by the Harmony key.");
++		return INSTALL_CORRUPT;
++	}
++	LOGINFO("Harmony lockdown: '%s' carries a valid Harmony signature.\n", path);
++
+ 	if (strcmp(path, "error") == 0) {
+ 		LOGERR("Failed to get adb sideload file: '%s'\n", path);
+ 		return INSTALL_CORRUPT;

@@ -1,13 +1,13 @@
-Altura OS Mobile 1.0 (experimental) - SWITCH zips
+Altura OS Mobile 1.1 (experimental) - SWITCH zips
 =================================================
 
-AlturaOS-Mobile-Y9-1.0-to-android.zip
+AlturaOS-Mobile-Y9-1.1-to-android.zip
   Writes the saved Android kernel (/data/altura/kernels/android.img, the whole kernel partition,
   checked against its SHA-256 and manifest.json) to the kernel partition and reads it back.
   If that file is missing, it uses the matching kernel backup on the microSD card.
   A copy of this zip is in /data/altura/to-android.zip, so no microSD card is needed.
 
-AlturaOS-Mobile-Y9-1.0-to-altura.zip
+AlturaOS-Mobile-Y9-1.1-to-altura.zip
   Writes the saved Altura OS kernel (/data/altura/kernels/altura.img) to the kernel partition and
   reads it back. It refuses if the kernel partition holds anything other than the saved Android
   kernel (run the install zip again in that case).

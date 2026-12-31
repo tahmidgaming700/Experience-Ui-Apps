@@ -1091,7 +1091,7 @@ def main(argv=None):
     r = sub.add_parser("run")
     common(r)
     r.add_argument("--kernel", required=True, help="Debian 6.12 arm64 vmlinuz (test only)")
-    r.add_argument("--initrd", required=True, help="AlturaOS-Mobile-Y9-1.0-initramfs.cpio")
+    r.add_argument("--initrd", required=True, help="AlturaOS-Mobile-Y9-1.1-initramfs.cpio")
     r.add_argument("--modules", default=None, help="tests-modules.cpio (test only)")
     r.add_argument("--rootfs", default=None)
     r.add_argument("--home", default=None)
