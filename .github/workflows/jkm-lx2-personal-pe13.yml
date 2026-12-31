@@ -303,7 +303,7 @@ jobs:
           notes += f"- Fingerprint (the base's, unchanged): `{m['base_fingerprint']}`; security patch `{m['security_patch']}`\n"
           notes += (f"- system.img: EROFS, {m['image_bytes']:,} bytes; {m['free_bytes'] / 2**20:.1f} MiB below the "
                     f"{m['partition_bytes']:,}-byte STOCK JKM-LX2 system partition (no repartition); SHA-256 `{m['image_sha256']}`; "
-                    f"`{m['erofs']['mkfs']}` (erofs-utils {m['erofs']['erofs_utils']}); in the zip as system.img.000 ... pieces)\n"
+                    f"`{m['erofs']['mkfs']}` (erofs-utils {m['erofs']['erofs_utils']}); in the zip as system.img.000 ... pieces)\n")
           notes += "- Removed (the list made to fit the stock 2,508,193,792-byte partition, kept as it was):\n"
           for r in m.get("removed_for_device", []):
               notes += f"  - `{r['path']}` ({r['bytes'] / 2**20:.1f} MiB): {reasons.get(r['path']) or vndk}\n"
