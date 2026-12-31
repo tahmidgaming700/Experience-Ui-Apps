@@ -25,7 +25,7 @@ object DesktopFixtures {
 
         | Asset | What |
         |---|---|
-        | EarthOSDesktop-1.0.1-x86_64.iso | the image |
+        | ExperienceDesktopOS-1.0.1-x86_64.iso | the image |
 
         > Not tested on a real PC.
     """.trimIndent()
