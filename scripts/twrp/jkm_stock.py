@@ -22,6 +22,10 @@ Nothing here executes firmware code: files are only parsed and hashed.
       (ERECOVERY_RAMDIS.img, ERECOVERY_VENDOR.img, ERECOVERY_VBMETA.img) from the same package,
       for restoring Huawei eRecovery to the erecovery_* partitions (docs/recovery/jkm-lx2.md).
 
+  jkm_stock.py updateapp OUT_DIR [--zip LOCAL_ZIP]
+      Extract the full stock UPDATE.APP (for a phone-only dload / SD-card reinstall; it erases the
+      phone and reinstalls stock EMUI). Size-checked; prints its sha256. See docs/recovery/jkm-lx2.md.
+
   jkm_stock.py gpt PTABLE_IMG     print the partition table
 """
 import gzip
@@ -420,6 +424,37 @@ def cmd_erecovery(out, local_zip=None):
           "need it: a mismatched vbmeta can stop recovery from booting (docs/recovery/jkm-lx2.md).")
 
 
+def cmd_updateapp(out, local_zip=None):
+    """Extract UPDATE.APP (the full stock firmware image) for a dload / SD-card reinstall.
+
+    Streams it to OUT/UPDATE.APP, checks its size against the zip directory and prints its sha256.
+    Needs ~2.5 GB free. Nothing is flashed. For dload: put it at <microSD>/dload/UPDATE.APP on a
+    FAT32 card (see docs/recovery/jkm-lx2.md); it reinstalls stock EMUI and erases the phone."""
+    os.makedirs(out, exist_ok=True)
+    src = Local(local_zip) if local_zip else Http(URL)
+    size = src.size()
+    if size != ZIP_SIZE:
+        die(f"package size {size} != expected {ZIP_SIZE}")
+    ents = zip_entries(src, size)
+    if "UPDATE.APP" not in ents:
+        die("UPDATE.APP missing from the package")
+    e = ents["UPDATE.APP"]
+    rd = Inflate(src.stream(member_data_offset(src, e), e["csize"]), e["method"])
+    digest, written, path = hashlib.sha256(), 0, os.path.join(out, "UPDATE.APP")
+    with open(path, "wb") as f:
+        while True:
+            chunk = rd.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk); digest.update(chunk); written += len(chunk)
+            if written % (512 << 20) < (1 << 20):
+                print(f"  {written >> 20} MiB", file=sys.stderr)
+    if written != e["usize"]:
+        die(f"UPDATE.APP size {written} != zip directory usize {e['usize']} (bad download)")
+    print(f"UPDATE.APP ok ({written} bytes) sha256 {digest.hexdigest()}")
+    print("dload: copy it to <microSD>/dload/UPDATE.APP (FAT32, folder named exactly 'dload').")
+
+
 def part_size(parts, name):
     for p in parts:
         if p["name"] in (name, name + "_a"):
@@ -600,6 +635,8 @@ def main(a):
         return cmd_fetch(a[1], a[3] if len(a) == 4 and a[2] == "--zip" else None)
     if a[0] == "erecovery" and len(a) in (2, 4):
         return cmd_erecovery(a[1], a[3] if len(a) == 4 and a[2] == "--zip" else None)
+    if a[0] == "updateapp" and len(a) in (2, 4):
+        return cmd_updateapp(a[1], a[3] if len(a) == 4 and a[2] == "--zip" else None)
     if a[0] == "gpt" and len(a) == 2:
         return cmd_gpt(a[1])
     if a[0] == "check" and len(a) >= 3:

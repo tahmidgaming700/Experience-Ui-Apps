@@ -115,6 +115,35 @@ latest version and recovery" may still fail with *Getting package info failed* e
 eRecovery in place. To actually reinstall stock EMUI, the dload (three-button, `UPDATE.APP` on a
 microSD card) route is more reliable than eRecovery.
 
+## Reinstall stock with dload (phone only, no PC)
+
+dload (the "three-button forced update") reinstalls the **full stock EMUI 9.1** from a microSD
+card, with no computer. It is **not** eRecovery/internet recovery and does not use Huawei's
+servers — it reads the firmware off the card. It **erases everything and removes a GSI** (Pixel
+Experience included), returning the phone to stock Android 9.
+
+> **Risks, stated plainly.** A wrong, truncated or interrupted package can hard-brick the phone,
+> and with no PC there is then no fastboot way back. dload on EMUI 9.1 Kirin 710 is also not
+> guaranteed to be enabled: it may just report *Software install failed* and refuse an older or
+> unsigned package. Charge above ~60% first and do not disturb it.
+
+1. Get the full stock firmware's `UPDATE.APP`. The package this repo pins is the overseas
+   JKM-LGRP2-OVS 9.1.0.373 `update_full_base.zip` (2.6 GB, sha256 `a32c67f5…`, URL in
+   `scripts/twrp/jkm_stock.py`). On the phone, download it, then extract `UPDATE.APP` from it —
+   with a file manager / unzip app, or, in Termux with Python:
+
+       python3 scripts/twrp/jkm_stock.py updateapp out/ --zip /sdcard/Download/update_full_base.zip
+
+   (`updateapp` streams and size-checks `UPDATE.APP` and prints its sha256. Needs ~2.5 GB free.)
+2. On a **FAT32** microSD card, make a folder named exactly `dload` at the card's root and copy
+   the file in as `dload/UPDATE.APP`. Insert the card.
+3. Power the phone **off** and keep the charger plugged in.
+4. Hold **Volume Up + Volume Down + Power** together until the update screen appears, then release.
+   It flashes stock and reboots itself; the first boot takes several minutes.
+
+If the three-button screen never appears or it refuses the package, dload is disabled on this
+build and there is no phone-only alternative — you would need a PC (fastboot or a test-point tool).
+
 ## What to expect (and what is not known)
 
 - **Screen/touch: unknown.** The display uses the stock kernel; touch is Huawei THP and needs
