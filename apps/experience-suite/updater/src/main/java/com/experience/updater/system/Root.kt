@@ -14,17 +14,29 @@ object Root {
         val ok: Boolean get() = exitCode == 0
     }
 
-    internal val CANDIDATES = listOf(
-        "/system/xbin/su", "/system/bin/su", "/system/bin/phh-su", "/sbin/su", "/debug_ramdisk/su",
-        // Temporary root (e.g. the Y9's CVE temp-root) leaves su/phh-su here, not in /system.
-        "/data/local/tmp/su", "/data/local/tmp/phh-su",
+    /** Both binary names, across root methods (phh-su, and a plain `su`). */
+    internal val SU_NAMES = listOf("su", "phh-su")
+
+    /**
+     * Every directory an su/phh-su binary might live in: the rooted builds put it in
+     * /system/bin or /system/xbin; temporary root (the Y9's CVE temp-root) leaves it in
+     * /data/local/tmp; other root methods use /sbin, /su/bin, Magisk dirs, vendor, etc.
+     */
+    internal val SU_DIRS = listOf(
+        "/system/bin", "/system/xbin", "/system/sbin", "/sbin", "/sbin/bin",
+        "/su/bin", "/su/xbin", "/magisk/.core/bin", "/debug_ramdisk", "/vendor/bin",
+        "/vendor/xbin", "/product/bin", "/data/local/tmp", "/data/adb/magisk", "/dev", "/cache",
     )
+
+    /** Every directory crossed with every name, searched in order; PATH is also searched below. */
+    internal val CANDIDATES: List<String> = SU_DIRS.flatMap { dir -> SU_NAMES.map { "$dir/$it" } }
 
     fun findSu(): String? = findSu(CANDIDATES, System.getenv("PATH")) { it.exists() && it.canExecute() }
 
     internal fun findSu(candidates: List<String>, path: String?, usable: (File) -> Boolean): String? =
         candidates.map(::File).firstOrNull(usable)?.path
-            ?: path?.split(':')?.filter { it.isNotBlank() }?.map { File(it, "su") }?.firstOrNull(usable)?.path
+            ?: path?.split(':')?.filter { it.isNotBlank() }
+                ?.flatMap { dir -> SU_NAMES.map { File(dir, it) } }?.firstOrNull(usable)?.path
 
     /** Runs [script] in a root shell (on stdin). Exit -1: no su; -2: timeout (unanswered prompt). */
     fun run(script: String, timeoutSeconds: Long = 60): Result {
