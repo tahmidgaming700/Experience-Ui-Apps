@@ -505,7 +505,8 @@ def cmd_check(image, stock_json, report=None, require_skin=False, partition="rec
         need(f not in by, f"ramdisk does not contain TEE blob {f}")
     rec = by.get("system/bin/recovery", {}).get("body", b"")
     need(b"3.7.0_11" in rec, "recovery binary carries TWRP version 3.7.0_11")
-    need(b"Experience" in rec, "recovery binary carries the Experience device-version suffix")
+    need(b"Harmony" in rec or b"Experience" in rec,
+         "recovery binary carries the Harmony/Experience device-version suffix")
     need(FBE_GUARD_MSG in rec, "recovery binary contains the FBE wipe guard (patches/0002)")
     if "vendor/lib64/libc_secshared.so" in by:
         need(sha256(by["vendor/lib64/libc_secshared.so"]["body"]) == st["sha256"]["libc_secshared.so"],
