@@ -2,12 +2,14 @@
 """Write an add-phh-su.py style manifest that installs the EarthOS boot animation into the
 pe12.1-su / pe13-su EROFS builds at /system/product/media/bootanimation.zip.
 
-Android loads the boot animation from PRODUCT (/product/media) before SYSTEM (/system/media), so
-placing ours under product makes it win over the base GSI's animation WITHOUT replacing a file
-in place (make-erofs additions are add-only; it can't overwrite). If the base already ships a
-bootanimation at /system/product/media/bootanimation.zip, check_base_for_additions refuses it via
-refuse_if_present and the build fails loudly - that is the signal the base keeps its animation on
-product and a make-erofs replace option would be needed.
+Android loads the boot animation from PRODUCT (/product/media) at the highest precedence, and the
+PixelOS-based GSIs we build on already ship their own bootanimation.zip right there. So ours is a
+REPLACEMENT of that path, not a fresh addition: the su workflows pass
+  --exclude /system/product/media/bootanimation.zip
+to make-erofs-system.py's build AND compare alongside this add-manifest, which make-erofs treats as
+"drop the base's file at that path, put the addition there instead". The addition therefore does NOT
+set refuse_if_present on the path (the base is EXPECTED to have it); make-erofs allows the overlap
+precisely because the same path is excluded.
 
   make-bootanim-manifest.py --zip bootanimation.zip --out-dir "$WORK/bootanim"
 
@@ -54,7 +56,8 @@ def build_manifest(zip_path, out_dir):
             {"path": "/" + REL, "payload": "payload/" + REL, "sha256": digest,
              "size": size, "mode": "0644", "uid": 0, "gid": 0, "selinux": LABEL},
         ],
-        "refuse_if_present": ["/" + REL],
+        # No refuse_if_present: this path REPLACES the base's bootanimation (the workflow also
+        # passes --exclude /system/product/media/bootanimation.zip), so the base is meant to have it.
     }
     with open(os.path.join(out_dir, "bootanim-add.json"), "w") as f:
         json.dump(manifest, f, indent=2)

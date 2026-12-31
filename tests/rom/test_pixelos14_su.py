@@ -298,15 +298,61 @@ class SuBuildTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.img))
         os.remove(os.path.join(self.tree, "system/xbin/su"))
         os.rmdir(os.path.join(self.tree, "system/xbin"))
+        # su.rc is added under /system/etc/init; excluding that whole directory is refused (an
+        # addition under an excluded directory, distinct from exclude+add of the same file = replace).
         r = self.build("--exclude", "/system/etc/init")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("both added and excluded", r.stderr)
+        self.assertIn("added under the excluded /system/etc/init", r.stderr)
         # The date change only comes with additions.
         r = subprocess.run([sys.executable, "-I", EROFS, "build", "--src", self.tree, "--out", self.img,
                             "--partition-bytes", str(24 << 20), "--system-date-utc-plus", "1"],
                            capture_output=True, text=True)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("only for a build with --add-manifest", r.stderr)
+
+    def test_exclude_plus_add_replaces_a_base_file(self):
+        # A path that is BOTH --exclude'd and added by a manifest is a replacement: the base's file
+        # at that path is dropped and the addition takes its place (this is how the EarthOS boot
+        # animation overrides the base GSI's /system/product/media/bootanimation.zip). Verified end
+        # to end: the built image carries OUR bytes at the path, not the base's.
+        rel = "system/product/media/bootanimation.zip"
+        touch(self.tree, "/" + rel, "THE-BASE-ANIMATION")  # the base already ships one here
+        pay = os.path.join(self.tmp, "pay")
+        os.makedirs(os.path.join(pay, "payload", os.path.dirname(rel)))
+        ours = b"OUR-EARTHOS-ORBIT-ANIMATION"
+        with open(os.path.join(pay, "payload", rel), "wb") as f:
+            f.write(ours)
+        man_path = os.path.join(pay, "add.json")
+        with open(man_path, "w") as f:
+            json.dump({"files": [{"path": "/" + rel, "payload": "payload/" + rel,
+                                  "sha256": hashlib.sha256(ours).hexdigest(), "size": len(ours),
+                                  "mode": "0644", "uid": 0, "gid": 0,
+                                  "selinux": "u:object_r:system_file:s0"}]}, f)
+
+        def build_replace(*extra):
+            return subprocess.run(
+                [sys.executable, "-I", EROFS, "build", "--src", self.tree, "--out", self.img,
+                 "--partition-bytes", str(24 << 20), "--manifest-out", self.man, *excludes(),
+                 "--add-manifest", PHH_MANIFEST, "--add-manifest", man_path,
+                 "--system-date-utc-plus", "1", *extra], capture_output=True, text=True)
+
+        # Without the matching --exclude, adding over an existing base path is refused.
+        r = build_replace()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("the base already has", r.stderr)
+        # With --exclude of the SAME path, it is a replacement and builds.
+        r = build_replace("--exclude", "/" + rel)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        # OUR bytes win at the path (not the base's), proven by extracting the real image.
+        ex = os.path.join(self.tmp, "ex")
+        x = subprocess.run(["fsck.erofs", "--extract=" + ex, "--no-preserve", self.img],
+                           capture_output=True, text=True)
+        self.assertEqual(x.returncode, 0, x.stdout + x.stderr)
+        with open(os.path.join(ex, rel), "rb") as f:
+            self.assertEqual(f.read(), ours)
+        # A replaced path is recorded as replaced, not "removed_for_device".
+        m = json.load(open(self.man))
+        self.assertNotIn("/" + rel, [e["path"] for e in m.get("removed_for_device", [])])
 
 
 @unittest.skipUnless(_px.HAVE_E2FS, "needs e2fsprogs")

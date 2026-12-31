@@ -26,6 +26,7 @@ GSI = os.path.join(REPO, "scripts", "gsi")
 EROFS = os.path.join(GSI, "make-erofs-system.py")
 HELPER = os.path.join(GSI, "updater-app", "make-add-manifest.py")
 PHH_MANIFEST = os.path.join(GSI, "phh-su", "manifest.json")
+BOOTANIM_MAN = os.path.join(GSI, "earthos-extras", "make-bootanim-manifest.py")
 
 _spec = importlib.util.spec_from_file_location("make_erofs_system", EROFS)
 _mk = importlib.util.module_from_spec(_spec)
@@ -101,6 +102,74 @@ class MultiAddManifest(unittest.TestCase):
             with self.assertRaises(SystemExit) as cm:
                 _mk.load_all_additions([m1, m2], [])
             self.assertIn("more than one manifest adds", str(cm.exception))
+
+
+def make_bootanim_manifest(out_dir, body=b"PK\x03\x04bootanim-bytes"):
+    z = os.path.join(out_dir, "bootanimation.zip")
+    open(z, "wb").write(body)
+    r = subprocess.run([sys.executable, "-I", BOOTANIM_MAN, "--zip", z, "--out-dir", out_dir],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return os.path.join(out_dir, "bootanim-add.json")
+
+
+def touch(root, rel, content=b"base-bytes"):
+    p = os.path.join(root, rel.lstrip("/"))
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, "wb").write(content)
+
+
+class ReplaceExistingBasePath(unittest.TestCase):
+    """The boot animation REPLACES the base GSI's /system/product/media/bootanimation.zip. make-
+    erofs-system.py allows a path to be both added and --exclude'd (a replacement): the addition's
+    content wins over the base's at that path. These exercise that gate without erofs tools."""
+
+    REL = "system/product/media/bootanimation.zip"
+
+    def _base_and_add(self, stack, base_has_bootanim=True):
+        src = tempfile.mkdtemp()
+        stack.append(src)
+        touch(src, "/system/build.prop", b"ro.system.build.date.utc=1000\n")
+        # The base always carries the /system/product/media directory (GSIs keep media there);
+        # only whether it holds the bootanimation file varies.
+        os.makedirs(os.path.join(src, "system", "product", "media"), exist_ok=True)
+        if base_has_bootanim:
+            touch(src, "/" + self.REL, b"the-base-animation")
+        man_dir = tempfile.mkdtemp()
+        stack.append(man_dir)
+        add_path = make_bootanim_manifest(man_dir)
+        triples, _ = _mk.load_all_additions([add_path], [])
+        man, adds, payload = triples[0]
+        return src, man, adds, payload
+
+    def setUp(self):
+        self._dirs = []
+
+    def tearDown(self):
+        for d in self._dirs:
+            __import__("shutil").rmtree(d, ignore_errors=True)
+
+    def test_bootanim_manifest_has_no_refuse_if_present(self):
+        # It is a replacement, so the base is EXPECTED to already have the path.
+        src, man, _, _ = self._base_and_add(self._dirs)
+        self.assertNotIn("refuse_if_present", man)
+
+    def test_base_already_having_the_path_is_refused_without_replace(self):
+        src, man, adds, payload = self._base_and_add(self._dirs)
+        with self.assertRaises(SystemExit) as cm:
+            _mk.check_base_for_additions(src, man, adds, payload)
+        self.assertIn("the base already has", str(cm.exception))
+
+    def test_replace_allows_the_path_the_base_already_has(self):
+        src, man, adds, payload = self._base_and_add(self._dirs)
+        # Declaring the path replaced (it is also --exclude'd) makes the overlap allowed.
+        _mk.check_base_for_additions(src, man, adds, payload, replaced={self.REL})
+
+    def test_replace_of_a_path_absent_from_base_also_fine(self):
+        # If the base happens NOT to have it, the addition is still valid with or without replace.
+        src, man, adds, payload = self._base_and_add(self._dirs, base_has_bootanim=False)
+        _mk.check_base_for_additions(src, man, adds, payload)
+        _mk.check_base_for_additions(src, man, adds, payload, replaced={self.REL})
 
 
 if __name__ == "__main__":

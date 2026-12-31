@@ -156,6 +156,11 @@ jobs:
             [[ -z "$p" || "$p" == \#* ]] && continue
             excl+=(--exclude "$p")
           done < scripts/gsi/devices/jkm-lx2/remove-pe-pure.txt
+          if [[ "$SU" == true ]]; then
+            # Replace the base GSI's product boot animation with the EarthOS one (added above):
+            # exclude + add of the same path tells make-erofs to drop the base's file and use ours.
+            excl+=(--exclude /system/product/media/bootanimation.zip)
+          fi
           echo "EXCLUDES=${excl[*]}" >> "$GITHUB_ENV"
           sudo mkdir -p "$WORK/base" "$WORK/emnt" "$WORK/out"
           sudo mount -o ro,loop "$WORK/pe.img" "$WORK/base"

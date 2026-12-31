@@ -3,8 +3,10 @@
   * make-earthos-bootanimation.py writes a valid Android bootanimation.zip (desc.txt first and
     STORED, three parts, a valid desc line).
   * make-bootanim-manifest.py writes an add-phh-su.py style manifest placing it at
-    /system/product/media/bootanimation.zip (0644, system_file label, pinned sha256), refusing a
-    base that already has one there.
+    /system/product/media/bootanimation.zip (0644, system_file label, pinned sha256). The base GSI
+    already ships a bootanimation there, so ours REPLACES it: the manifest does NOT set
+    refuse_if_present, and the workflow also passes --exclude of that same path (exclude + add =
+    replace in make-erofs-system.py).
   * both pe12.1-su and pe13-su workflows generate and inject it in the su path.
 """
 import hashlib
@@ -63,7 +65,9 @@ class BootAnim(unittest.TestCase):
         self.assertEqual(f["path"], "/system/product/media/bootanimation.zip")
         self.assertEqual(f["mode"], "0644")
         self.assertEqual(f["selinux"], "u:object_r:system_file:s0")
-        self.assertIn("/system/product/media/bootanimation.zip", man["refuse_if_present"])
+        # The path REPLACES the base's bootanimation (the workflow --exclude's it too), so the
+        # manifest must NOT refuse a base that already has it.
+        self.assertNotIn("refuse_if_present", man)
         payload = os.path.join(out, "payload", "system", "product", "media", "bootanimation.zip")
         self.assertTrue(os.path.isfile(payload))
         self.assertEqual(f["size"], os.path.getsize(payload))
@@ -75,6 +79,15 @@ class BootAnim(unittest.TestCase):
             self.assertIn("make-earthos-bootanimation.py", w, wf)
             self.assertIn("make-bootanim-manifest.py", w, wf)
             self.assertIn('--add-manifest "$WORK/bootanim/bootanim-add.json"', w, wf)
+
+    def test_both_su_workflows_exclude_base_bootanimation(self):
+        # The base GSI ships its own /system/product/media/bootanimation.zip, so ours is a
+        # replacement: the workflow adds --exclude of that path (gated on SU) to the excl array,
+        # which make-erofs-system.py's build and compare both receive (build directly via
+        # "${excl[@]}", compare via the EXCLUDES env it exports). exclude + add = replace.
+        for wf in ("jkm-lx2-personal-pe-pure.yml", "jkm-lx2-personal-pe13.yml"):
+            w = open(os.path.join(REPO, ".github", "workflows", wf)).read()
+            self.assertIn("excl+=(--exclude /system/product/media/bootanimation.zip)", w, wf)
 
 
 if __name__ == "__main__":

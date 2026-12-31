@@ -402,15 +402,18 @@ def label_value(label):
     return label.encode() + b"\0"
 
 
-def check_base_for_additions(src, man, adds, payload):
+def check_base_for_additions(src, man, adds, payload, replaced=()):
     """Refuse a base that already has any of the paths, or whose SELinux policy does not already
-    carry the additions' policy (statements and file labels). Returns a report dict."""
+    carry the additions' policy (statements and file labels). Returns a report dict.
+
+    [replaced] holds the rels of file additions that are also --exclude'd: those intentionally
+    replace the base's file at that path, so the base already having them is allowed."""
     present = [p for p in man.get("refuse_if_present", []) if os.path.lexists(os.path.join(src, rel_of(p)))]
     if present:
         raise SystemExit("the base already has: " + ", ".join(present))
     for a in adds:
         full = os.path.join(src, a["rel"])
-        if a["kind"] == "f" and os.path.lexists(full):
+        if a["kind"] == "f" and os.path.lexists(full) and a["rel"] not in replaced:
             raise SystemExit(f"the base already has {a['path']}")
         if a["kind"] == "d" and os.path.lexists(full):
             raise SystemExit(f"the base already has the directory {a['path']} (only new directories can be added)")
@@ -571,17 +574,31 @@ def cmd_build(a):
     ts = a.timestamp if a.timestamp is not None else int(props.get("ro.system.build.date.utc", "0") or 0)
     if ts <= 0:
         sys.exit("no --timestamp and no ro.system.build.date.utc in the base")
-    adds, triples, add_reports, date_change = [], [], [], None
+    adds, triples, add_reports, date_change, replaced = [], [], [], None, set()
     if a.system_date_utc_plus and not a.add_manifest:
         sys.exit("--system-date-utc-plus is only for a build with --add-manifest")
     if a.system_date_utc_plus < 0:
         sys.exit("--system-date-utc-plus must not be negative")
     if a.add_manifest:
         triples, adds = load_all_additions(a.add_manifest, a.add_payload)
+        # A path that is both --exclude'd and added by a manifest is a REPLACEMENT: the base's file
+        # at that path is dropped and the addition takes its place (the overlay already shadows the
+        # base's with the staged file, so the replaced path must NOT go to mkfs --exclude-path, else
+        # the addition is removed too). An addition *under* an excluded directory is still an error.
         for x in adds:
-            if any(x["rel"] == e or x["rel"].startswith(e + "/") for e in excludes):
-                sys.exit(f"{x['path']} is both added and excluded")
-        add_reports = [check_base_for_additions(src, m, a_list, pay) for (m, a_list, pay) in triples]
+            for e in excludes:
+                if x["rel"] == e:
+                    if x["kind"] != "f":
+                        sys.exit(f"{x['path']}: only a file addition can replace an excluded path")
+                    replaced.add(e)
+                elif x["rel"].startswith(e + "/"):
+                    sys.exit(f"{x['path']} is added under the excluded /{e}")
+        add_reports = [check_base_for_additions(src, m, a_list, pay, replaced) for (m, a_list, pay) in triples]
+    if replaced:
+        # A replaced path is not "removed" (it keeps a file, the addition's); drop it from that report.
+        removed = [r for r in removed if r["path"].lstrip("/") not in replaced]
+        for e in sorted(replaced):
+            log(f"replace /{e} with the addition at that path")
     if os.path.exists(a.out):
         os.remove(a.out)
     tmp = tempfile.mkdtemp(prefix="erofs-add-", dir=os.path.dirname(os.path.abspath(a.out))) if adds else None
@@ -609,7 +626,7 @@ def cmd_build(a):
                 log(f"add {x['path']} ({x['mode']:04o} {x['uid']}:{x['gid']} {x['selinux']})")
         # --exclude-path takes the path relative to the source directory (erofs-utils 1.7).
         cmd = ["mkfs.erofs", *MKFS_OPTS, "-T", str(ts), "-U", UUID]
-        cmd += [f"--exclude-path={rel}" for rel in excludes]
+        cmd += [f"--exclude-path={rel}" for rel in excludes if rel not in replaced]
         cmd += [a.out, tree + "/"]
         log(" ".join(cmd))
         r = subprocess.run(cmd, capture_output=True, text=True)
@@ -763,7 +780,10 @@ def cmd_compare(a):
         if bp is not None:
             base["system/build.prop"] = bp[:4] + (hashlib.sha256(data).hexdigest(),) + bp[5:]
         date_change = (old, new)
-    leaked = sorted(k for k in img if any(k == e or k.startswith(e + "/") for e in excludes))
+    # A path that is both excluded and re-added (a replacement) is expected in the image: it is in
+    # expected_adds, so it is not a leak of the base's excluded file.
+    leaked = sorted(k for k in img if k not in expected_adds
+                    and any(k == e or k.startswith(e + "/") for e in excludes))
     added = sorted(set(img) - set(base) - expected_adds)
     missing = sorted(set(base) - set(img))
     changed = sorted(k for k in set(base) & set(img) if base[k] != img[k])
