@@ -77,7 +77,7 @@ env:
   RECOVERY_NAME: ExperienceRecovery-jkm-lx2-pe12.1-personal.img
   # The su build also preinstalls the Harmony/EarthOS Updater from this published release (its APK
   # is one-off signed, so the SHA-256 is computed at build time, not pinned). Bump with the updater.
-  UPDATER_TAG: experience-updater-1.4
+  UPDATER_TAG: experience-updater-1.5
   WORK: /mnt/jkm-pe-pure
 
 jobs:

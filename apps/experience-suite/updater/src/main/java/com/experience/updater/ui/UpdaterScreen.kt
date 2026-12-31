@@ -25,8 +25,10 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PhonelinkErase
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SdCard
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -42,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +66,10 @@ import com.experience.design.components.SwitchRow
 import com.experience.design.theme.ExperienceShape
 import com.experience.updater.CheckState
 import com.experience.updater.InstallState
+import com.experience.updater.LocalStage
+import com.experience.updater.logic.AlturaBuild
+import com.experience.updater.logic.AlturaEdition
+import com.experience.updater.logic.AlturaState
 import com.experience.updater.download.DownloadService
 import com.experience.updater.download.DownloadState
 import com.experience.updater.download.Saved
@@ -102,6 +109,12 @@ data class UiState(
     /** Admin mode unlocked (owner entered a matching admin key). Client-side convenience only. */
     val adminUnlocked: Boolean = false,
     val adminEmail: String? = null,
+    /** Local update: a user-picked .zip being copied/staged. */
+    val localStage: LocalStage = LocalStage.Idle,
+    /** The Altura Mobile shell the Altura lane shows. */
+    val alturaEdition: AlturaEdition = AlturaEdition.Phosh,
+    /** The Altura lane's fetched awareness of the latest published builds. */
+    val altura: AlturaState = AlturaState.Idle,
 )
 
 class UiActions(
@@ -126,6 +139,17 @@ class UiActions(
     /** Admin unlock confirmed locally: (email, admin key). */
     val onUnlockAdmin: (String, String) -> Unit = { _, _ -> },
     val onLockAdmin: () -> Unit = {},
+    /** Local update: open a file picker to choose a .zip from storage. */
+    val onPickLocalZip: () -> Unit = {},
+    /** Install a staged local zip via root (reboot to recovery). */
+    val onInstallLocalRoot: (Saved) -> Unit = {},
+    val onClearLocal: () -> Unit = {},
+    /** Reboot straight into the recovery (root). */
+    val onRebootRecovery: () -> Unit = {},
+    /** Choose the Altura shell shown in the Altura lane. */
+    val onSetAlturaEdition: (AlturaEdition) -> Unit = {},
+    /** (Re)load the Altura OTA manifest. */
+    val onLoadAltura: () -> Unit = {},
 )
 
 // Secondary ("drill-in") screens reached from the overflow or a Details affordance.
@@ -134,11 +158,13 @@ private const val DETAIL_INFO = "info"
 private const val DETAIL_SOURCE = "source"
 private const val DETAIL_ABOUT = "about"
 private const val DETAIL_ALTURA = "altura"
+private const val DETAIL_LOCAL = "local"
 
 @Composable
 fun UpdaterContent(state: UiState, actions: UiActions) {
     var showEnroll by rememberSaveable { mutableStateOf(false) }
     var showAdmin by rememberSaveable { mutableStateOf(false) }
+    var showReboot by rememberSaveable { mutableStateOf(false) }
     var detail by rememberSaveable { mutableStateOf(DETAIL_NONE) }
 
     if (showEnroll) {
@@ -156,6 +182,7 @@ fun UpdaterContent(state: UiState, actions: UiActions) {
         }
         DETAIL_ABOUT -> { AboutUpdatesScreen(onBack = { detail = DETAIL_NONE }); return }
         DETAIL_ALTURA -> { AlturaDetailsScreen(onBack = { detail = DETAIL_NONE }); return }
+        DETAIL_LOCAL -> { LocalUpdateScreen(state, actions, onBack = { actions.onClearLocal(); detail = DETAIL_NONE }); return }
     }
 
     if (showAdmin) {
@@ -164,18 +191,36 @@ fun UpdaterContent(state: UiState, actions: UiActions) {
             onUnlock = { email, key -> actions.onUnlockAdmin(email, key); showAdmin = false },
         )
     }
+    if (showReboot) {
+        AlertDialog(
+            onDismissRequest = { showReboot = false },
+            shape = RoundedCornerShape(28.dp),
+            icon = { Icon(Icons.Outlined.RestartAlt, contentDescription = null) },
+            title = { Text("Reboot to recovery?") },
+            text = {
+                Text(
+                    if (state.suPath != null) "The phone restarts into the recovery now. Unsaved work is lost."
+                    else "No root (su) was found, so the updater can't reboot for you. Turn the phone off, then hold Power + Volume Up to reach the recovery.",
+                )
+            },
+            confirmButton = {
+                if (state.suPath != null) HarmonyPill("Reboot", onClick = { showReboot = false; actions.onRebootRecovery() })
+            },
+            dismissButton = { HarmonyTextAction(if (state.suPath != null) "Cancel" else "OK", onClick = { showReboot = false }) },
+        )
+    }
     ExperienceScaffold(
         title = "Software update",
         centered = true,
         flatBackdrop = true,
         actions = {
-            OverflowMenu(state, actions, onEnroll = { showEnroll = true }, onAdmin = { showAdmin = true }, onDetail = { detail = it })
+            OverflowMenu(state, actions, onEnroll = { showEnroll = true }, onAdmin = { showAdmin = true }, onReboot = { showReboot = true }, onDetail = { detail = it })
         },
     ) { padding ->
         when {
             // Admin mode lets the owner's own phone past the device gate (warnings stay intact).
             !state.gate.supported && !state.adminUnlocked -> UnsupportedFront(state, padding)
-            state.osLane == OsLane.AlturaMobile -> AlturaLane(padding, onDetails = { detail = DETAIL_ALTURA })
+            state.osLane == OsLane.AlturaMobile -> AlturaLane(state, actions, padding, onDetails = { detail = DETAIL_ALTURA })
             else -> EarthOsLane(state, actions, padding)
         }
     }
@@ -215,13 +260,23 @@ private fun UnsupportedFront(state: UiState, padding: PaddingValues) {
 }
 
 @Composable
-private fun OverflowMenu(state: UiState, actions: UiActions, onEnroll: () -> Unit, onAdmin: () -> Unit, onDetail: (String) -> Unit) {
+private fun OverflowMenu(state: UiState, actions: UiActions, onEnroll: () -> Unit, onAdmin: () -> Unit, onReboot: () -> Unit, onDetail: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
         if (state.osLane == OsLane.EarthOS) {
             DropdownMenuItem(text = { Text("Software info") }, onClick = { open = false; onDetail(DETAIL_INFO) })
             DropdownMenuItem(text = { Text("Update source") }, onClick = { open = false; onDetail(DETAIL_SOURCE) })
+            DropdownMenuItem(
+                text = { Text("Local update") },
+                leadingIcon = { Icon(Icons.Outlined.FolderZip, contentDescription = null) },
+                onClick = { open = false; onDetail(DETAIL_LOCAL) },
+            )
+            DropdownMenuItem(
+                text = { Text("Reboot to recovery") },
+                leadingIcon = { Icon(Icons.Outlined.RestartAlt, contentDescription = null) },
+                onClick = { open = false; onReboot() },
+            )
             DropdownMenuItem(text = { Text("About updates") }, onClick = { open = false; onDetail(DETAIL_ABOUT) })
         }
         if (state.osLane != OsLane.EarthOS) {
@@ -393,21 +448,152 @@ private fun EarthOsLane(state: UiState, actions: UiActions, padding: PaddingValu
 // ── Altura (Linux) front ────────────────────────────────────────────────────────────
 
 @Composable
-private fun AlturaLane(padding: PaddingValues, onDetails: () -> Unit) {
+private fun AlturaLane(state: UiState, actions: UiActions, padding: PaddingValues, onDetails: () -> Unit) {
+    LaunchedEffect(Unit) { actions.onLoadAltura() }
+    val edition = state.alturaEdition
+    val build = (state.altura as? AlturaState.Loaded)?.builds?.get(edition)
+    val status = when (val a = state.altura) {
+        is AlturaState.Loaded -> if (build != null) "Latest: ${build.version}" else "No ${edition.display} build yet"
+        AlturaState.NotPublished -> "No build published yet"
+        is AlturaState.Error -> "Couldn't check"
+        AlturaState.Loading -> "Checking…"
+        AlturaState.Idle -> "A full Linux phone OS"
+    }
     Column(
-        Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp),
+        Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         UpdateHero(
             "Altura OS Mobile", "Mobile",
-            "Debian 13 · Droidian base · Huawei Y9 2019",
-            "A full Linux phone OS",
+            "Debian 13 · Droidian · ${edition.display}",
+            status,
             statusEmphasis = true,
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = Modifier.fillMaxWidth().height(340.dp),
         )
+        Spacer(Modifier.height(8.dp))
+        EditionToggle(edition, actions.onSetAlturaEdition)
+        Spacer(Modifier.height(16.dp))
+        Notice(
+            Icons.Outlined.WarningAmber, "Replaces Android (erases the phone)",
+            "Altura OS Mobile is a full Linux OS. Installing it ERASES Android and your data, and it is flashed from Harmony Internet Recovery — a guided install, not a silent over-the-air update. Nothing here is boot-tested.",
+            error = true,
+        )
+        Spacer(Modifier.height(16.dp))
+        if (build != null) {
+            GlassCard {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Altura OS Mobile ${build.version} · ${edition.display}", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        (if (build.date.isNotBlank()) "${build.date} · " else "") +
+                            (if (build.installerSize > 0) "${DownloadService.formatSize(build.installerSize)} installer" else "guided install"),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        } else if (state.altura is AlturaState.Error) {
+            Notice(Icons.Outlined.Info, "Couldn't check for Altura builds", (state.altura as AlturaState.Error).message)
+            Spacer(Modifier.height(12.dp))
+        } else if (state.altura is AlturaState.NotPublished || state.altura is AlturaState.Loaded) {
+            Text(
+                "No ${edition.display} build is published yet.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(12.dp))
+        }
         HarmonyPill("How to install", onClick = onDetails)
         Spacer(Modifier.height(32.dp))
     }
+}
+
+@Composable
+private fun EditionToggle(current: AlturaEdition, onSet: (AlturaEdition) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AlturaEdition.entries.forEach { ed ->
+            val selected = ed == current
+            Box(
+                Modifier.clip(ExperienceShape.pill)
+                    .background(if (selected) HarmonyBlue else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                    .clickable { onSet(ed) }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    ed.display,
+                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
+}
+
+// ── Local update (pick a .zip from the card and install it) ──────────────────────────
+
+@Composable
+private fun LocalUpdateScreen(state: UiState, actions: UiActions, onBack: () -> Unit) {
+    ExperienceScaffold(title = "Local update", centered = true, flatBackdrop = true, onBack = onBack) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Install an update package (.zip) you already have — pick it from the microSD card. It is copied to the card where the recovery can read it, then installed.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            Notice(
+                Icons.Outlined.WarningAmber, "Only zips you trust",
+                "A locally picked zip is NOT checked against a channel manifest. It must still be a Harmony-signed / recovery-acceptable package, or the recovery rejects it. Nothing here is boot-tested.",
+            )
+            Spacer(Modifier.height(16.dp))
+            when (val ls = state.localStage) {
+                LocalStage.Idle -> HarmonyPill("Choose a .zip", onClick = actions.onPickLocalZip, enabled = state.sdCard)
+                LocalStage.Staging -> Text("Copying to the microSD card…", style = MaterialTheme.typography.bodyMedium)
+                is LocalStage.Failed -> {
+                    Notice(Icons.Outlined.WarningAmber, "Couldn't stage the zip", ls.message, error = true)
+                    Spacer(Modifier.height(12.dp))
+                    HarmonyPill("Choose a .zip", onClick = actions.onPickLocalZip, enabled = state.sdCard)
+                }
+                is LocalStage.Staged -> LocalStagedSection(ls.saved, state, actions)
+            }
+            if (!state.sdCard) {
+                Spacer(Modifier.height(12.dp))
+                Notice(Icons.Outlined.SdCard, "No microSD card", "Insert a microSD card first; the recovery can't read the phone's encrypted internal storage.")
+            }
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun LocalStagedSection(saved: Saved, state: UiState, actions: UiActions) {
+    Text("Staged: ${saved.displayName}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    Text("On the card in ${saved.folder}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(12.dp))
+    SectionHeader("Install from the recovery")
+    GlassCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                "Turn the phone off, then hold Power + Volume Up until the recovery opens.",
+                "Choose Apply update from SD card, open ${saved.folder}, pick ${saved.displayName} and confirm.",
+                "Choose Reboot system now when it finishes.",
+            ).forEachIndexed { i, step ->
+                Row { Text("${i + 1}.", modifier = Modifier.width(24.dp), fontWeight = FontWeight.SemiBold); Text(step, style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    when (val inst = state.install) {
+        is InstallState.Working -> Text(inst.step, style = MaterialTheme.typography.bodyMedium)
+        is InstallState.Failed -> { Notice(Icons.Outlined.WarningAmber, "Install didn't start", inst.message, error = true); HarmonyTextAction("OK", onClick = actions.onDismissInstall) }
+        is InstallState.Queued -> { Notice(Icons.Outlined.WarningAmber, "Queued in the recovery", inst.message, error = true); HarmonyTextAction("OK", onClick = actions.onDismissInstall) }
+        is InstallState.Info -> { Notice(Icons.Outlined.Info, "Done", inst.message); HarmonyTextAction("OK", onClick = actions.onDismissInstall) }
+        InstallState.Idle -> if (state.suPath != null) {
+            HarmonyPill("Install (reboot to recovery)", onClick = { actions.onInstallLocalRoot(saved) })
+        } else {
+            Text("No root detected — install from the recovery with the steps above.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    HarmonyTextAction("Pick a different zip", onClick = actions.onClearLocal)
 }
 
 @Composable

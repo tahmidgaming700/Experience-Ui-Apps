@@ -77,6 +77,27 @@ object Storage {
 
     fun hasSdCard(context: Context): Boolean = sdVolume(context) != null || appSdDir(context) != null
 
+    /** Copies [uri]'s bytes into a new [fileName] on the microSD card and returns the finished Saved. */
+    fun copyToCard(context: Context, uri: Uri, fileName: String): Saved {
+        val target = create(context, fileName)
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                target.openAppend().use { output -> input.copyTo(output, 64 * 1024) }
+            } ?: throw IOException("Couldn't open the picked file.")
+        } catch (e: Exception) {
+            runCatching { target.delete() }
+            throw e
+        }
+        return target.finish()
+    }
+
+    /** The display name of a content/document [uri], or null. */
+    fun displayName(context: Context, uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
+
     /** A new, empty target for [fileName] on the card. */
     fun create(context: Context, fileName: String): SaveTarget {
         sdVolume(context)?.let { vol ->

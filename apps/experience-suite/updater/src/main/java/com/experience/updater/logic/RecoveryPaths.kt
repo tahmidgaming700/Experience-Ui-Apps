@@ -164,4 +164,15 @@ object RecoveryPaths {
     fun cancelledMarker(kind: Kind): String = if (kind == Kind.HARMONY) "HR_CANCELLED" else "ORS_CANCELLED"
 
     fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+
+    /**
+     * Root one-liner to reboot straight into recovery (no install queued). Tries the gentlest
+     * route first (svc), then the property, then the plain command. Prints RB_OK before the
+     * reboot takes the shell down (the marker may not be read if the reboot is immediate).
+     */
+    fun rebootRecoveryScript(): String = buildString {
+        appendLine("echo RB_OK")
+        appendLine("sync")
+        appendLine("svc power reboot recovery 2>/dev/null || setprop sys.powerctl reboot,recovery 2>/dev/null || reboot recovery")
+    }
 }

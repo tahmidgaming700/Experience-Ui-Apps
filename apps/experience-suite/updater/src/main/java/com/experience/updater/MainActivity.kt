@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -88,12 +90,18 @@ class MainActivity : ExperienceActivity() {
         var osLane by remember { mutableStateOf(prefs.osLane) }
         var betaEnrolled by remember { mutableStateOf(prefs.betaEnrolled) }
         var adminUnlocked by remember { mutableStateOf(prefs.adminUnlocked) }
+        var alturaEdition by remember { mutableStateOf(prefs.alturaEdition) }
         var resumed by remember { mutableIntStateOf(0) }
         var marked by remember { mutableIntStateOf(0) }
         LifecycleResumeEffect(Unit) { resumed++; onPauseOrDispose { } }
         val check by UpdaterModel.check.collectAsState()
         val download by DownloadController.state.collectAsState()
         val install by UpdaterModel.install.collectAsState()
+        val localStage by UpdaterModel.localStage.collectAsState()
+        val altura by UpdaterModel.altura.collectAsState()
+        val pickZip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) UpdaterModel.stageLocalZip(context, uri)
+        }
         // Re-read on every resume: a card may have been inserted, a permission changed.
         val env = remember(resumed, check, marked, install) {
             val installed = UpdaterModel.installed(context)
@@ -111,6 +119,7 @@ class MainActivity : ExperienceActivity() {
             gate, env.system, source, beta || adminUnlocked, check, download, install, env.suPath, env.sdCard, env.notifications, env.pendingBuild,
             osLane = osLane, betaEnrolled = betaEnrolled, betaEmail = prefs.betaEmail, betaId = prefs.betaId,
             adminUnlocked = adminUnlocked, adminEmail = prefs.adminEmail,
+            localStage = localStage, alturaEdition = alturaEdition, altura = altura,
         )
         UpdaterContent(
             state,
@@ -155,6 +164,12 @@ class MainActivity : ExperienceActivity() {
                 onCancelQueued = { UpdaterModel.cancelQueued(context) },
                 onMarkInstalling = { UpdaterModel.markInstalling(context, it); marked++ },
                 onNotificationSettings = { openNotificationSettings() },
+                onPickLocalZip = { pickZip.launch(arrayOf("application/zip")) },
+                onInstallLocalRoot = { UpdaterModel.installLocalWithRoot(context, it) },
+                onClearLocal = { UpdaterModel.clearLocal() },
+                onRebootRecovery = { UpdaterModel.rebootToRecovery(context) },
+                onSetAlturaEdition = { alturaEdition = it; prefs.alturaEdition = it },
+                onLoadAltura = { UpdaterModel.loadAltura() },
             ),
         )
     }

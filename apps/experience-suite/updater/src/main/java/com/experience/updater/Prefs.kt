@@ -2,6 +2,7 @@ package com.experience.updater
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.experience.updater.logic.AlturaEdition
 import com.experience.updater.logic.InstallRecords
 import com.experience.updater.logic.OsLane
 import com.experience.updater.logic.Source
@@ -29,6 +30,11 @@ class Prefs(context: Context) {
     var osLane: OsLane
         get() = OsLane.of(p.getString(KEY_OS_LANE, null))
         set(v) { p.edit().putString(KEY_OS_LANE, v.key).apply() }
+
+    /** The Altura Mobile shell the Altura lane shows (Phosh or Plasma Mobile). */
+    var alturaEdition: AlturaEdition
+        get() = AlturaEdition.of(p.getString(KEY_ALTURA_EDITION, null))
+        set(v) { p.edit().putString(KEY_ALTURA_EDITION, v.key).apply() }
 
     /** Local beta enrolment (EarthOS has no server): the tester confirmed an ID on this phone. */
     var betaEnrolled: Boolean
@@ -98,6 +104,7 @@ class Prefs(context: Context) {
         const val KEY_SOURCE = "source"
         const val KEY_BETA = "beta"
         const val KEY_OS_LANE = "os_lane"
+        const val KEY_ALTURA_EDITION = "altura_edition"
         const val KEY_BETA_ENROLLED = "beta_enrolled"
         const val KEY_BETA_EMAIL = "beta_email"
         const val KEY_BETA_ID = "beta_id"

@@ -34,6 +34,7 @@ DOC = os.path.join(REPO, "docs", "releases", "experience-updater-1.1.md")
 DOC_1_2 = os.path.join(REPO, "docs", "releases", "experience-updater-1.2.md")
 DOC_1_3 = os.path.join(REPO, "docs", "releases", "experience-updater-1.3.md")
 DOC_1_4 = os.path.join(REPO, "docs", "releases", "experience-updater-1.4.md")
+DOC_1_5 = os.path.join(REPO, "docs", "releases", "experience-updater-1.5.md")
 DOC_1_0 = os.path.join(REPO, "docs", "releases", "experience-updater-1.0.md")
 DL = "https://github.com/tahmidgaming700/Experience-Ui-Apps/releases/download"
 
@@ -297,22 +298,23 @@ class UpdaterRelease(unittest.TestCase):
     def test_workflow(self):
         w = open(WORKFLOW).read()
         self.assertIn("workflow_dispatch", w)
-        self.assertRegex(w, r"default: experience-updater-1\.4")
-        self.assertIn('VERSION: "1.4"', w)
+        self.assertRegex(w, r"default: experience-updater-1\.5")
+        self.assertIn('VERSION: "1.5"', w)
         self.assertIn(":updater:testDebugUnitTest", w)
         self.assertIn(":updater:assembleRelease", w)
-        self.assertIn("ExperienceUpdater-1.4.apk", w)
+        self.assertIn("ExperienceUpdater-1.5.apk", w)
         self.assertIn("SHA256SUMS", w)
-        self.assertIn("docs/releases/experience-updater-1.4.md", w)
+        self.assertIn("docs/releases/experience-updater-1.5.md", w)
         self.assertNotIn("experience-updater-1.0", w)
         self.assertNotIn("experience-updater-1.1", w)
         self.assertNotIn("experience-updater-1.2", w)
         self.assertNotIn("experience-updater-1.3", w)
+        self.assertNotIn("experience-updater-1.4", w)
         # The workflow's VERSION is the APK's versionName (checked again with aapt2 on the APK).
         g = open(os.path.join(REPO, "apps", "experience-suite", "updater", "build.gradle.kts")).read()
         version = re.search(r'^  VERSION: "([^"]+)"$', w, re.M).group(1)
         self.assertIn(f'versionName = "{version}"', g)
-        self.assertIn("versionCode = 5", g)
+        self.assertIn("versionCode = 6", g)
         self.assertTrue(os.path.exists(os.path.join(REPO, "docs", "releases", f"experience-updater-{version}.md")))
         # Publishing only by hand, always a pre-release, never "latest".
         self.assertRegex(w, r"if: \$\{\{ github.event_name == 'workflow_dispatch' && inputs.publish \}\}")
@@ -408,6 +410,27 @@ class UpdaterRelease(unittest.TestCase):
         self.assertIn("first Pixel Experience 13 security patch", d)
         self.assertNotRegex(d, r"(?i)boot.tested: *true")
         self.assertIn("ExperienceUpdater-1.3.apk", open(DOC_1_3).read())  # 1.3's notes stay as history
+
+    def test_release_notes_1_5(self):
+        d = open(DOC_1_5).read()
+        self.assertIn("ExperienceUpdater-1.5.apk", d)
+        self.assertIn("versionCode 6", d)
+        self.assertIn("Uninstall EarthOS Updater 1.4 (or earlier) before installing 1.5", d)
+        self.assertIn("Signing of this build", d)
+        # The redesign uses no third-party OS logo/wordmark.
+        self.assertIn("third-party operating-system logo or wordmark", d)
+        # Altura OTA: both editions, honestly a guided flash that replaces Android.
+        self.assertIn("Phosh", d)
+        self.assertIn("Plasma Mobile", d)
+        self.assertIn("guided install, not a silent over-the-air update", d)
+        # Local update + reboot to recovery, and that reboot uses root not a system permission.
+        self.assertIn("Local update", d)
+        self.assertIn("Reboot to recovery", d)
+        self.assertNotIn("WRITE_SECURE_SETTINGS", d)
+        # All-paths root detection, incl. temporary root in /data/local/tmp.
+        self.assertIn("/data/local/tmp", d)
+        self.assertNotRegex(d, r"(?i)boot.tested: *true")
+        self.assertIn("ExperienceUpdater-1.4.apk", open(DOC_1_4).read())  # 1.4's notes stay as history
 
 
 if __name__ == "__main__":

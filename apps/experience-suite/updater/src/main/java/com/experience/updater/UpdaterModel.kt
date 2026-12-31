@@ -1,11 +1,16 @@
 package com.experience.updater
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import com.experience.updater.download.DownloadController
 import com.experience.updater.download.DownloadState
 import com.experience.updater.download.Downloader
 import com.experience.updater.download.Saved
+import com.experience.updater.download.Storage
+import com.experience.updater.logic.AlturaEdition
+import com.experience.updater.logic.AlturaReleases
+import com.experience.updater.logic.AlturaState
 import com.experience.updater.logic.CheckResult
 import com.experience.updater.logic.Channels
 import com.experience.updater.logic.InstallRecords
@@ -53,6 +58,14 @@ sealed interface InstallState {
 }
 
 /** Checking for updates and the root ("Install automatically") path; app-wide state. */
+/** A user-picked local update .zip as it moves from picked to on the microSD card. */
+sealed interface LocalStage {
+    data object Idle : LocalStage
+    data object Staging : LocalStage
+    data class Staged(val saved: Saved) : LocalStage
+    data class Failed(val message: String) : LocalStage
+}
+
 object UpdaterModel {
     private const val TAG = "ExperienceUpdater"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -63,6 +76,14 @@ object UpdaterModel {
     val check: StateFlow<CheckState> = _check
     private val _install = MutableStateFlow<InstallState>(InstallState.Idle)
     val install: StateFlow<InstallState> = _install
+
+    /** Local update: a user-picked .zip being copied to the card, staged, or failed. */
+    private val _localStage = MutableStateFlow<LocalStage>(LocalStage.Idle)
+    val localStage: StateFlow<LocalStage> = _localStage
+
+    /** Altura Mobile lane awareness (per-edition latest build), fetched from the Altura manifest. */
+    private val _altura = MutableStateFlow<AlturaState>(AlturaState.Idle)
+    val altura: StateFlow<AlturaState> = _altura
 
     /** The running system as the updater sees it (records reconciled first). */
     fun installed(context: Context): Installed {
@@ -225,6 +246,100 @@ object UpdaterModel {
     fun pendingBuild(context: Context): String? = Prefs(context.applicationContext).records.pending?.buildNumber
 
     fun dismissInstall() { _install.value = InstallState.Idle }
+
+    // ── Reboot to recovery (root) ──────────────────────────────────────────────────────
+
+    /** Reboot straight into the recovery (root). The phone restarts, so there is no success UI. */
+    fun rebootToRecovery(context: Context) {
+        if (DeviceInfo.desktop != null) return
+        scope.launch {
+            if (Root.findSu() == null) {
+                _install.value = InstallState.Failed("This phone has no su (root), so the updater can't reboot to recovery. Turn the phone off, then hold Power + Volume Up.")
+                return@launch
+            }
+            _install.value = InstallState.Working("Rebooting into recovery…")
+            val r = Root.run(RecoveryPaths.rebootRecoveryScript(), timeoutSeconds = 20)
+            if (!r.ok && !r.output.contains("RB_OK")) {
+                _install.value = InstallState.Failed("Couldn't reboot to recovery (exit ${r.exitCode}). Turn the phone off, then hold Power + Volume Up.")
+            }
+        }
+    }
+
+    // ── Local update (MIUI/HyperOS style): install a user-picked .zip ──────────────────
+
+    /** Copies a picked .zip to the microSD card (the recovery reads it there), then stages it. */
+    fun stageLocalZip(context: Context, uri: Uri) {
+        val app = context.applicationContext
+        _localStage.value = LocalStage.Staging
+        scope.launch {
+            _localStage.value = try {
+                val name = Storage.displayName(app, uri)?.takeIf { it.endsWith(".zip", ignoreCase = true) } ?: "local-update.zip"
+                LocalStage.Staged(Storage.copyToCard(app, uri, name))
+            } catch (e: Exception) {
+                LocalStage.Failed(e.message ?: "Couldn't copy the zip to the microSD card.")
+            }
+        }
+    }
+
+    fun clearLocal() { _localStage.value = LocalStage.Idle }
+
+    /**
+     * Install a staged local zip via root: writes the recovery's install command for [saved] and
+     * reboots to recovery. No manifest/sha check — the zip is whatever the user chose, so the
+     * recovery's own signature check is the only gate (use a Harmony-signed / recovery-acceptable zip).
+     */
+    fun installLocalWithRoot(context: Context, saved: Saved) {
+        if (installJob?.isActive == true) return
+        if (DeviceInfo.desktop != null) return
+        installJob = scope.launch {
+            if (Root.findSu() == null) {
+                _install.value = InstallState.Failed("This phone has no su (root), so install it by hand from the recovery.")
+                return@launch
+            }
+            if (!RecoveryPaths.readableByRecovery(saved.androidPath)) {
+                _install.value = InstallState.Failed("The zip isn't on the microSD card, so the recovery can't read it.")
+                return@launch
+            }
+            _install.value = InstallState.Working("Asking for root access…")
+            if (!Root.isGranted()) {
+                _install.value = InstallState.Failed("Root access was denied or not answered.")
+                return@launch
+            }
+            _install.value = InstallState.Working("Writing the install command and restarting into recovery…")
+            val kind = DeviceInfo.recoveryKind()
+            val ok = RecoveryPaths.okMarker(kind)
+            val r = Root.run(RecoveryPaths.rootScriptFor(kind, saved.recoveryPath, zipAndroidPath = saved.androidPath))
+            Log.i(TAG, "local recovery queue exit ${r.exitCode}: ${r.output}")
+            _install.value = when {
+                r.exitCode == 6 && r.output.contains(ok) -> InstallState.Queued(
+                    "The install is queued, but the system refused to restart into recovery. Turn the phone off, then hold Power + Volume Up to install it.", "",
+                )
+                !r.ok || !r.output.contains(ok) -> InstallState.Failed(
+                    "Couldn't prepare the recovery (exit ${r.exitCode}): ${r.output.lines().lastOrNull { it.isNotBlank() } ?: "no output"}",
+                )
+                else -> InstallState.Working("Restarting into recovery…")
+            }
+        }
+    }
+
+    // ── Altura Mobile lane ─────────────────────────────────────────────────────────────
+
+    /** Fetch the Altura OTA manifest (both editions' latest). Graceful when it isn't published. */
+    fun loadAltura() {
+        if (_altura.value is AlturaState.Loading) return
+        _altura.value = AlturaState.Loading
+        scope.launch {
+            _altura.value = try {
+                val builds = AlturaReleases.parse(fetch(AlturaReleases.url()))
+                if (builds.isEmpty()) AlturaState.NotPublished else AlturaState.Loaded(builds)
+            } catch (e: IOException) {
+                if ((e.message ?: "").contains("no manifest is published")) AlturaState.NotPublished
+                else AlturaState.Error(e.message ?: "Couldn't reach the Altura manifest.")
+            } catch (e: Exception) {
+                AlturaState.Error(e.message ?: "Couldn't read the Altura manifest.")
+            }
+        }
+    }
 
     /** True when the download state belongs to [build]. */
     fun isFor(state: DownloadState, build: OsBuild): Boolean = when (state) {
