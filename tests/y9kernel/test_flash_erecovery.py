@@ -4,7 +4,35 @@ import subprocess
 import tempfile
 import textwrap
 
-import pytest
+try:
+    import pytest
+except ModuleNotFoundError:  # CI runs tests/y9kernel under `unittest discover` without pytest.
+    # These are plain pytest classes that unittest does not collect, so a no-op decorator
+    # shim is enough for the module to import; real coverage runs under pytest.
+    class _NoopMark:
+        def __getattr__(self, _name):
+            def _factory(*_a, **_k):
+                def _wrap(obj):
+                    return obj
+                return _wrap
+            return _factory
+
+    class _PytestShim:
+        mark = _NoopMark()
+
+        @staticmethod
+        def fixture(*_a, **_k):
+            if len(_a) == 1 and callable(_a[0]) and not _k:
+                return _a[0]
+            def _wrap(fn):
+                return fn
+            return _wrap
+
+        @staticmethod
+        def param(*values, **_k):
+            return values[0] if len(values) == 1 else values
+
+    pytest = _PytestShim()
 
 SCRIPT = os.path.join(
     os.path.dirname(__file__), os.pardir, os.pardir,
