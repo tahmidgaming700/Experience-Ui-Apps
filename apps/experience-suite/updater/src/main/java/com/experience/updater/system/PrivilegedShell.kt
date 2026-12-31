@@ -82,8 +82,13 @@ object PrivilegedShell {
 
     @Suppress("DEPRECATION")
     private fun runShizuku(script: String, timeoutSeconds: Long): Root.Result {
-        val proc = try {
-            Shizuku.newProcess(arrayOf("sh", "-c", script), null, null)
+        val proc: Process = try {
+            // Shizuku.newProcess is not public in the 13.x API; invoke it reflectively (the common pattern).
+            val m = Shizuku::class.java.getDeclaredMethod(
+                "newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java,
+            )
+            m.isAccessible = true
+            m.invoke(null, arrayOf("sh", "-c", script), null, null) as Process
         } catch (e: Throwable) {
             return Root.Result(-1, e.message ?: "couldn't start a Shizuku shell")
         }
