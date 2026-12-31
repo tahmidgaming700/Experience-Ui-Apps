@@ -1,13 +1,19 @@
 package com.experience.updater.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,21 +27,16 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PhonelinkErase
-import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.SdCard
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,15 +49,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.experience.design.components.EmptyState
 import com.experience.design.components.ExperienceScaffold
 import com.experience.design.components.GlassCard
 import com.experience.design.components.GroupedRow
-import com.experience.design.components.ScreenColumn
 import com.experience.design.components.SectionHeader
 import com.experience.design.components.SwitchRow
+import com.experience.design.theme.ExperienceShape
 import com.experience.updater.CheckState
 import com.experience.updater.InstallState
 import com.experience.updater.download.DownloadService
@@ -72,8 +76,6 @@ import com.experience.updater.logic.OsBuild
 import com.experience.updater.logic.OsLane
 import com.experience.updater.logic.Selection
 import com.experience.updater.logic.Source
-import java.text.DateFormat
-import java.util.Date
 
 data class SystemSummary(val android: String, val sdk: Int, val build: String, val base: String, val installedBuild: String?)
 
@@ -126,10 +128,19 @@ class UiActions(
     val onLockAdmin: () -> Unit = {},
 )
 
+// Secondary ("drill-in") screens reached from the overflow or a Details affordance.
+private const val DETAIL_NONE = ""
+private const val DETAIL_INFO = "info"
+private const val DETAIL_SOURCE = "source"
+private const val DETAIL_ABOUT = "about"
+private const val DETAIL_ALTURA = "altura"
+
 @Composable
 fun UpdaterContent(state: UiState, actions: UiActions) {
     var showEnroll by rememberSaveable { mutableStateOf(false) }
     var showAdmin by rememberSaveable { mutableStateOf(false) }
+    var detail by rememberSaveable { mutableStateOf(DETAIL_NONE) }
+
     if (showEnroll) {
         BetaEnrollmentScreen(
             onBack = { showEnroll = false },
@@ -137,6 +148,16 @@ fun UpdaterContent(state: UiState, actions: UiActions) {
         )
         return
     }
+    when (detail) {
+        DETAIL_INFO -> { SoftwareInfoScreen(state, actions, onBack = { detail = DETAIL_NONE }); return }
+        DETAIL_SOURCE -> {
+            UpdateSourceScreen(state, actions, onEnroll = { detail = DETAIL_NONE; showEnroll = true }, onBack = { detail = DETAIL_NONE })
+            return
+        }
+        DETAIL_ABOUT -> { AboutUpdatesScreen(onBack = { detail = DETAIL_NONE }); return }
+        DETAIL_ALTURA -> { AlturaDetailsScreen(onBack = { detail = DETAIL_NONE }); return }
+    }
+
     if (showAdmin) {
         AdminUnlockDialog(
             onDismiss = { showAdmin = false },
@@ -145,43 +166,64 @@ fun UpdaterContent(state: UiState, actions: UiActions) {
     }
     ExperienceScaffold(
         title = "Software update",
-        actions = { OverflowMenu(state, actions, onEnroll = { showEnroll = true }, onAdmin = { showAdmin = true }) },
+        centered = true,
+        flatBackdrop = true,
+        actions = {
+            OverflowMenu(state, actions, onEnroll = { showEnroll = true }, onAdmin = { showAdmin = true }, onDetail = { detail = it })
+        },
     ) { padding ->
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            ScreenColumn(padding) {
-                when {
-                    // Admin mode lets the owner's own phone past the device gate (warnings stay intact).
-                    !state.gate.supported && !state.adminUnlocked -> EmptyState(
-                        icon = Icons.Outlined.PhonelinkErase,
-                        title = DeviceGate.UNSUPPORTED,
-                        body = state.gate.message.removePrefix(DeviceGate.UNSUPPORTED).trimStart('.', ' ').ifEmpty { null },
-                    )
-                    state.osLane == OsLane.AlturaMobile -> AlturaLane()
-                    else -> EarthOsLane(state, actions)
-                }
-                if (state.adminUnlocked) {
-                    Spacer(Modifier.height(20.dp))
-                    AdminPanel(state, actions)
-                }
-                Spacer(Modifier.height(24.dp))
-                Text(
-                    "Builds come from github.com/tahmidgaming700/Experience-Ui-Apps and are checked against the manifest's SHA-256 before use. " +
-                        "Pixel Experience reports a Pixel identity to some Google apps (PixelPropsUtils, upstream); this updater adds nothing of the kind.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
-                Spacer(Modifier.height(32.dp))
-            }
+        when {
+            // Admin mode lets the owner's own phone past the device gate (warnings stay intact).
+            !state.gate.supported && !state.adminUnlocked -> UnsupportedFront(state, padding)
+            state.osLane == OsLane.AlturaMobile -> AlturaLane(padding, onDetails = { detail = DETAIL_ALTURA })
+            else -> EarthOsLane(state, actions, padding)
         }
     }
 }
 
+/** The single HarmonyOS pill: a centred blue capsule that sizes to its label (never full-width). */
 @Composable
-private fun OverflowMenu(state: UiState, actions: UiActions, onEnroll: () -> Unit, onAdmin: () -> Unit) {
+internal fun HarmonyPill(text: String, onClick: () -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .heightIn(min = 52.dp)
+            .clip(ExperienceShape.pill)
+            .background(HarmonyBlue.copy(alpha = if (enabled) 1f else 0.38f))
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 40.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = MaterialTheme.typography.titleSmall, color = Color.White)
+    }
+}
+
+/** A bare centred text action (replaces secondary OutlinedButton / "cancel" controls). */
+@Composable
+private fun HarmonyTextAction(text: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick) { Text(text, color = HarmonyBlue) }
+}
+
+@Composable
+private fun UnsupportedFront(state: UiState, padding: PaddingValues) {
+    Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+        EmptyState(
+            icon = Icons.Outlined.PhonelinkErase,
+            title = DeviceGate.UNSUPPORTED,
+            body = state.gate.message.removePrefix(DeviceGate.UNSUPPORTED).trimStart('.', ' ').ifEmpty { null },
+        )
+    }
+}
+
+@Composable
+private fun OverflowMenu(state: UiState, actions: UiActions, onEnroll: () -> Unit, onAdmin: () -> Unit, onDetail: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        if (state.osLane == OsLane.EarthOS) {
+            DropdownMenuItem(text = { Text("Software info") }, onClick = { open = false; onDetail(DETAIL_INFO) })
+            DropdownMenuItem(text = { Text("Update source") }, onClick = { open = false; onDetail(DETAIL_SOURCE) })
+            DropdownMenuItem(text = { Text("About updates") }, onClick = { open = false; onDetail(DETAIL_ABOUT) })
+        }
         if (state.osLane != OsLane.EarthOS) {
             DropdownMenuItem(text = { Text("Switch to EarthOS") }, onClick = { open = false; actions.onSwitchLane(OsLane.EarthOS) })
         }
@@ -217,6 +259,7 @@ private fun AdminUnlockDialog(onDismiss: () -> Unit, onUnlock: (String, String) 
     val emailOk = BetaEnroll.isValidEmail(email)
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
         icon = { Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null) },
         title = { Text("Admin access") },
         text = {
@@ -237,12 +280,11 @@ private fun AdminUnlockDialog(onDismiss: () -> Unit, onUnlock: (String, String) 
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = emailOk && BetaEnroll.canonical(key).isNotEmpty(),
-                onClick = { if (BetaEnroll.adminMatches(key, email)) onUnlock(email.trim(), key.trim()) else error = true },
-            ) { Text("Unlock") }
+            if (emailOk && BetaEnroll.canonical(key).isNotEmpty()) {
+                HarmonyPill("Unlock", onClick = { if (BetaEnroll.adminMatches(key, email)) onUnlock(email.trim(), key.trim()) else error = true })
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { HarmonyTextAction("Cancel", onClick = onDismiss) },
     )
 }
 
@@ -269,65 +311,186 @@ private fun AdminPanel(state: UiState, actions: UiActions) {
             lines.forEach { (k, v) ->
                 Row { Text("$k: ", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall); Text(v, style = MaterialTheme.typography.bodySmall) }
             }
-            TextButton(onClick = actions.onLockAdmin) { Text("Lock admin access") }
+            HarmonyTextAction("Lock admin access", onClick = actions.onLockAdmin)
         }
     }
 }
 
+// ── The EarthOS front (hero + at most one primary pill) ─────────────────────────────
+
 @Composable
-private fun EarthOsLane(state: UiState, actions: UiActions) {
+private fun EarthOsLane(state: UiState, actions: UiActions, padding: PaddingValues) {
     val done = state.check as? CheckState.Done
     val offer = (done?.result as? CheckResult.Available)?.offer
     val dl = if (offer != null) state.download.takeIf { com.experience.updater.UpdaterModel.isFor(it, offer.build) } ?: DownloadState.Idle else DownloadState.Idle
     val versionLine = "EarthOS · ${state.system.base} · " + (state.system.installedBuild ?: "Android ${state.system.android}")
+    val checking = state.check is CheckState.Checking
 
+    // Hero status is a STATE carried by colour, not an instruction; verifying/checking carry no sentence.
+    val ringFraction: Float?
+    val ringCenter: String?
+    val status: String
+    val emphasis: Boolean
     when {
         dl is DownloadState.Running -> {
             val frac = if (dl.total > 0) dl.done.toFloat() / dl.total else 0f
-            UpdateHero("EarthOS", "OS", versionLine, "Downloading…", ringFraction = frac, ringCenter = "${(frac * 100).toInt()}%")
+            ringFraction = frac; ringCenter = "${(frac * 100).toInt()}%"; status = "Downloading…"; emphasis = false
         }
-        dl is DownloadState.Verifying -> UpdateHero("EarthOS", "OS", versionLine, "Checking the downloaded file…", ringCenter = "✓")
-        offer != null -> UpdateHero("EarthOS", "OS", versionLine, "Update available", statusEmphasis = true)
-        done?.result is CheckResult.UpToDate -> UpdateHero("EarthOS", "OS", versionLine, "Your software is up to date", statusEmphasis = true)
-        state.check is CheckState.Checking -> UpdateHero("EarthOS", "OS", versionLine, "Checking…")
-        else -> UpdateHero("EarthOS", "OS", versionLine, "Tap “Check for updates”")
+        dl is DownloadState.Verifying -> { ringFraction = null; ringCenter = "✓"; status = ""; emphasis = false }
+        dl is DownloadState.Ready -> { ringFraction = null; ringCenter = null; status = "Ready to install"; emphasis = true }
+        offer != null -> { ringFraction = null; ringCenter = null; status = "Update available"; emphasis = true }
+        done?.result is CheckResult.UpToDate -> { ringFraction = null; ringCenter = null; status = "Your software is up to date"; emphasis = true }
+        checking -> { ringFraction = null; ringCenter = null; status = "Checking…"; emphasis = false }
+        else -> { ringFraction = null; ringCenter = null; status = ""; emphasis = false }
     }
 
-    Spacer(Modifier.height(20.dp))
-    CheckSection(state, actions)
-    Spacer(Modifier.height(20.dp))
-    BetaBanner(enrolled = state.betaEnrolled, onClick = { if (state.betaEnrolled) actions.onLeaveBeta() })
-    Spacer(Modifier.height(20.dp))
-    SourceSection(state, actions)
-    Spacer(Modifier.height(20.dp))
-    SystemSection(state.system)
+    if (offer != null) {
+        // Rich states (an offer or a download in flight): scrollable, honesty sits next to the action.
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            UpdateHero("EarthOS", "OS", versionLine, status, emphasis, ringFraction, ringCenter, modifier = Modifier.fillMaxWidth().height(400.dp))
+            Spacer(Modifier.height(16.dp))
+            if (!state.sdCard) {
+                Notice(Icons.Outlined.SdCard, "No microSD card", "Insert a microSD card before downloading.")
+                Spacer(Modifier.height(12.dp))
+            }
+            if (!state.notificationsAllowed) {
+                Notice(Icons.Outlined.NotificationsOff, "Notifications are off", "Progress shows only here.", action = "Turn on" to actions.onNotificationSettings)
+                Spacer(Modifier.height(12.dp))
+            }
+            OfferCard(offer, dl, state, actions)
+            Spacer(Modifier.height(32.dp))
+        }
+    } else {
+        // Sparse front: hero owns the screen, one pill anchored near the bottom.
+        Column(
+            Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            UpdateHero("EarthOS", "OS", versionLine, status, emphasis, ringFraction, ringCenter, modifier = Modifier.fillMaxWidth().weight(1f))
+            val r = done?.result
+            if (r is CheckResult.NotPublished) {
+                Text(
+                    "No ${Selection.channelName(r.channel)} build of ${state.source.title} is published yet.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 16.dp),
+                )
+            } else if (r is CheckResult.Error) {
+                Text(
+                    "Couldn't check: ${r.message}",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 16.dp),
+                )
+            }
+            HarmonyPill(if (checking) "Checking…" else "Check for updates", onClick = actions.onCheck, enabled = !checking)
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+// ── Altura (Linux) front ────────────────────────────────────────────────────────────
+
+@Composable
+private fun AlturaLane(padding: PaddingValues, onDetails: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        UpdateHero(
+            "Altura OS Mobile", "Mobile",
+            "Debian 13 · Droidian base · Huawei Y9 2019",
+            "A full Linux phone OS",
+            statusEmphasis = true,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        )
+        HarmonyPill("How to install", onClick = onDetails)
+        Spacer(Modifier.height(32.dp))
+    }
 }
 
 @Composable
-private fun AlturaLane() {
-    UpdateHero(
-        "Altura OS Mobile", "Mobile",
-        "Debian 13 · Droidian base · for the Huawei Y9 2019",
-        "A full Linux phone OS",
-        statusEmphasis = true,
-    )
-    Spacer(Modifier.height(20.dp))
-    Notice(
-        Icons.Outlined.Info, "Not an over-the-air update",
-        "Altura OS Mobile replaces Android with Linux; it is installed, not updated over the air. The updater can't push it to you here.",
-    )
-    Spacer(Modifier.height(16.dp))
-    SectionHeader("How to install it")
-    GlassCard {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                "Flash Harmony Internet Recovery to the recovery partition (signature-gated).",
-                "In Harmony Internet Recovery, choose Altura OS Mobile and your edition: Phosh or Plasma Mobile.",
-                "It fetches the signed image over the network and installs it, replacing Android.",
-                "Nothing here is boot-tested; keep a stable EarthOS build to return to.",
-            ).forEachIndexed { i, step ->
-                Row { Text("${i + 1}.", modifier = Modifier.width(24.dp), fontWeight = FontWeight.SemiBold); Text(step, style = MaterialTheme.typography.bodyMedium) }
+private fun AlturaDetailsScreen(onBack: () -> Unit) {
+    ExperienceScaffold(title = "Altura OS Mobile", centered = true, flatBackdrop = true, onBack = onBack) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Spacer(Modifier.height(8.dp))
+            Notice(
+                Icons.Outlined.Info, "Not over the air",
+                "Altura replaces Android with Linux. It is installed from recovery, not pushed here.",
+            )
+            Spacer(Modifier.height(16.dp))
+            SectionHeader("Install steps")
+            GlassCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        "Flash Harmony Internet Recovery (signature-gated).",
+                        "Choose Altura OS Mobile, then Phosh or Plasma Mobile.",
+                        "It fetches the signed image and installs it, replacing Android.",
+                        "Nothing here is boot-tested; keep a stable EarthOS build to return to.",
+                    ).forEachIndexed { i, step ->
+                        Row { Text("${i + 1}.", modifier = Modifier.width(24.dp), fontWeight = FontWeight.SemiBold); Text(step, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                }
             }
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+// ── Secondary screens: software info, update source, about ───────────────────────────
+
+@Composable
+internal fun SoftwareInfoScreen(state: UiState, actions: UiActions, onBack: () -> Unit) {
+    ExperienceScaffold(title = "Software info", centered = true, flatBackdrop = true, onBack = onBack) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Spacer(Modifier.height(8.dp))
+            SystemSection(state.system)
+            if (state.adminUnlocked) {
+                Spacer(Modifier.height(20.dp))
+                AdminPanel(state, actions)
+            }
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun UpdateSourceScreen(state: UiState, actions: UiActions, onEnroll: () -> Unit, onBack: () -> Unit) {
+    ExperienceScaffold(title = "Update source", centered = true, flatBackdrop = true, onBack = onBack) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Spacer(Modifier.height(8.dp))
+            SourceSection(state, actions)
+            Spacer(Modifier.height(20.dp))
+            BetaBanner(enrolled = state.betaEnrolled, onClick = { if (state.betaEnrolled) actions.onLeaveBeta() else onEnroll() })
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun AboutUpdatesScreen(onBack: () -> Unit) {
+    ExperienceScaffold(title = "About updates", centered = true, flatBackdrop = true, onBack = onBack) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Builds come from github.com/tahmidgaming700/Experience-Ui-Apps and are checked against the manifest's SHA-256 before use. " +
+                    "Pixel Experience reports a Pixel identity to some Google apps (PixelPropsUtils, upstream); this updater adds nothing of the kind.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "The updater can't always tell which build is installed, so when in doubt it offers the newest one.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Downloads are saved to a microSD card because the recovery can't read the phone's encrypted storage.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Nothing here is boot-tested: no build has been confirmed to start on a real phone.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(32.dp))
         }
     }
 }
@@ -339,9 +502,10 @@ private fun SystemSection(s: SystemSummary) {
         Triple("Android version", "Android ${s.android} (API ${s.sdk})", Icons.Outlined.Android),
         Triple("System", s.base, Icons.Outlined.Layers),
         Triple("Build", s.build, Icons.Outlined.Build),
-        Triple("Installed build", s.installedBuild ?: "Not known (not installed with this updater)", Icons.Outlined.Info),
+        Triple("Installed build", s.installedBuild ?: "Unknown", Icons.Outlined.Info),
     )
-    rows.forEachIndexed { i, (t, v, icon) -> GroupedRow(title = t, summary = v, icon = icon, index = i, count = rows.size) }
+    // Plain HarmonyOS text rows: no vivid per-row IconBadge discs.
+    rows.forEachIndexed { i, (t, v, _) -> GroupedRow(title = t, summary = v, icon = null, index = i, count = rows.size) }
 }
 
 @Composable
@@ -351,60 +515,20 @@ private fun SourceSection(state: UiState, actions: UiActions) {
     GroupedRow(
         title = state.source.title,
         summary = "Channel: ${if (state.beta) "beta" else "stable"}",
-        icon = Icons.Outlined.SystemUpdate,
+        icon = null,
         index = 0, count = 3,
     )
     SwitchRow(
         title = "Beta channel",
         summary = if (state.beta) "Beta builds of ${state.source.title}" else "Off: stable builds only",
-        checked = state.beta, onCheckedChange = actions.onBeta, icon = Icons.Outlined.Science, index = 1, count = 3,
+        checked = state.beta, onCheckedChange = actions.onBeta, icon = null, index = 1, count = 3,
     )
     GroupedRow(
         title = "Switch to ${other.title}",
-        summary = if (other == Source.ExperienceUi) "EarthOS 2.0 (Android 12L). From Android 13 or newer this is a downgrade that erases the phone."
-        else "Pixel Experience builds for this phone",
-        icon = Icons.Outlined.SwapHoriz,
+        summary = if (other == Source.ExperienceUi) "EarthOS 2.0 · Android 12L" else "Pixel Experience builds for this phone",
+        icon = null,
         index = 2, count = 3,
         onClick = actions.onSwitchSource,
-    )
-}
-
-@Composable
-private fun CheckSection(state: UiState, actions: UiActions) {
-    val checking = state.check is CheckState.Checking
-    Button(onClick = actions.onCheck, enabled = !checking, modifier = Modifier.fillMaxWidth()) {
-        if (checking) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(10.dp))
-            Text("Checking…")
-        } else Text("Check for updates")
-    }
-    if (!state.sdCard) {
-        Spacer(Modifier.height(12.dp))
-        Notice(Icons.Outlined.SdCard, "No microSD card", "Updates are saved to the microSD card because the recovery can't read the phone's encrypted storage. Insert a card before downloading.")
-    }
-    if (!state.notificationsAllowed) {
-        Spacer(Modifier.height(12.dp))
-        Notice(Icons.Outlined.NotificationsOff, "Notifications are off", "Downloads still run, but their progress shows only here.", action = "Turn on" to actions.onNotificationSettings)
-    }
-    val done = state.check as? CheckState.Done
-    if (done != null) CheckResultSection(done, state, actions)
-}
-
-@Composable
-private fun CheckResultSection(done: CheckState.Done, state: UiState, actions: UiActions) {
-    Spacer(Modifier.height(16.dp))
-    when (val r = done.result) {
-        is CheckResult.Available -> OfferCard(r.offer, state, actions)
-        is CheckResult.UpToDate -> GlassCard { Column { Text("Up to date", style = MaterialTheme.typography.titleMedium); Text(r.note, style = MaterialTheme.typography.bodyMedium) } }
-        is CheckResult.NotPublished -> GlassCard { Text("No ${Selection.channelName(r.channel)} build of ${state.source.title} is published yet.", style = MaterialTheme.typography.bodyMedium) }
-        is CheckResult.Error -> GlassCard { Column { Text("Couldn't check", style = MaterialTheme.typography.titleMedium); Text(r.message, style = MaterialTheme.typography.bodyMedium) } }
-    }
-    Spacer(Modifier.height(8.dp))
-    Text(
-        "Last checked ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(done.checkedAt))}",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 8.dp),
     )
 }
 
@@ -436,28 +560,31 @@ private fun kindText(o: Offer): String = when (o.kind) {
     OfferKind.Downgrade -> "Downgrade to ${Selection.androidName(o.build)}"
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OfferCard(offer: Offer, state: UiState, actions: UiActions) {
+private fun ColumnScope.OfferCard(offer: Offer, dl: DownloadState, state: UiState, actions: UiActions) {
     val b = offer.build
+    var showChangelog by remember { mutableStateOf(false) }
     GlassCard {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(kindText(offer), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(kindText(offer), style = MaterialTheme.typography.labelLarge, color = HarmonyBlue)
             Text(b.label, style = MaterialTheme.typography.titleLarge)
             Text(
-                "${Selection.androidName(b)} · ${b.buildNumber}" + (if (b.date.isNotBlank()) " · ${b.date}" else "") +
-                    (if (b.size > 0) " · ${DownloadService.formatSize(b.size)}" else ""),
+                "${Selection.androidName(b)} · ${b.buildNumber}" + (if (b.size > 0) " · ${DownloadService.formatSize(b.size)}" else ""),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // Per-build honesty, kept next to the install action.
             if (!b.bootTested) Text("Not boot-tested: nobody has confirmed this build starts on a phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             if (offer.installedUnknown) Text("The updater can't tell which build is installed, so it offers the newest one.", style = MaterialTheme.typography.bodySmall)
-            if (b.changelog.isNotBlank()) Text(b.changelog, style = MaterialTheme.typography.bodyMedium)
+            if (b.changelog.isNotBlank()) HarmonyTextAction("Changelog", onClick = { showChangelog = true })
         }
     }
     if (offer.eraseData) {
         Spacer(Modifier.height(12.dp))
         Notice(Icons.Outlined.WarningAmber, "This erases the phone", offer.eraseReason ?: "", error = true)
     }
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(16.dp))
+
     // A download (or its check) of another build is running: one at a time.
     val busyOther = state.download.takeIf { !com.experience.updater.UpdaterModel.isFor(it, b) }?.let {
         when (it) {
@@ -473,40 +600,48 @@ private fun OfferCard(offer: Offer, state: UiState, actions: UiActions) {
                 "the earlier build's file is then deleted from the card.",
         )
         if (state.download is DownloadState.Running) {
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = actions.onPause, modifier = Modifier.fillMaxWidth()) { Text("Pause the other download") }
+            Spacer(Modifier.height(12.dp))
+            HarmonyPill("Pause the other download", onClick = actions.onPause)
         }
+        if (showChangelog) ChangelogSheet(b.changelog) { showChangelog = false }
         return
     }
-    val dl = state.download.takeIf { com.experience.updater.UpdaterModel.isFor(it, b) } ?: DownloadState.Idle
+
     when (dl) {
-        DownloadState.Idle -> Button(onClick = { actions.onDownload(b) }, enabled = state.sdCard, modifier = Modifier.fillMaxWidth()) {
-            Text("Download to microSD card")
-        }
+        DownloadState.Idle -> HarmonyPill("Download", onClick = { actions.onDownload(b) }, enabled = state.sdCard)
         is DownloadState.Running -> {
-            // Progress is shown by the hero ring above; here just the size and a cancel.
-            Text(
-                "${DownloadService.formatSize(dl.done)} of ${DownloadService.formatSize(dl.total)}",
-                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp),
-            )
-            OutlinedButton(onClick = actions.onPause, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+            // The hero ring shows progress; here just the size and one cancel.
+            Text("Size: ${DownloadService.formatSize(dl.total)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 10.dp))
+            HarmonyPill("Cancel", onClick = actions.onPause)
         }
-        is DownloadState.Verifying -> {
-            Text("Reading the file on the microSD card back and checking its SHA-256…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp))
-        }
+        is DownloadState.Verifying -> Text("Verifying…", style = MaterialTheme.typography.bodyMedium)
         is DownloadState.Failed -> {
             Notice(Icons.Outlined.WarningAmber, if (dl.noSdCard) "microSD card required" else "Download stopped", dl.message, error = true)
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = { actions.onDismissDownload(); actions.onDownload(b) }, enabled = state.sdCard, modifier = Modifier.fillMaxWidth()) { Text("Download (resume)") }
+            Spacer(Modifier.height(12.dp))
+            HarmonyPill("Resume", onClick = { actions.onDismissDownload(); actions.onDownload(b) }, enabled = state.sdCard)
         }
         is DownloadState.Ready -> ReadySection(offer, dl, state, actions)
+    }
+    if (showChangelog) ChangelogSheet(b.changelog) { showChangelog = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChangelogSheet(changelog: String, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+            Text("Changelog", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(10.dp))
+            Text(changelog, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(32.dp))
+        }
     }
 }
 
 @Composable
-private fun ReadySection(offer: Offer, ready: DownloadState.Ready, state: UiState, actions: UiActions) {
+private fun ColumnScope.ReadySection(offer: Offer, ready: DownloadState.Ready, state: UiState, actions: UiActions) {
     var confirm by remember { mutableStateOf(false) }
-    Text("Downloaded and verified: ${ready.saved.displayName} is in ${ready.saved.folder} on the microSD card.", style = MaterialTheme.typography.bodyMedium)
+    Text("Downloaded and verified.", style = MaterialTheme.typography.bodyMedium)
     Spacer(Modifier.height(12.dp))
     SectionHeader("Install from the recovery")
     GlassCard {
@@ -516,61 +651,47 @@ private fun ReadySection(offer: Offer, ready: DownloadState.Ready, state: UiStat
             }
         }
     }
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(16.dp))
     when (val inst = state.install) {
         is InstallState.Working -> Text(inst.step, style = MaterialTheme.typography.bodyMedium)
         is InstallState.Failed -> {
             Notice(Icons.Outlined.WarningAmber, "Automatic install didn't start", inst.message, error = true)
-            TextButton(onClick = actions.onDismissInstall) { Text("OK") }
+            HarmonyTextAction("OK", onClick = actions.onDismissInstall)
         }
         is InstallState.Queued -> {
             Notice(Icons.Outlined.WarningAmber, "Install queued in the recovery", inst.message, error = true)
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = actions.onCancelQueued, modifier = Modifier.fillMaxWidth()) { Text("Cancel the queued install") }
-            TextButton(onClick = actions.onDismissInstall) { Text("Keep it queued") }
+            Spacer(Modifier.height(12.dp))
+            HarmonyPill("Cancel the queued install", onClick = actions.onCancelQueued)
+            HarmonyTextAction("Keep it queued", onClick = actions.onDismissInstall)
         }
         is InstallState.Info -> {
             Notice(Icons.Outlined.Info, "Done", inst.message)
-            TextButton(onClick = actions.onDismissInstall) { Text("OK") }
+            HarmonyTextAction("OK", onClick = actions.onDismissInstall)
         }
         InstallState.Idle -> if (state.suPath != null) {
-            FilledTonalButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) { Text("Install automatically (root)") }
-            Text(
-                "An su binary was found (${state.suPath}). Root access is asked for when you tap the button.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            HarmonyPill("Install", onClick = { confirm = true })
         } else {
-            Text(
-                "No root (su) on this system, so follow the steps above. Nothing else is needed.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text("No root detected — install from recovery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     // Manual install: the build is recorded as being installed only when the user says so.
     if (state.install !is InstallState.Working && state.install !is InstallState.Queued) {
+        Spacer(Modifier.height(8.dp))
         if (state.pendingBuild == offer.build.buildNumber) {
-            Text(
-                "Recorded: you are installing ${offer.build.buildNumber}. After the restart the updater counts it as installed.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text("Installing ${offer.build.buildNumber} — restart to finish.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            OutlinedButton(onClick = { actions.onMarkInstalling(offer.build) }, modifier = Modifier.fillMaxWidth()) {
-                Text("I'm installing it now from the recovery")
-            }
-            Text(
-                "Tap this before you restart into the recovery, so the updater recognises the build afterwards.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            HarmonyTextAction("Mark as installing", onClick = { actions.onMarkInstalling(offer.build) })
         }
     }
-    TextButton(onClick = { actions.onDelete(ready) }) { Text("Delete the download") }
+    HarmonyTextAction("Delete the download", onClick = { actions.onDelete(ready) })
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
+            shape = RoundedCornerShape(28.dp),
             title = { Text("Install automatically?") },
             text = { Text(InstallSteps.automaticNote(offer) + (offer.eraseReason?.let { "\n\n$it" } ?: "")) },
-            confirmButton = { TextButton(onClick = { confirm = false; actions.onInstallRoot(offer, ready.saved) }) { Text("Restart and install") } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+            confirmButton = { HarmonyPill("Restart and install", onClick = { confirm = false; actions.onInstallRoot(offer, ready.saved) }) },
+            dismissButton = { HarmonyTextAction("Cancel", onClick = { confirm = false }) },
         )
     }
 }

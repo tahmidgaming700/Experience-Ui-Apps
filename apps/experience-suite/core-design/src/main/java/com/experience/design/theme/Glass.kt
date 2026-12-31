@@ -211,7 +211,14 @@ fun GlassSurface(
  * manner of One UI's dark mode. Place it as the first child of a full-size Box.
  */
 @Composable
-fun AmbientBackdrop(modifier: Modifier = Modifier) {
+fun AmbientBackdrop(modifier: Modifier = Modifier, flat: Boolean = false) {
+    // Updater variant: one near-black fill, no bloom gradients, so the only luminous
+    // element on the screen is the hero sphere. Every other screen keeps the default
+    // (flat = false) path below, byte-for-byte unchanged.
+    if (flat) {
+        Box(modifier.fillMaxSize().background(Color(0xFF070708)))
+        return
+    }
     val cs = MaterialTheme.colorScheme
     val dark = cs.surface.luminance() < 0.5f
     val drift = remember { Animatable(0f) }

@@ -31,6 +31,7 @@ import com.experience.updater.ui.DesktopUpdaterContent
 import com.experience.updater.ui.SystemSummary
 import com.experience.updater.ui.BetaBanner
 import com.experience.updater.ui.BetaEnrollmentScreen
+import com.experience.updater.ui.SoftwareInfoScreen
 import com.experience.updater.ui.UiActions
 import com.experience.updater.ui.UiState
 import com.experience.updater.ui.UpdaterContent
@@ -240,6 +241,15 @@ class PreviewScreenshots {
         render("updater_hero_downloading_dark", heightScale = 2) {
             ExperienceTheme(darkTheme = true) {
                 UpdaterContent(state(CheckState.Done(r, 0L), download = dl), UiActions())
+            }
+        }
+    }
+
+    /** The redesigned drill-in details view (software info rows + reachable honesty notes). */
+    @Test fun harmonyDetailsView() {
+        render("updater_details_view", heightScale = 2) {
+            ExperienceTheme(darkTheme = true) {
+                SoftwareInfoScreen(state(CheckState.Idle, source = Source.ExperienceUi, beta = false), UiActions(), onBack = {})
             }
         }
     }

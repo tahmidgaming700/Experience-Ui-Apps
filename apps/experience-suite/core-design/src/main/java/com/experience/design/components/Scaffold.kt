@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,41 +52,72 @@ fun ExperienceScaffold(
     bottomBar: @Composable () -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     maxContentWidth: androidx.compose.ui.unit.Dp = 840.dp,
+    /** Updater-scoped: a compact, centered HarmonyOS-style top bar (not the tall One UI header). */
+    centered: Boolean = false,
+    /** Updater-scoped: request a single near-black backdrop instead of the ambient blooms. */
+    flatBackdrop: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     // TV: a 540dp-tall canvas, so a shorter header, and overscan-safe margins.
     val tv = LocalIsTv.current
     Box(modifier.fillMaxSize()) {
-        AmbientBackdrop()
+        AmbientBackdrop(flat = flatBackdrop)
         Scaffold(
-            modifier = Modifier.tvSafeArea().nestedScroll(scrollBehavior.nestedScrollConnection),
+            // The compact centered bar needs no collapse-on-scroll behaviour.
+            modifier = if (centered) Modifier.tvSafeArea() else Modifier.tvSafeArea().nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
-                LargeTopAppBar(
-                    title = {
-                        Text(
-                            title,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            // Large and light in the expanded header, as in One UI.
-                            style = if (tv) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displaySmall,
-                        )
-                    },
-                    navigationIcon = {
-                        if (onBack != null) {
-                            IconButton(onClick = onBack) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(android.R.string.cancel))
+                if (centered) {
+                    CenterAlignedTopAppBar(
+                        title = {
+                            Text(
+                                title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                // Small centred title (titleLarge ~22sp), not the One UI displaySmall header.
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                        },
+                        navigationIcon = {
+                            if (onBack != null) {
+                                IconButton(onClick = onBack) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(android.R.string.cancel))
+                                }
                             }
-                        }
-                    },
-                    actions = actions,
-                    scrollBehavior = scrollBehavior,
-                    expandedHeight = if (tv) 112.dp else 224.dp,
-                    colors = TopAppBarDefaults.largeTopAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                    ),
-                )
+                        },
+                        actions = actions,
+                        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                            containerColor = Color.Transparent,
+                            scrolledContainerColor = Color.Transparent,
+                        ),
+                    )
+                } else {
+                    LargeTopAppBar(
+                        title = {
+                            Text(
+                                title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                // Large and light in the expanded header, as in One UI.
+                                style = if (tv) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displaySmall,
+                            )
+                        },
+                        navigationIcon = {
+                            if (onBack != null) {
+                                IconButton(onClick = onBack) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(android.R.string.cancel))
+                                }
+                            }
+                        },
+                        actions = actions,
+                        scrollBehavior = scrollBehavior,
+                        expandedHeight = if (tv) 112.dp else 224.dp,
+                        colors = TopAppBarDefaults.largeTopAppBarColors(
+                            containerColor = Color.Transparent,
+                            scrolledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                        ),
+                    )
+                }
             },
             floatingActionButton = floatingActionButton,
             bottomBar = bottomBar,
