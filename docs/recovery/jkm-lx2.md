@@ -115,6 +115,22 @@ latest version and recovery" may still fail with *Getting package info failed* e
 eRecovery in place. To actually reinstall stock EMUI, the dload (three-button, `UPDATE.APP` on a
 microSD card) route is more reliable than eRecovery.
 
+### Flash your own recovery there without a PC
+
+To *write* `erecovery_ramdisk` you don't need fastboot (a PC) or Android root, as long as you
+already have a working recovery on `recovery_ramdisk`: that recovery runs as root. Use its
+**Advanced > Terminal** — the GUI's *Install Image* is disabled for the `erecovery_*` partitions on
+purpose, but the terminal is not. With the recovery image you want on the microSD:
+
+    ls -l /dev/block/*/by-name/ 2>/dev/null | grep -i erecovery   # confirm the symlink name
+    dd if=/dev/block/by-name/erecovery_ramdisk of=/external_sd/erecovery-backup.img   # back up
+    dd if=/external_sd/<your-recovery>.img of=/dev/block/by-name/erecovery_ramdisk    # flash
+
+`erecovery_ramdisk` is 32 MiB (GPT label `erecovery_ramdisk_a`), so the image must fit — a JKM
+recovery image does. This replaces Huawei's stock eRecovery; revert by `dd`-ing the stock
+`ERECOVERY_RAMDIS.img` back. Recovery slots are independent, so a bad image here cannot stop Android
+or `recovery_ramdisk` from booting — worst case eRecovery just doesn't start.
+
 ## Reinstall stock with dload (phone only, no PC)
 
 dload (the "three-button forced update") reinstalls the **full stock EMUI 9.1** from a microSD
