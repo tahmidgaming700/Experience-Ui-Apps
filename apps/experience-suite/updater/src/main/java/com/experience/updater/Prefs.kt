@@ -69,6 +69,14 @@ class Prefs(context: Context) {
         get() = p.getString(KEY_CUSTOM_SU, null)?.takeIf { it.isNotBlank() }
         set(v) { p.edit().putString(KEY_CUSTOM_SU, v?.takeIf { it.isNotBlank() }).apply() }
 
+    /**
+     * Which privileged mechanism the updater uses for installs / reboot-to-recovery:
+     * "auto" (real su first, then Shizuku), "su" (only su/custom path), or "shizuku" (only Shizuku).
+     */
+    var privilegeMethod: String
+        get() = p.getString(KEY_PRIV_METHOD, "auto") ?: "auto"
+        set(v) { p.edit().putString(KEY_PRIV_METHOD, v).apply() }
+
     var records: InstallRecords.State
         get() = InstallRecords.State(
             pending = p.getString(KEY_PENDING, null)?.let { s ->
@@ -119,6 +127,7 @@ class Prefs(context: Context) {
         const val KEY_ADMIN_UNLOCKED = "admin_unlocked"
         const val KEY_ADMIN_EMAIL = "admin_email"
         const val KEY_CUSTOM_SU = "custom_su_path"
+        const val KEY_PRIV_METHOD = "privilege_method"
         const val KEY_PENDING = "pending_install"
         const val KEY_CONFIRMED = "installed_via_updater"
         const val KEY_DOWNLOAD = "download"

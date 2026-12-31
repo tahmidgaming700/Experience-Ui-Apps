@@ -71,5 +71,17 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- Shizuku: the privileged-shell provider. exported=true with the
+             INTERACT_ACROSS_USERS_FULL permission guard is Shizuku's documented setup - only the
+             Shizuku server (holding that permission) can reach it to hand this app the binder; no
+             other app can. The app still holds no privileged permission of its own. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 </manifest>

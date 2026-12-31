@@ -23,6 +23,7 @@ import com.experience.updater.logic.RecoveryPaths
 import com.experience.updater.logic.Selection
 import com.experience.updater.logic.Source
 import com.experience.updater.system.DeviceInfo
+import com.experience.updater.system.PrivilegedShell
 import com.experience.updater.system.Root
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -160,6 +161,22 @@ object UpdaterModel {
         return Root.findSu()
     }
 
+    /** The owner's preferred privileged mechanism, or null for auto (su first, then Shizuku). */
+    private fun preferredMethod(context: Context): PrivilegedShell.Method? = when (Prefs(context).privilegeMethod) {
+        "su" -> PrivilegedShell.Method.SU
+        "shizuku" -> PrivilegedShell.Method.SHIZUKU
+        else -> null
+    }
+
+    /**
+     * What privileged access is usable right now (su or Shizuku) - the UI shows the automatic
+     * install / reboot-to-recovery actions when this is not NONE. Sets [Root.customPath] first.
+     */
+    fun privileged(context: Context): PrivilegedShell.Method {
+        Root.customPath = Prefs(context).customSuPath
+        return PrivilegedShell.available(preferredMethod(context))
+    }
+
     /**
      * "Install automatically" (root only): re-verifies the zip, writes the OpenRecoveryScript
      * `install /external_sd/...` and reboots to recovery. The script never wipes; an erase step
@@ -170,18 +187,20 @@ object UpdaterModel {
         if (DeviceInfo.desktop != null) return // never root, never recovery on EarthOS S Desktop
         val app = context.applicationContext
         Root.customPath = Prefs(app).customSuPath
+        val pref = preferredMethod(app)
         installJob = scope.launch {
-            if (Root.findSu() == null) {
-                _install.value = InstallState.Failed("This phone has no su (root), so the updater can't start the install. Use the steps below.")
+            val method = PrivilegedShell.available(pref)
+            if (method == PrivilegedShell.Method.NONE) {
+                _install.value = InstallState.Failed("No privileged access (no su, and Shizuku isn't running/granted), so the updater can't start the install. Use the steps below, grant Shizuku, or Set su path. Note: writing the recovery command needs ROOT, so Shizuku must be root-started.")
                 return@launch
             }
             if (!RecoveryPaths.readableByRecovery(saved.androidPath)) {
                 _install.value = InstallState.Failed("The update isn't on the microSD card, so the recovery can't read it.")
                 return@launch
             }
-            _install.value = InstallState.Working("Asking for root access…")
-            if (!Root.isGranted()) {
-                _install.value = InstallState.Failed("Root access was denied or not answered. Use the steps below, or allow EarthOS Updater in your root app and try again.")
+            _install.value = InstallState.Working("Asking for privileged access…")
+            if (!PrivilegedShell.isGranted(method)) {
+                _install.value = InstallState.Failed("Privileged access was denied or not answered. Use the steps below, or allow EarthOS Updater in your root app / Shizuku, and try again.")
                 return@launch
             }
             _install.value = InstallState.Working("Checking the download again…")
@@ -195,7 +214,7 @@ object UpdaterModel {
             prefs.records = prefs.records.copy(pending = InstallRecords.Pending(offer.build.buildNumber, offer.build.sdk, DeviceInfo.systemDateUtc))
             val kind = DeviceInfo.recoveryKind()
             val ok = RecoveryPaths.okMarker(kind)
-            val r = Root.run(RecoveryPaths.rootScriptFor(kind, saved.recoveryPath, zipAndroidPath = saved.androidPath))
+            val r = PrivilegedShell.runScript(RecoveryPaths.rootScriptFor(kind, saved.recoveryPath, zipAndroidPath = saved.androidPath), method = method)
             Log.i(TAG, "recovery queue exit ${r.exitCode}: ${r.output}")
             _install.value = when {
                 r.exitCode == 6 && r.output.contains(ok) -> InstallState.Queued(
@@ -216,10 +235,12 @@ object UpdaterModel {
         if (installJob?.isActive == true) return
         val queued = _install.value as? InstallState.Queued
         val app = context.applicationContext
+        Root.customPath = Prefs(app).customSuPath
+        val method = PrivilegedShell.available(preferredMethod(app))
         installJob = scope.launch {
             _install.value = InstallState.Working("Removing the queued install…")
             val kind = DeviceInfo.recoveryKind()
-            val r = Root.run(RecoveryPaths.cancelScriptFor(kind))
+            val r = PrivilegedShell.runScript(RecoveryPaths.cancelScriptFor(kind), method = method)
             Log.i(TAG, "recovery cancel exit ${r.exitCode}: ${r.output}")
             _install.value = if (r.ok && r.output.contains(RecoveryPaths.cancelledMarker(kind))) {
                 val prefs = Prefs(app)
@@ -257,13 +278,15 @@ object UpdaterModel {
     fun rebootToRecovery(context: Context) {
         if (DeviceInfo.desktop != null) return
         Root.customPath = Prefs(context).customSuPath
+        val pref = preferredMethod(context)
         scope.launch {
-            if (Root.findSu() == null) {
-                _install.value = InstallState.Failed("This phone has no su (root), so the updater can't reboot to recovery. Turn the phone off, then hold Power + Volume Up.")
+            val method = PrivilegedShell.available(pref)
+            if (method == PrivilegedShell.Method.NONE) {
+                _install.value = InstallState.Failed("No privileged access (no su, and Shizuku isn't running/granted), so the updater can't reboot to recovery. Turn the phone off, then hold Power + Volume Up. (Reboot-to-recovery works even with ADB/shell Shizuku.)")
                 return@launch
             }
             _install.value = InstallState.Working("Rebooting into recovery…")
-            val r = Root.run(RecoveryPaths.rebootRecoveryScript(), timeoutSeconds = 20)
+            val r = PrivilegedShell.runScript(RecoveryPaths.rebootRecoveryScript(), timeoutSeconds = 20, method = method)
             if (!r.ok && !r.output.contains("RB_OK")) {
                 _install.value = InstallState.Failed("Couldn't reboot to recovery (exit ${r.exitCode}). Turn the phone off, then hold Power + Volume Up.")
             }
@@ -297,24 +320,26 @@ object UpdaterModel {
         if (installJob?.isActive == true) return
         if (DeviceInfo.desktop != null) return
         Root.customPath = Prefs(context).customSuPath
+        val pref = preferredMethod(context)
         installJob = scope.launch {
-            if (Root.findSu() == null) {
-                _install.value = InstallState.Failed("This phone has no su (root), so install it by hand from the recovery.")
+            val method = PrivilegedShell.available(pref)
+            if (method == PrivilegedShell.Method.NONE) {
+                _install.value = InstallState.Failed("No privileged access (no su, and Shizuku isn't running/granted), so install it by hand from the recovery. Writing the recovery command needs ROOT (so Shizuku must be root-started).")
                 return@launch
             }
             if (!RecoveryPaths.readableByRecovery(saved.androidPath)) {
                 _install.value = InstallState.Failed("The zip isn't on the microSD card, so the recovery can't read it.")
                 return@launch
             }
-            _install.value = InstallState.Working("Asking for root access…")
-            if (!Root.isGranted()) {
-                _install.value = InstallState.Failed("Root access was denied or not answered.")
+            _install.value = InstallState.Working("Asking for privileged access…")
+            if (!PrivilegedShell.isGranted(method)) {
+                _install.value = InstallState.Failed("Privileged access was denied or not answered.")
                 return@launch
             }
             _install.value = InstallState.Working("Writing the install command and restarting into recovery…")
             val kind = DeviceInfo.recoveryKind()
             val ok = RecoveryPaths.okMarker(kind)
-            val r = Root.run(RecoveryPaths.rootScriptFor(kind, saved.recoveryPath, zipAndroidPath = saved.androidPath))
+            val r = PrivilegedShell.runScript(RecoveryPaths.rootScriptFor(kind, saved.recoveryPath, zipAndroidPath = saved.androidPath), method = method)
             Log.i(TAG, "local recovery queue exit ${r.exitCode}: ${r.output}")
             _install.value = when {
                 r.exitCode == 6 && r.output.contains(ok) -> InstallState.Queued(

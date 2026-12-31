@@ -92,9 +92,30 @@ class MainActivity : ExperienceActivity() {
         var adminUnlocked by remember { mutableStateOf(prefs.adminUnlocked) }
         var alturaEdition by remember { mutableStateOf(prefs.alturaEdition) }
         var customSuPath by remember { mutableStateOf(prefs.customSuPath) }
+        var privMethod by remember { mutableStateOf(prefs.privilegeMethod) }
+        var shizukuTick by remember { mutableIntStateOf(0) }
         var resumed by remember { mutableIntStateOf(0) }
         var marked by remember { mutableIntStateOf(0) }
         LifecycleResumeEffect(Unit) { resumed++; onPauseOrDispose { } }
+        // Shizuku: re-evaluate the privileged state when its binder arrives/dies or a permission
+        // result comes back, so the Privileged-access UI updates without a manual refresh.
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            val perm = rikka.shizuku.Shizuku.OnRequestPermissionResultListener { _, _ -> shizukuTick++ }
+            val recv = rikka.shizuku.Shizuku.OnBinderReceivedListener { shizukuTick++ }
+            val dead = rikka.shizuku.Shizuku.OnBinderDeadListener { shizukuTick++ }
+            runCatching {
+                rikka.shizuku.Shizuku.addRequestPermissionResultListener(perm)
+                rikka.shizuku.Shizuku.addBinderReceivedListenerSticky(recv)
+                rikka.shizuku.Shizuku.addBinderDeadListener(dead)
+            }
+            onDispose {
+                runCatching {
+                    rikka.shizuku.Shizuku.removeRequestPermissionResultListener(perm)
+                    rikka.shizuku.Shizuku.removeBinderReceivedListener(recv)
+                    rikka.shizuku.Shizuku.removeBinderDeadListener(dead)
+                }
+            }
+        }
         val check by UpdaterModel.check.collectAsState()
         val download by DownloadController.state.collectAsState()
         val install by UpdaterModel.install.collectAsState()
@@ -104,7 +125,7 @@ class MainActivity : ExperienceActivity() {
             if (uri != null) UpdaterModel.stageLocalZip(context, uri)
         }
         // Re-read on every resume: a card may have been inserted, a permission changed.
-        val env = remember(resumed, check, marked, install, customSuPath) {
+        val env = remember(resumed, check, marked, install, customSuPath, privMethod, shizukuTick) {
             val installed = UpdaterModel.installed(context)
             Env(
                 system = SystemSummary(DeviceInfo.androidVersion, DeviceInfo.sdk, DeviceInfo.buildName, DeviceInfo.base, installed.buildNumber),
@@ -113,6 +134,9 @@ class MainActivity : ExperienceActivity() {
                 notifications = Build.VERSION.SDK_INT < 33 ||
                     context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
                 pendingBuild = UpdaterModel.pendingBuild(context),
+                privileged = UpdaterModel.privileged(context) != com.experience.updater.system.PrivilegedShell.Method.NONE,
+                shizukuStatus = com.experience.updater.system.PrivilegedShell.status(context),
+                shizukuGranted = com.experience.updater.system.PrivilegedShell.shizukuReady(),
             )
         }
         val state = UiState(
@@ -122,6 +146,8 @@ class MainActivity : ExperienceActivity() {
             adminUnlocked = adminUnlocked, adminEmail = prefs.adminEmail,
             localStage = localStage, alturaEdition = alturaEdition, altura = altura,
             customSuPath = customSuPath,
+            privileged = env.privileged, shizukuStatus = env.shizukuStatus,
+            shizukuGranted = env.shizukuGranted, privilegeMethodPref = privMethod,
         )
         UpdaterContent(
             state,
@@ -179,9 +205,24 @@ class MainActivity : ExperienceActivity() {
                     customSuPath = v
                     UpdaterModel.resetCheck()
                 },
+                onRequestShizuku = { runCatching { rikka.shizuku.Shizuku.requestPermission(4001) } },
+                onSetPrivilegeMethod = { m ->
+                    prefs.privilegeMethod = m
+                    privMethod = m
+                    UpdaterModel.resetCheck()
+                },
             ),
         )
     }
 
-    private data class Env(val system: SystemSummary, val suPath: String?, val sdCard: Boolean, val notifications: Boolean, val pendingBuild: String?)
+    private data class Env(
+        val system: SystemSummary,
+        val suPath: String?,
+        val sdCard: Boolean,
+        val notifications: Boolean,
+        val pendingBuild: String?,
+        val privileged: Boolean,
+        val shizukuStatus: String,
+        val shizukuGranted: Boolean,
+    )
 }

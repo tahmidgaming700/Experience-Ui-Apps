@@ -117,6 +117,14 @@ data class UiState(
     val altura: AlturaState = AlturaState.Idle,
     /** An su/phh-su path the owner forced (e.g. /data/local/tmp/phh-su), or null for auto-detect. */
     val customSuPath: String? = null,
+    /** Privileged access (su OR Shizuku) is usable now: the install/reboot actions are offered. */
+    val privileged: Boolean = false,
+    /** A short human status for the Privileged-access UI, e.g. "su: /system/bin/su" or "Shizuku: running (root)". */
+    val shizukuStatus: String = "not installed",
+    /** Shizuku is running and this app's Shizuku permission is granted. */
+    val shizukuGranted: Boolean = false,
+    /** The owner's privileged-method preference: "auto", "su", or "shizuku". */
+    val privilegeMethodPref: String = "auto",
 )
 
 class UiActions(
@@ -154,6 +162,10 @@ class UiActions(
     val onLoadAltura: () -> Unit = {},
     /** Force the app to use a specific su/phh-su path; blank/trimmed-empty clears to auto-detect. */
     val onSetSuPath: (String) -> Unit = {},
+    /** Ask the Shizuku app for permission (shows the Shizuku grant prompt). */
+    val onRequestShizuku: () -> Unit = {},
+    /** Set the privileged-method preference: "auto", "su", or "shizuku". */
+    val onSetPrivilegeMethod: (String) -> Unit = {},
 )
 
 // Secondary ("drill-in") screens reached from the overflow or a Details affordance.
@@ -204,14 +216,14 @@ fun UpdaterContent(state: UiState, actions: UiActions) {
             title = { Text("Reboot to recovery?") },
             text = {
                 Text(
-                    if (state.suPath != null) "The phone restarts into the recovery now. Unsaved work is lost."
+                    if (state.privileged) "The phone restarts into the recovery now. Unsaved work is lost."
                     else "No root (su) was found, so the updater can't reboot for you. Turn the phone off, then hold Power + Volume Up to reach the recovery.",
                 )
             },
             confirmButton = {
-                if (state.suPath != null) HarmonyPill("Reboot", onClick = { showReboot = false; actions.onRebootRecovery() })
+                if (state.privileged) HarmonyPill("Reboot", onClick = { showReboot = false; actions.onRebootRecovery() })
             },
-            dismissButton = { HarmonyTextAction(if (state.suPath != null) "Cancel" else "OK", onClick = { showReboot = false }) },
+            dismissButton = { HarmonyTextAction(if (state.privileged) "Cancel" else "OK", onClick = { showReboot = false }) },
         )
     }
     if (showSuPath) {
@@ -405,16 +417,26 @@ private fun AdminPanel(state: UiState, actions: UiActions) {
                 "OS lane" to state.osLane.display,
                 "su path" to (state.suPath ?: "none"),
                 "su override" to (state.customSuPath ?: "auto-detect"),
+                "Shizuku" to state.shizukuStatus,
+                "Privileged method" to state.privilegeMethodPref,
                 "Pending build" to (state.pendingBuild ?: "—"),
                 "Installed build" to (state.system.installedBuild ?: "unknown"),
             )
             lines.forEach { (k, v) ->
                 Row { Text("$k: ", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall); Text(v, style = MaterialTheme.typography.bodySmall) }
             }
+            Text(
+                "Shizuku must be installed and started (as root for installs; ADB/shell is enough for reboot-to-recovery). A su in /data/local/tmp can't be used by apps (SELinux) — Shizuku or a rooted ROM is the way.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HarmonyTextAction("Set su path", onClick = { showSu = true })
-                HarmonyTextAction("Lock admin access", onClick = actions.onLockAdmin)
+                if (!state.shizukuGranted) HarmonyTextAction("Grant Shizuku", onClick = actions.onRequestShizuku)
+                HarmonyTextAction("Method: ${state.privilegeMethodPref}", onClick = {
+                    actions.onSetPrivilegeMethod(when (state.privilegeMethodPref) { "auto" -> "su"; "su" -> "shizuku"; else -> "auto" })
+                })
             }
+            HarmonyTextAction("Lock admin access", onClick = actions.onLockAdmin)
         }
     }
 }
@@ -634,7 +656,7 @@ private fun LocalStagedSection(saved: Saved, state: UiState, actions: UiActions)
         is InstallState.Failed -> { Notice(Icons.Outlined.WarningAmber, "Install didn't start", inst.message, error = true); HarmonyTextAction("OK", onClick = actions.onDismissInstall) }
         is InstallState.Queued -> { Notice(Icons.Outlined.WarningAmber, "Queued in the recovery", inst.message, error = true); HarmonyTextAction("OK", onClick = actions.onDismissInstall) }
         is InstallState.Info -> { Notice(Icons.Outlined.Info, "Done", inst.message); HarmonyTextAction("OK", onClick = actions.onDismissInstall) }
-        InstallState.Idle -> if (state.suPath != null) {
+        InstallState.Idle -> if (state.privileged) {
             HarmonyPill("Install (reboot to recovery)", onClick = { actions.onInstallLocalRoot(saved) })
         } else {
             Text("No root detected — install from the recovery with the steps above.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -902,7 +924,7 @@ private fun ColumnScope.ReadySection(offer: Offer, ready: DownloadState.Ready, s
             Notice(Icons.Outlined.Info, "Done", inst.message)
             HarmonyTextAction("OK", onClick = actions.onDismissInstall)
         }
-        InstallState.Idle -> if (state.suPath != null) {
+        InstallState.Idle -> if (state.privileged) {
             HarmonyPill("Install", onClick = { confirm = true })
         } else {
             Text("No root detected — install from recovery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

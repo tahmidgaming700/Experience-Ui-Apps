@@ -1080,7 +1080,7 @@ class WorkflowAndDocTest(unittest.TestCase):
         # plain build adds nothing. The EROFS build receives "${add[@]}".
         self.assertIn('if [[ "$SU" == true ]]; then', build)
         # su adds phh-su AND preinstalls the Harmony Updater (/system/app) via a second --add-manifest.
-        self.assertIn('add=(--add-manifest scripts/gsi/phh-su/manifest.json --add-manifest "$WORK/updater/updater-add.json" --system-date-utc-plus 1)', build)
+        self.assertIn('add=(--add-manifest scripts/gsi/phh-su/manifest.json --add-manifest "$WORK/updater/updater-add.json" --add-manifest "$WORK/bootanim/bootanim-add.json" --system-date-utc-plus 1)', build)
         self.assertIn("scripts/gsi/updater-app/make-add-manifest.py", build)
         self.assertIn('"${excl[@]}" "${add[@]}" --partition-bytes', build)
         self.assertNotIn("repack-gsi.py", self.text)

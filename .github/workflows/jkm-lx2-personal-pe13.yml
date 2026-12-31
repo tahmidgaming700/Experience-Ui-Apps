@@ -86,7 +86,7 @@ env:
   OTA_MANIFEST: pixel-experience-jkm-lx2.json
   # The su build also preinstalls the Harmony/EarthOS Updater from this published release (its APK
   # is one-off signed, so the SHA-256 is computed at build time, not pinned). Bump with the updater.
-  UPDATER_TAG: experience-updater-1.6
+  UPDATER_TAG: experience-updater-1.7
   WORK: /mnt/jkm-pe13
 
 jobs:
@@ -151,7 +151,14 @@ jobs:
             curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${UPDATER_TAG}/ExperienceUpdater-${UPDATER_TAG#experience-updater-}.apk" \
               -o "$WORK/updater/ExperienceUpdater.apk"
             python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$WORK/updater/ExperienceUpdater.apk" --out-dir "$WORK/updater"
-            add=(--add-manifest scripts/gsi/phh-su/manifest.json --add-manifest "$WORK/updater/updater-add.json" --system-date-utc-plus 1)
+            # EarthOS boot animation (our own orbit mark, glassy on near-black) at
+            # /system/product/media, where Android loads it ahead of the base's /system/media one.
+            # The GSI stays userdebug so `adb root` works; nothing here spoofs attestation.
+            sudo apt-get install -y -qq python3-pil >/dev/null
+            mkdir -p "$WORK/bootanim"
+            python3 -I scripts/gsi/make-earthos-bootanimation.py --out "$WORK/bootanim/bootanimation.zip" --size 1080
+            python3 -I scripts/gsi/earthos-extras/make-bootanim-manifest.py --zip "$WORK/bootanim/bootanimation.zip" --out-dir "$WORK/bootanim"
+            add=(--add-manifest scripts/gsi/phh-su/manifest.json --add-manifest "$WORK/updater/updater-add.json" --add-manifest "$WORK/bootanim/bootanim-add.json" --system-date-utc-plus 1)
           fi
           echo "ADD=${add[*]}" >> "$GITHUB_ENV"
           python3 -I scripts/gsi/pe-pure-base-manifest.py --profile pe13-pure --image "$WORK/pe.img" \

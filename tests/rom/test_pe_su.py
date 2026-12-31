@@ -46,7 +46,7 @@ class PeSuWiring(unittest.TestCase):
         # so plain builds never add su, and the EROFS build receives "${add[@]}".
         for name, path in self.cases.items():
             src = read(path)
-            self.assertIn('add=(--add-manifest scripts/gsi/phh-su/manifest.json --add-manifest "$WORK/updater/updater-add.json" --system-date-utc-plus 1)', src,
+            self.assertIn('add=(--add-manifest scripts/gsi/phh-su/manifest.json --add-manifest "$WORK/updater/updater-add.json" --add-manifest "$WORK/bootanim/bootanim-add.json" --system-date-utc-plus 1)', src,
                           f"{name}: no phh-su + updater --add-manifest in the EROFS build")
             self.assertIn('if [[ "$SU" == true ]]; then', src, f"{name}: su add not gated on $SU")
             self.assertIn('"${excl[@]}" "${add[@]}" --partition-bytes', src,
