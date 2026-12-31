@@ -1,0 +1,84 @@
+# Publishes the Altura OS Mobile OTA manifest (altura-mobile-jkm-lx2.json) to the permanent `ota`
+# release, so the Updater's "Switch to Altura OS Mobile" lane shows the published Phosh and Plasma
+# builds (read from the altura-mobile-2.0 release). The per-edition install zips already exist in
+# altura-mobile-2.0; this only (re)writes the small manifest asset, add-only (--clobber that one
+# asset), never touching the other OTA manifests.
+#
+# Push only registers the workflow and refreshes the manifest; it also runs on dispatch.
+name: Altura OTA manifest (jkm-lx2)
+
+on:
+  push:
+    paths:
+      - ".github/workflows/altura-ota-manifest.yml"
+      - "scripts/altura/make-altura-ota-manifest.py"
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: "Release holding the Altura Mobile edition zips"
+        type: string
+        default: altura-mobile-2.0
+      date:
+        description: "Build date shown in the manifest (YYYY-MM-DD)"
+        type: string
+        default: "2026-12-30"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ota-altura-mobile-jkm-lx2
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SRC_TAG: ${{ inputs.source_tag || 'altura-mobile-2.0' }}
+      BUILD_DATE: ${{ inputs.date || '2026-12-30' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Generate the Altura OTA manifest (real size + SHA-256 of each edition's installer)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$SRC_TAG"
+          mkdir -p work
+          for ed in phosh plasma; do
+            zip="AlturaOS-Mobile-Y9-2.0-$ed-install.zip"
+            curl -fL --retry 3 --retry-delay 5 -o "work/$ed.zip" "$base/$zip"
+            [[ -s "work/$ed.zip" ]] || { echo "::error::could not fetch $zip from $SRC_TAG"; exit 1; }
+          done
+          python3 scripts/altura/make-altura-ota-manifest.py \
+            --out altura-mobile-jkm-lx2.json --date "$BUILD_DATE" \
+            --phosh-version 2.0  --phosh-url  "$base/AlturaOS-Mobile-Y9-2.0-phosh-install.zip"  --phosh-file  work/phosh.zip \
+            --plasma-version 2.0 --plasma-url "$base/AlturaOS-Mobile-Y9-2.0-plasma-install.zip" --plasma-file work/plasma.zip
+          echo "--- manifest ---"; cat altura-mobile-jkm-lx2.json
+
+      - name: Publish to the ota release (add-only; leaves the other OTA manifests alone)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view ota -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || { echo "::error::the 'ota' release does not exist"; exit 1; }
+          gh release upload ota altura-mobile-jkm-lx2.json --clobber -R "$GITHUB_REPOSITORY"
+
+      - name: Verify it is live at the public URL the Updater uses
+        run: |
+          set -euo pipefail
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/ota/altura-mobile-jkm-lx2.json"
+          curl -fsSL "$url" -o live.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open("live.json"))
+          eds = d["editions"]
+          assert set(eds) == {"phosh", "plasma"}, eds
+          for k, e in eds.items():
+              assert e["url"].endswith(f"{k}-install.zip"), e
+              assert int(e.get("size") or 0) > 0 and len(e.get("sha256") or "") == 64, (k, e)
+          print("altura OTA manifest live:", {k: (e["version"], e["size"]) for k, e in eds.items()})
+          PY
