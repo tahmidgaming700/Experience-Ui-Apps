@@ -1,5 +1,10 @@
 package com.experience.updater.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,24 +25,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * A HarmonyOS-faithful "Software update" hero: a single matte grey sphere on a near-black
- * field, the current OS wordmark in a thin neutral grotesque with a short hairline accent,
- * a quiet version line, a colour-only status line, and (while downloading) one big thin
- * progress ring. All drawing is original — no third-party logo or wordmark. The accent is
- * the fixed [HarmonyBlue]; it never follows the wallpaper.
+ * field, our own EarthOS orbit logo, the OS wordmark in a thin neutral grotesque, a quiet
+ * version line, a colour-only status line, and (while downloading) one big thin progress
+ * ring. All drawing is original — no third-party logo or wordmark. The accent is the fixed
+ * [HarmonyBlue]; it never follows the wallpaper. Fits one screen, no scroll.
  */
 @Composable
 fun UpdateHero(
@@ -48,15 +55,17 @@ fun UpdateHero(
     statusEmphasis: Boolean = false,
     ringFraction: Float? = null,
     ringCenter: String? = null,
+    checking: Boolean = false,
     modifier: Modifier = Modifier.fillMaxWidth(),
 ) {
+    val downloading = ringFraction != null || ringCenter != null
     SphereBackdrop(modifier) {
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 48.dp),
+            Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 40.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            if (ringFraction != null || ringCenter != null) {
+            if (downloading) {
                 ProgressRing(ringFraction, Modifier.size(248.dp)) {
                     Text(
                         ringCenter ?: "",
@@ -67,10 +76,14 @@ fun UpdateHero(
                         color = Color.White,
                     )
                 }
-                Spacer(Modifier.height(36.dp))
+                Spacer(Modifier.height(32.dp))
+            } else {
+                // Our own EarthOS orbit mark; the orbit sweeps while checking.
+                EarthOsLogo(Modifier.size(104.dp), checking = checking)
+                Spacer(Modifier.height(26.dp))
             }
             OsWordmark(name, accent)
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
                 versionLine,
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = HeroSansFamily, letterSpacing = 0.1.sp),
@@ -92,38 +105,74 @@ fun UpdateHero(
     }
 }
 
-/** The OS name in a thin neutral sans; the [accent] token carries a short hairline underline. */
+/** The OS name in a thin neutral white sans. No underline — just the wordmark. */
 @Composable
-fun OsWordmark(name: String, accent: String) {
-    val base = if (name.endsWith(accent)) name.dropLast(accent.length) else name
-    val acc = if (name.endsWith(accent)) accent else ""
-    val style = MaterialTheme.typography.displayMedium.copy(
-        fontFamily = HeroSansFamily,
-        fontWeight = FontWeight.Light,
-        letterSpacing = 0.sp,
+fun OsWordmark(name: String, @Suppress("UNUSED_PARAMETER") accent: String = "") {
+    Text(
+        name,
+        style = MaterialTheme.typography.displayMedium.copy(
+            fontFamily = HeroSansFamily,
+            fontWeight = FontWeight.Light,
+            letterSpacing = 0.sp,
+        ),
+        color = Color.White,
+        textAlign = TextAlign.Center,
     )
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(base, modifier = Modifier.alignByBaseline(), style = style, color = Color.White)
-        if (acc.isNotEmpty()) {
-            Text(
-                acc,
-                modifier = Modifier.alignByBaseline().drawBehind {
-                    // A short thin hairline just below the baseline under the final glyphs,
-                    // not a full-pill highlighter.
-                    val h = 2.dp.toPx()
-                    val gap = 3.dp.toPx()
-                    val y = size.height - h
-                    val w = size.width * 0.85f
-                    drawRoundRect(
-                        color = HarmonyBlue,
-                        topLeft = Offset((size.width - w) / 2f, y + gap),
-                        size = Size(w, h),
-                        cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
-                    )
-                },
-                style = style,
-                color = Color.White,
-            )
+}
+
+/**
+ * The EarthOS mark: a blue earth sphere with a tilted orbit ring and a dot riding it. All
+ * original. When [checking], a bright highlight sweeps around the orbit (a ring moving
+ * through the earth) via an infinite transition; otherwise the dot rests at the orbit's edge.
+ */
+@Composable
+fun EarthOsLogo(modifier: Modifier = Modifier, checking: Boolean = false) {
+    val transition = rememberInfiniteTransition(label = "orbit")
+    val anim = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(animation = tween(durationMillis = 2600, easing = LinearEasing)),
+        label = "sweep",
+    )
+    val sweepStart = if (checking) anim.value else 0f
+    Canvas(modifier) {
+        val s = size.minDimension / 150f
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val sphereR = 40f * s
+        val ovTL = Offset(cx - 70f * s, cy - 27f * s)
+        val ovSize = Size(140f * s, 54f * s)
+
+        // Orbit ring behind the sphere (full faint ellipse), plus the moving bright sweep while checking.
+        rotate(-24f, pivot = Offset(cx, cy)) {
+            drawArc(HarmonyBlue.copy(alpha = 0.9f), 0f, 360f, false, ovTL, ovSize, style = Stroke(2.5f * s))
+            if (checking) {
+                drawArc(Color(0xFF8FB3FF), sweepStart, 70f, false, ovTL, ovSize, style = Stroke(3.4f * s, cap = StrokeCap.Round))
+            }
+        }
+        // Earth sphere: radial gradient, light from the upper-left.
+        drawCircle(
+            Brush.radialGradient(
+                0f to Color(0xFF5A8BFF),
+                0.55f to HarmonyBlue,
+                1f to Color(0xFF143A9E),
+                center = Offset(cx - 9.6f * s, cy - 12.8f * s),
+                radius = 60f * s,
+            ),
+            radius = sphereR,
+            center = Offset(cx, cy),
+        )
+        // Two faint latitude arcs as a continents hint.
+        val lat = Color(0xFFBCD0FF).copy(alpha = 0.5f)
+        drawArc(lat, 200f, 140f, false, Offset(cx - 28f * s, cy - 15f * s), Size(56f * s, 18f * s), style = Stroke(2.4f * s, cap = StrokeCap.Round))
+        drawArc(lat, 20f, 140f, false, Offset(cx - 28f * s, cy - 3f * s), Size(56f * s, 18f * s), style = Stroke(2.2f * s, cap = StrokeCap.Round))
+        // The dot riding the orbit (leading the sweep while checking, else at the orbit edge).
+        rotate(-24f, pivot = Offset(cx, cy)) {
+            val deg = if (checking) sweepStart + 70f else 0f
+            val a = Math.toRadians(deg.toDouble())
+            val dx = cx + 70f * s * cos(a).toFloat()
+            val dy = cy + 27f * s * sin(a).toFloat()
+            drawCircle(Color(0xFF8FB3FF), radius = 5f * s, center = Offset(dx, dy))
         }
     }
 }

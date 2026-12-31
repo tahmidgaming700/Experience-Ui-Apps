@@ -443,7 +443,7 @@ private fun EarthOsLane(state: UiState, actions: UiActions, padding: PaddingValu
         dl is DownloadState.Ready -> { ringFraction = null; ringCenter = null; status = "Ready to install"; emphasis = true }
         offer != null -> { ringFraction = null; ringCenter = null; status = "Update available"; emphasis = true }
         done?.result is CheckResult.UpToDate -> { ringFraction = null; ringCenter = null; status = "Your software is up to date"; emphasis = true }
-        checking -> { ringFraction = null; ringCenter = null; status = "Checking…"; emphasis = false }
+        checking -> { ringFraction = null; ringCenter = null; status = "Checking for updates"; emphasis = true }
         else -> { ringFraction = null; ringCenter = null; status = ""; emphasis = false }
     }
 
@@ -453,7 +453,7 @@ private fun EarthOsLane(state: UiState, actions: UiActions, padding: PaddingValu
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            UpdateHero("EarthOS", "OS", versionLine, status, emphasis, ringFraction, ringCenter, modifier = Modifier.fillMaxWidth().height(400.dp))
+            UpdateHero("EarthOS", "OS", versionLine, status, emphasis, ringFraction, ringCenter, checking = checking, modifier = Modifier.fillMaxWidth().height(400.dp))
             Spacer(Modifier.height(16.dp))
             if (!state.sdCard) {
                 Notice(Icons.Outlined.SdCard, "No microSD card", "Insert a microSD card before downloading.")
@@ -472,7 +472,7 @@ private fun EarthOsLane(state: UiState, actions: UiActions, padding: PaddingValu
             Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            UpdateHero("EarthOS", "OS", versionLine, status, emphasis, ringFraction, ringCenter, modifier = Modifier.fillMaxWidth().weight(1f))
+            UpdateHero("EarthOS", "OS", versionLine, status, emphasis, ringFraction, ringCenter, checking = checking, modifier = Modifier.fillMaxWidth().weight(1f))
             val r = done?.result
             if (r is CheckResult.NotPublished) {
                 Text(
