@@ -127,14 +127,18 @@ fun OsWordmark(name: String, @Suppress("UNUSED_PARAMETER") accent: String = "") 
  */
 @Composable
 fun EarthOsLogo(modifier: Modifier = Modifier, checking: Boolean = false) {
-    val transition = rememberInfiniteTransition(label = "orbit")
-    val anim = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(animation = tween(durationMillis = 2600, easing = LinearEasing)),
-        label = "sweep",
-    )
-    val sweepStart = if (checking) anim.value else 0f
+    // Only start the infinite orbit animation while checking; otherwise the logo is static, so
+    // a non-checking screen (and its screenshot render) settles to idle instead of animating forever.
+    val sweepStart = if (checking) {
+        rememberInfiniteTransition(label = "orbit").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(animation = tween(durationMillis = 2600, easing = LinearEasing)),
+            label = "sweep",
+        ).value
+    } else {
+        0f
+    }
     Canvas(modifier) {
         val s = size.minDimension / 150f
         val cx = size.width / 2f
