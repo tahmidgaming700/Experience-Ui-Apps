@@ -11,8 +11,8 @@
 # eRecovery, vbmeta, kernel/boot, userdata, cache, no microSD); it mounts vendor and the old
 # system read-only only; it formats, wipes or deletes nothing, writes no OpenRecoveryScript and
 # never reboots or changes a property; it flushes the buffers and reads the system back; it
-# checks the device (jkm, or only kirin710 with a warning and then exactly the repartitioned
-# JKM-LX2's system partition size, 22573744128 bytes) and the VNDK 28 vendor and says that data
+# checks the device (jkm, or only kirin710 with a warning and then exactly the stock
+# JKM-LX2's system partition size, 2508193792 bytes) and the VNDK 28 vendor and says that data
 # is kept; and the size and SHA-256 in it match the image, which matches the zip's pieces
 # system.img.000 ... (read in order by image_stream()). The zip holds only the installer, its
 # README, the build record and those pieces (no recovery.img).
@@ -76,9 +76,9 @@ read_line="$(grep -n 'GOT="$(head -c "$IMG_BYTES" "$SYS" | sha256sum' "$code" | 
 grep -q '\*jkm\*|\*JKM\*|\*Jackman\*|\*jackman\*|\*JACKMAN\*) ui_print "Device: $DEV" ;;' "$code" || fail "device check"
 grep -q '\*) abort "this zip is only for the Huawei Y9 2019' "$code" || fail "device refusal"
 # A recovery that reports only the chip (kirin710, as in TARGET_OTA_ASSERT_DEVICE) is accepted
-# with a warning, and then only with exactly the repartitioned JKM-LX2's system partition size,
+# with a warning, and then only with exactly the stock JKM-LX2's system partition size,
 # checked before the dry run and the write.
-grep -qx 'JKM_SYSTEM_BYTES=2508193792' "$code" || fail "JKM-LX2 (repartitioned) system partition size constant"
+grep -qx 'JKM_SYSTEM_BYTES=2508193792' "$code" || fail "JKM-LX2 (stock) system partition size constant"
 # The image is never written to a smaller partition (a 64-bit-safe comparison), and the pieces
 # are checked against the zip, both before the dry run.
 ge_line="$(grep -n '^bytes_ge "$SYS_BYTES" "$IMG_BYTES" || abort ' "$code" | cut -d: -f1)"
@@ -93,7 +93,7 @@ sz_line="$(grep -n 'SYS_BYTES="$(size_of "$SYS")"' "$code" | cut -d: -f1)"
 (( sz_line < soc_line && soc_line < dry_line )) || fail "order: system size read < kirin710 size check < dry run"
 [[ -n "$ge_line" && -n "$pieces_line" ]] || fail "no partition size or zip pieces check"
 (( sz_line < ge_line && ge_line < dry_line && pieces_line < dry_line )) || fail "order: size and pieces checks < dry run"
-grep -q 'repartitioned to 22573744128 bytes' "$code" || fail "repartitioned-phone notice"
+grep -q 'For the STOCK JKM-LX2 (no repartition)' "$code" || fail "stock-partition notice"
 # With only kirin710: another Huawei/Honor model code in the recovery's or the vendor's
 # properties stops it, before the dry run and the write.
 grep -qx 'other_model() {' "$code" || fail "kirin710: no other_model()"
@@ -119,8 +119,11 @@ grep -q 'choose Factory data reset (ERASES the phone)' "$code" || fail "bootloop
 
 # Size and checksum, and the zip's contents.
 sys_sha="$(sha256sum "$sys_img" | cut -d' ' -f1)"
-[[ "$(stat -c %s "$sys_img")" == "$part_bytes" ]] || fail "system.img is not $part_bytes bytes"
-grep -q "^IMG_BYTES=$part_bytes\$" "$code" || fail "IMG_BYTES"
+sys_bytes="$(stat -c %s "$sys_img")"
+# EROFS is compressed, so the image is SMALLER than the partition (unlike ext4 which filled it):
+# verify it FITS the stock partition, not that it equals the size.
+(( sys_bytes <= part_bytes )) || fail "system.img ($sys_bytes) is larger than the partition ($part_bytes)"
+grep -q "^IMG_BYTES=$sys_bytes\$" "$code" || fail "IMG_BYTES"
 grep -q "^IMG_SHA256=$sys_sha\$" "$code" || fail "IMG_SHA256"
 # The image is in the zip as pieces system.img.000, system.img.001, ... (the recovery's unzip
 # holds a whole entry in memory to pipe it): contiguous names, IMG_PARTS of them, each
@@ -132,13 +135,13 @@ n_pieces="$(grep -c . <<< "$pieces" || true)"
 grep -q "^IMG_PARTS=$n_pieces\$" "$code" || fail "IMG_PARTS is not the $n_pieces pieces in the zip"
 piece_bytes="$(sed -n 's/^IMG_PART_BYTES=\([0-9][0-9]*\)$/\1/p' "$code")"
 [[ -n "$piece_bytes" ]] && (( piece_bytes > 0 && piece_bytes <= 268435456 )) || fail "IMG_PART_BYTES"
-unzip -l "$zip" | awk -v n="$n_pieces" -v pb="$piece_bytes" -v total="$part_bytes" '
+unzip -l "$zip" | awk -v n="$n_pieces" -v pb="$piece_bytes" -v total="$sys_bytes" '
     $NF ~ /^system\.img\.[0-9][0-9][0-9]$/ { i = substr($NF, 12) + 0; sz[i] = $1 + 0 }
     END { for (i = 0; i < n; i++) { if (i < n - 1 && sz[i] != pb) exit 1; sum += sz[i] }; exit !(sum == total) }' \
-  || fail "system.img piece sizes (each $piece_bytes except the last, $part_bytes in all)"
+  || fail "system.img piece sizes (each $piece_bytes except the last, $sys_bytes in all)"
 # shellcheck disable=SC2086
 [[ "$(for p in $pieces; do unzip -p "$zip" "$p"; done | sha256sum | cut -d' ' -f1)" == "$sys_sha" ]] || fail "system.img pieces in the zip"
 entries="$(unzip -Z1 "$zip" | grep -v '^META-INF/\(MANIFEST.MF\|[A-Z0-9_-]*\.\(SF\|RSA\)\)$' | sort | tr '\n' ' ')"
 [[ "$entries" == "META-INF/com/google/android/update-binary META-INF/com/google/android/updater-script experience-README.txt experience-build-info.json $(tr '\n' ' ' <<< "$pieces")" ]] \
   || fail "unexpected zip entries: $entries"
-echo "installer OK: system $part_bytes bytes ($n_pieces pieces) sha256 $sys_sha; writes system only, keeps data, no reboot"
+echo "installer OK: system $sys_bytes bytes ($n_pieces pieces, partition $part_bytes) sha256 $sys_sha; writes system only, keeps data, no reboot"

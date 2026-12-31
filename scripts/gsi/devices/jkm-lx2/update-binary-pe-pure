@@ -6,20 +6,21 @@
 #
 # THIS ERASES THE WHOLE PHONE (internal storage, apps, accounts). The microSD card is not erased.
 #
-# ONLY FOR A REPARTITIONED JKM-LX2: the system image is the whole system partition of the
-# owner's JKM-LX2, repartitioned to 22,573,744,128 bytes (5,511,168 blocks of 4096). A stock
-# JKM-LX2 (2,508,193,792 bytes) cannot install it: the size check refuses it and nothing is
-# written. In the zip the image is IMG_PARTS pieces, system.img.000, system.img.001, ...
-# (IMG_PART_BYTES each, the last one shorter): the recovery's unzip (ziptool) holds a whole
-# entry in memory to pipe it out, so a 22 GB entry could never be streamed. Checking, writing
-# and reading back 22 GB take several minutes each.
+# FOR THE STOCK JKM-LX2 (no repartition): the system is built as EROFS (the compressed read-only
+# filesystem the stock EMUI 9.1 partition uses), so the image is well under the stock
+# 2,508,193,792-byte system partition and fits it directly. The size check refuses any phone whose
+# system partition is smaller than the image, and (when the recovery reports only the kirin710
+# chip) any partition that is not the stock JKM-LX2's 2,508,193,792 bytes; nothing is written. In
+# the zip the image is IMG_PARTS pieces, system.img.000, system.img.001, ... (IMG_PART_BYTES each,
+# the last one shorter): the recovery's unzip (ziptool) holds a whole entry in memory to pipe it
+# out, so the image is split into pieces no single entry is too large to stream.
 #
 # What it does, in this order:
 #   1. checks, before anything is written: TWRP reports the device jkm (JKM-LX*, Jackman), or
 #      only the chip kirin710 (then, with a warning: no other Huawei/Honor model code in the
 #      recovery's or the vendor's properties, the vendor's and the device tree's JKM name shown
-#      when there is one, and the system partition exactly the repartitioned JKM-LX2's
-#      22,573,744,128 bytes, which is not verified to be unique to it); the vendor is
+#      when there is one, and the system partition exactly the stock JKM-LX2's
+#      2,508,193,792 bytes, which is not verified to be unique to it); the vendor is
 #      the stock EMUI 9.1 vendor (VNDK 28, same rule and fallback as update-binary-2.0); the
 #      system and recovery_ramdisk partitions exist and are large enough; /cache can be mounted
 #      and written; both images in the zip have the expected size (system.img as its
@@ -147,9 +148,9 @@ ui_print " @TITLE@"
 ui_print " Huawei Y9 2019 (JKM-LX2) - personal build"
 ui_print "============================================"
 ui_print " "
-ui_print "Only for a JKM-LX2 whose system partition was"
-ui_print "repartitioned to 22573744128 bytes. A stock"
-ui_print "JKM-LX2 (2508193792 bytes) cannot install it."
+ui_print "For the STOCK JKM-LX2 (no repartition). The"
+ui_print "system is EROFS and fits the stock 2508193792-"
+ui_print "byte system partition."
 ui_print " "
 ui_print "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
 ui_print "!!  THIS ERASES THE WHOLE PHONE:          !!"
@@ -170,9 +171,9 @@ progress 0.05
 # (the recovery's TARGET_OTA_ASSERT_DEVICE also accepts it: some JKM-LX2 recoveries and GSIs
 # report just the SoC). With only kirin710: another Huawei/Honor model code in the recovery's or
 # the vendor's properties stops it; a JKM name in the vendor or the device tree confirms the
-# phone; and the vendor check and the exact system partition size of the owner's repartitioned
-# JKM-LX2 (JKM_SYSTEM_BYTES) must pass. That no other Kirin 710 phone has this system partition
-# size is NOT verified (it is the size the owner repartitioned to; stock is 2508193792).
+# phone; and the vendor check and the exact stock JKM-LX2 system partition size
+# (JKM_SYSTEM_BYTES) must pass. That no other Kirin 710 phone has this system partition
+# size is NOT verified (it is the stock JKM-LX2 system partition size, 2508193792).
 JKM_SYSTEM_BYTES=2508193792
 DEV="$(getprop ro.product.device 2>/dev/null) $(getprop ro.build.product 2>/dev/null) $(getprop ro.product.model 2>/dev/null)"
 SOC_ONLY=0
@@ -260,7 +261,7 @@ fi
 # or the vendor's properties stops here. A JKM name in either confirms the phone. The device tree
 # is only positive evidence (what this phone's kernel writes there is not known). With no JKM
 # name anywhere, the vendor check above and the exact system partition size below decide, and
-# that this size is unique to the JKM-LX2 is NOT verified (it is the owner's repartitioned size).
+# that this size is unique to the JKM-LX2 is NOT verified (it is the stock JKM-LX2 size).
 JKM_SEEN=0
 OTHER=""
 if [ "$SOC_ONLY" = 1 ]; then
@@ -283,7 +284,7 @@ if [ "$SOC_ONLY" = 1 ] && [ "$JKM_SEEN" = 1 ]; then
 elif [ "$SOC_ONLY" = 1 ]; then
     ui_print "!! Nothing on this phone names the JKM. Only"
     ui_print "!! the partition checks below decide. The"
-    ui_print "!! repartitioned system size is the owner's;"
+    ui_print "!! stock system partition size is checked;"
     ui_print "!! it is not known to be unique."
 fi
 
@@ -301,7 +302,7 @@ ui_print "System partition:   $SYS ($SYS_BYTES bytes)"
 ui_print "System image:       $IMG_BYTES bytes"
 ui_print "Recovery partition: $REC ($REC_PART_BYTES bytes)"
 ui_print "Recovery image:     $REC_BYTES bytes"
-bytes_ge "$SYS_BYTES" "$IMG_BYTES" || abort "the system partition ($SYS_BYTES bytes) is smaller than this $IMG_BYTES-byte image. This build is only for a JKM-LX2 whose system partition was repartitioned to 22573744128 bytes; a stock JKM-LX2 (2508193792 bytes) cannot install it. Nothing was written."
+bytes_ge "$SYS_BYTES" "$IMG_BYTES" || abort "the system partition ($SYS_BYTES bytes) is smaller than this $IMG_BYTES-byte image. This does not look like a JKM-LX2 with its stock system partition. Nothing was written."
 [ "$REC_PART_BYTES" -ge "$REC_BYTES" ] || abort "the recovery image is larger than recovery_ramdisk. Nothing was written."
 if [ "$SOC_ONLY" = 1 ] && [ "$SYS_BYTES" != "$JKM_SYSTEM_BYTES" ]; then
     abort "the recovery reports only 'kirin710' and the system partition is $SYS_BYTES bytes, not the JKM-LX2's $JKM_SYSTEM_BYTES: this does not look like a Huawei Y9 2019 (JKM-LX2). Nothing was written."
@@ -341,8 +342,8 @@ ui_print "Checking the recovery image inside the zip..."
 GOT="$(unzip -p "$ZIP" recovery.img | sha256sum | cut -d' ' -f1)"
 [ "$GOT" = "$REC_SHA256" ] || abort "recovery.img read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
 set_progress 0.02
-ui_print "Checking the 22 GB system image inside the zip"
-ui_print "(this takes several minutes)..."
+ui_print "Checking the system image inside the zip"
+ui_print "(this can take a minute)..."
 GOT="$(image_stream | sha256sum | cut -d' ' -f1)"
 [ "$GOT" = "$IMG_SHA256" ] || abort "system.img read from the zip does not match its SHA-256 (got '$GOT'). Re-download the zip. Nothing was written."
 ui_print "Both images OK. Writing now; do not turn the phone off."

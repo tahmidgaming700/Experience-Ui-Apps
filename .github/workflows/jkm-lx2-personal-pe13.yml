@@ -166,7 +166,9 @@ jobs:
           set -euo pipefail
           read -r -a excl <<< "$EXCLUDES"
           read -r -a add <<< "$ADD"
-          test "$(stat -c %s "$WORK/out/system.img")" = "$PARTITION_BYTES"
+          # EROFS is compressed, so it is SMALLER than the partition (unlike ext4 which filled it);
+          # verify it FITS the stock partition, not that it equals the size.
+          test "$(stat -c %s "$WORK/out/system.img")" -le "$PARTITION_BYTES" || { echo "::error::EROFS system.img is larger than the stock partition ($PARTITION_BYTES bytes)"; exit 1; }
           # erofsfuse (erofs-utils' own reader, which serves xattrs/SELinux labels) in the EMUI 9.1
           # legacy LZ4 layout the phone's 4.9 driver reads; the runner kernel cannot decode it.
           if ! sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"; then

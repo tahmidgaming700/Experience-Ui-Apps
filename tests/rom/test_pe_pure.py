@@ -15,7 +15,7 @@ The 1.x and 2.0 defaults are covered by test_gsi12.py and the other tests; this 
 checks that the new options stay opt-in.
 Run: python3 -m unittest discover -s tests/rom
 Set PE_PURE_REAL_ZIP=<zip> (with PE_PURE_REAL_SYS=<system.img> and PE_PURE_REAL_REC=<recovery.img>)
-to run the installer mock against a real built zip too (writes a 22 GB file).
+to run the installer mock against a real built zip too (writes the EROFS system image).
 """
 import hashlib
 import json
@@ -68,9 +68,9 @@ def file_sha(path):
 # The system image is in the zip as pieces system.img.000, ... (make-flashable-zip.py --split-mib;
 # 128 MiB in the workflows, 1 MiB here).
 PIECE_BYTES = 1 << 20
-# The repartitioned JKM-LX2 system partition, and the stock one these builds no longer fit.
-JKM_SYSTEM_BYTES = 22573744128
-STOCK_SYSTEM_BYTES = 2508193792
+# The STOCK JKM-LX2 system partition: the EROFS image fits it, so this is the size the installer
+# requires when the recovery reports only the kirin710 chip (no repartition).
+JKM_SYSTEM_BYTES = 2508193792
 
 
 def pieces(data, piece=PIECE_BYTES):
@@ -350,7 +350,7 @@ class InstallerMockRunTest(unittest.TestCase):
 
     def test_kirin710_only_recovery(self):
         # The owner's recovery reports only the chip (kirin710) and no JKM name: accepted with a
-        # warning, and then only with exactly the repartitioned JKM-LX2's system partition size and
+        # warning, and then only with exactly the stock JKM-LX2's system partition size and
         # no other Huawei/Honor model named (same rule as the PE 13 and PixelOS 14 installers).
         soc = {"ro.product.device": "kirin710", "ro.build.product": "kirin710", "ro.product.model": "kirin710"}
         jkm_size = {"MOCK_SIZE_system": str(JKM_SYSTEM_BYTES)}
@@ -380,7 +380,7 @@ class InstallerMockRunTest(unittest.TestCase):
         cases = {
             "kirin710, other system size": dict(env={"MOCK_SIZE_system": str(JKM_SYSTEM_BYTES + 4096)}),
             "kirin710, small system partition": dict(env={}),
-            "kirin710, stock JKM-LX2 size": dict(env={"MOCK_SIZE_system": str(STOCK_SYSTEM_BYTES)}),
+            "kirin710, repartitioned (non-stock) size": dict(env={"MOCK_SIZE_system": str(22573744128)}),
             "kirin710, vendor VNDK 29": dict(sb=dict(vendor_props="ro.vndk.version=29\n"), env=jkm_size),
             "kirin710 + JSN-L21": dict(props=dict(soc, **{"ro.product.model": "JSN-L21"}), env=jkm_size),
             "kirin710 + HWMAR device": dict(props=dict(soc, **{"ro.product.device": "HWMAR"}), env=jkm_size),
@@ -404,7 +404,7 @@ class InstallerMockRunTest(unittest.TestCase):
             "recovery not a boot image": self.make_zip("notboot.zip", rec_img=b"NOTANDRO" + self.rec_img[8:]),
         }
         # The system image's pieces: one missing, one extra, two swapped, one size wrong, the
-        # image as one big entry (what the recovery's unzip cannot pipe out at 22 GB).
+        # image as one big entry (which the recovery's unzip cannot pipe out in one piece).
         p = pieces(self.sys_img)
         zips["piece missing"] = self.make_zip("p-missing.zip", parts=p[:-1])
         zips["piece extra"] = self.make_zip("p-extra.zip", parts=p + [(f"system.img.{len(p):03d}", b"x")])
@@ -420,29 +420,28 @@ class InstallerMockRunTest(unittest.TestCase):
                 self.assertIn("Nothing was written", out)
                 self.assert_nothing_written(sb, before, calls)
 
-    def test_repartitioned_size_rules(self):
-        # The workflows' image is the whole repartitioned system partition (22573744128 bytes):
-        # a stock JKM-LX2 (2508193792) is refused before anything is written, and so is any
-        # smaller partition even where 32-bit shell arithmetic would wrap (5500000000 is
-        # 1205032704 mod 2^32, more than 22573744128 mod 2^32 = 1098907648).
-        big = self.make_zip("big.zip", sys_bytes=JKM_SYSTEM_BYTES)
-        for size in (STOCK_SYSTEM_BYTES, 5500000000, JKM_SYSTEM_BYTES - 4096):
+    def test_stock_size_rules(self):
+        # The EROFS image fits the STOCK JKM-LX2 system partition (2508193792 bytes). The installer
+        # refuses, before anything is written, any phone whose system partition is smaller than the
+        # image.
+        img = 2 * 1024 * 1024 * 1024   # ~2 GiB, a plausible EROFS image that still fits stock
+        z = self.make_zip("fit.zip", sys_bytes=img)
+        for size in (1 * 1024 * 1024 * 1024, img - 4096):
             with self.subTest(size):
                 sb = self.sandbox()
                 before = sb.digests()
-                rc, out, calls = sb.run(big, env={"MOCK_SIZE_system": str(size)})
+                rc, out, calls = sb.run(z, env={"MOCK_SIZE_system": str(size)})
                 self.assertEqual(rc, 1, out)
-                self.assertIn(f"the system partition ({size} bytes) is smaller than this {JKM_SYSTEM_BYTES}-byte image", out)
-                self.assertIn("a stock JKM-LX2 (2508193792 bytes) cannot install it. Nothing was written.", out)
+                self.assertIn(f"the system partition ({size} bytes) is smaller than this {img}-byte image", out)
+                self.assertIn("Nothing was written", out)
                 self.assert_nothing_written(sb, before, calls)
-        # The repartitioned size passes the size check; this test zip's pieces do not add up to
-        # the 22 GB the installer names, so it stops at the pieces check, nothing written.
+        # A partition at least the image size (e.g. the stock partition) passes the size check; this
+        # test zip's pieces do not add up to the image it names, so it stops at the pieces check.
         sb = self.sandbox()
         before = sb.digests()
-        rc, out, calls = sb.run(big, env={"MOCK_SIZE_system": str(JKM_SYSTEM_BYTES)})
+        rc, out, calls = sb.run(z, env={"MOCK_SIZE_system": str(JKM_SYSTEM_BYTES)})
         self.assertEqual(rc, 1, out)
         self.assertIn("the zip does not hold the", out)
-        self.assertIn("Only for a JKM-LX2 whose system partition was", out)
         self.assert_nothing_written(sb, before, calls)
 
     def test_missing_partition_aborts(self):
@@ -720,7 +719,7 @@ class ZipAndCheckTest(unittest.TestCase):
             "no dry run": good.replace('GOT="$(image_stream | sha256sum | cut -d\' \' -f1)"', 'GOT="$IMG_SHA256"'),
             "one big entry": good.replace('unzip -p "$ZIP" "system.img.$(printf \'%03d\' "$i")" || return 1',
                                           'unzip -p "$ZIP" system.img || return 1'),
-            "no repartition notice": good.replace("repartitioned to 22573744128 bytes", "repartitioned"),
+            "no stock-partition notice": good.replace("For the STOCK JKM-LX2 (no repartition)", "For a JKM-LX2"),
             "kirin710 without exact size": good.replace(
                 'if [ "$SOC_ONLY" = 1 ] && [ "$SYS_BYTES" != "$JKM_SYSTEM_BYTES" ]; then', 'if false; then'),
             "kirin710 without other-model check": good.replace(
@@ -1069,21 +1068,27 @@ class WorkflowAndDocTest(unittest.TestCase):
         self.assertIn("ExperienceUpdate-jkm-lx2-pe12.1-personal", self.wf["env"]["NAME"])
 
     def test_build_steps(self):
-        fit = self.step("build", "Fit to the JKM-LX2 system partition (pure base, nothing added)")["run"]
-        self.assertIn("--pure-base", fit)
-        self.assertIn('--min-free-mb "$MIN_FREE_MB"', fit)
-        self.assertNotIn("--ota-manifest-url", fit)
-        # phh-su is added only on an su build (the step is gated on inputs.su); a plain build
-        # adds nothing. The step runs after the pure image is verified.
-        su_step = self.step("build", "Add phh su (root)")
-        self.assertEqual(su_step.get("if"), "${{ inputs.su }}")
-        self.assertIn("add-phh-su.py apply --image", su_step["run"])
-        self.assertIn("add-phh-su.py verify --image", su_step["run"])
+        # The system is built as EROFS (the compressed read-only fs the stock EMUI 9.1 partition
+        # uses), so the pure PE 12.1 base fits the STOCK 2.5 GB partition with no repartition.
+        build = self.step("build", "Build the EROFS system image (pure base, only the listed removals; with su, plus phh su)")["run"]
+        self.assertIn("pe-pure-base-manifest.py --profile pe12-pure", build)
+        self.assertIn("make-erofs-system.py build", build)
+        self.assertIn('--partition-bytes "$PARTITION_BYTES" --min-free-mb "$MIN_FREE_MB"', build)
+        self.assertIn("remove-pe-pure.txt", build)
+        self.assertNotIn("--ota-manifest-url", build)
+        # phh-su is added only on an su build (gated on $SU), injected into the EROFS content; a
+        # plain build adds nothing. The EROFS build receives "${add[@]}".
+        self.assertIn('if [[ "$SU" == true ]]; then', build)
+        self.assertIn("add=(--add-manifest scripts/gsi/phh-su/manifest.json --system-date-utc-plus 1)", build)
+        self.assertIn('"${excl[@]}" "${add[@]}" --partition-bytes', build)
         self.assertNotIn("repack-gsi.py", self.text)
+        # Static checks: the EROFS image FITS the stock partition (<=, not ==), and compare confirms
+        # it is identical to the base except the removals (and, on su, exactly the su additions).
         chk = self.step("build", "Static image checks (identical to the base except the removals)")["run"]
-        self.assertIn("--base-profile pe12-pure", chk)
-        self.assertIn('--base-image "$WORK/pe.img"', chk)
-        self.assertIn("e2fsck -fn", chk)
+        self.assertIn('test "$(stat -c %s "$WORK/out/system.img")" -le "$PARTITION_BYTES"', chk)
+        self.assertIn("make-erofs-system.py compare", chk)
+        self.assertIn('"${excl[@]}" "${add[@]}" --expect-release 12 --expect-sdk 32', chk)
+        self.assertIn("erofsfuse", chk)
         rec = self.step("build", "New recovery (released ExperienceTWRP, restyled by make-stock-style.sh)")["run"]
         self.assertIn("sha256sum -c -", rec)
         self.assertIn('bash scripts/twrp/make-stock-style.sh "$WORK/twrp/$TWRP_IMG" "$WORK/recovery.img"', rec)
@@ -1141,7 +1146,9 @@ class WorkflowAndDocTest(unittest.TestCase):
         self.assertNotIn("--boot-tested", code)
         self.assertNotIn("--allow-older", code)
         self.assertIn("another build changed", run)
-        self.assertIn("repartitioned to 22,573,744,128 bytes", run)
+        # The zip installs on the STOCK partition as EROFS (no repartition); the changelog says so.
+        self.assertIn("stock JKM-LX2 system partition (2,508,193,792 bytes)", run)
+        self.assertIn("no repartition is needed because the system is built as EROFS", run)
         up = self.step("pe-manifest", "Upload pixel-experience-jkm-lx2.json to the ota release and check it end to end")
         self.assertIn('publish-ota.sh "$OTA_MANIFEST" "$PE_BN" "$TAG"', up["run"])
         self.assertEqual(up["if"], "${{ env.PE_SKIP != '1' }}")
