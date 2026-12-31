@@ -17,6 +17,11 @@ Nothing here executes firmware code: files are only parsed and hashed.
       header layout, size vs. the recovery_ramdisk partition, ramdisk contents (TWRP, theme,
       init, fstab entries that must resolve to JKM partitions). Exits non-zero on failure.
 
+  jkm_stock.py erecovery OUT_DIR [--zip LOCAL_ZIP]
+      Extract and verify the stock eRecovery ("internet recovery") images
+      (ERECOVERY_RAMDIS.img, ERECOVERY_VENDOR.img, ERECOVERY_VBMETA.img) from the same package,
+      for restoring Huawei eRecovery to the erecovery_* partitions (docs/recovery/jkm-lx2.md).
+
   jkm_stock.py gpt PTABLE_IMG     print the partition table
 """
 import gzip
@@ -40,6 +45,14 @@ PINS = {
     "RECOVERY_RAMDISK": "0d50aafaab5272b9970fcd6458a5459e03528e479905d8a179cdbec97fd92cc9",
     "RECOVERY_VENDOR": "90026949fc7bef8ef661888ce0513071b891c8fbcf1d91836e457ad55d501733",
     "libc_secshared.so": "e2760ae352fc91041254b20f1e8b9e7ac66bbfb8de43e03149e06a7b46c3e218",
+}
+# eRecovery ("internet recovery") items of the SAME package, for restoring Huawei's eRecovery to
+# the erecovery_* partitions (docs/recovery/jkm-lx2.md). On this firmware the eRecovery ramdisk and
+# vendor are byte-identical to the main RECOVERY_* images above; the eRecovery vbmeta differs.
+ERECOVERY_PINS = {
+    "ERECOVERY_RAMDIS": "0d50aafaab5272b9970fcd6458a5459e03528e479905d8a179cdbec97fd92cc9",
+    "ERECOVERY_VENDOR": "90026949fc7bef8ef661888ce0513071b891c8fbcf1d91836e457ad55d501733",
+    "ERECOVERY_VBMETA": "a2c8bdfc92032d4275c06a1bff409bfea47d73e1fa87f18ff3a63189b292793b",
 }
 SECSHARED_PATH = "system/lib64/libc_secshared.so"   # inside the stock recovery ramdisk
 UA = "Mozilla/5.0 (X11; Linux x86_64) firmware-fetch"
@@ -371,6 +384,42 @@ def cmd_fetch(out, local_zip=None):
     print(f"recovery_ramdisk partition: {rp} bytes; stock header: base {h['base']} page {h['page_size']}")
 
 
+def cmd_erecovery(out, local_zip=None):
+    """Extract and verify the stock eRecovery images (erecovery_ramdisk / erecovery_vendor / vbmeta).
+
+    Nothing is flashed: the items are only streamed out of the official package, checked against the
+    pins above and written to OUT_DIR, alongside the matching erecovery_* partition sizes from the GPT.
+    """
+    os.makedirs(out, exist_ok=True)
+    src = Local(local_zip) if local_zip else Http(URL)
+    size = src.size()
+    if size != ZIP_SIZE:
+        die(f"package size {size} != expected {ZIP_SIZE}")
+    ents = zip_entries(src, size)
+    for need in ("ptable.img", "UPDATE.APP"):
+        if need not in ents:
+            die(f"{need} missing from the package (members: {sorted(ents)[:20]})")
+    pt = read_member(src, ents["ptable.img"])
+    if sha256(pt) != PINS["ptable.img"]:
+        die("ptable.img sha256 mismatch")
+    parts = parse_gpt(pt)
+
+    e = ents["UPDATE.APP"]
+    print(f"UPDATE.APP: streaming its head for the eRecovery items")
+    rd = Inflate(src.stream(member_data_offset(src, e), e["csize"]), e["method"])
+    items = update_app_items(rd, set(ERECOVERY_PINS))
+    for name, data in items.items():
+        if sha256(data) != ERECOVERY_PINS[name]:
+            die(f"{name} sha256 mismatch: {sha256(data)}")
+        open(os.path.join(out, name + ".img"), "wb").write(data)
+        print(f"{name} ok ({len(data)} bytes)")
+    for part, item in (("erecovery_ramdisk", "ERECOVERY_RAMDIS"), ("erecovery_vendor", "ERECOVERY_VENDOR")):
+        ps = part_size(parts, part)
+        print(f"{part} partition: {ps} bytes  <- fastboot flash {part} {item}.img")
+    print("Back up the current partitions first. Do NOT flash ERECOVERY_VBMETA unless you know you "
+          "need it: a mismatched vbmeta can stop recovery from booting (docs/recovery/jkm-lx2.md).")
+
+
 def part_size(parts, name):
     for p in parts:
         if p["name"] in (name, name + "_a"):
@@ -549,6 +598,8 @@ def main(a):
         sys.exit(__doc__)
     if a[0] == "fetch" and len(a) in (2, 4):
         return cmd_fetch(a[1], a[3] if len(a) == 4 and a[2] == "--zip" else None)
+    if a[0] == "erecovery" and len(a) in (2, 4):
+        return cmd_erecovery(a[1], a[3] if len(a) == 4 and a[2] == "--zip" else None)
     if a[0] == "gpt" and len(a) == 2:
         return cmd_gpt(a[1])
     if a[0] == "check" and len(a) >= 3:

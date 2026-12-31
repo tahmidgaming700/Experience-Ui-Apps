@@ -83,6 +83,38 @@ microSD card or PC).
 (or `fastboot flash recovery_ramdisk RECOVERY_RAMDISK.img` with the image from the official
 package of your build number).
 
+## Restore stock eRecovery ("internet recovery")
+
+eRecovery is Huawei's rescue mode that downloads a stock build over Wi-Fi; it lives on its own
+`erecovery_ramdisk` partition, separate from `recovery_ramdisk`. To put the genuine stock
+eRecovery back (for example after something else was flashed there), use the image **from the
+official package of your exact build number** — never another phone's. For 9.1.0.373:
+
+    python3 scripts/twrp/jkm_stock.py erecovery out/        # writes & verifies ERECOVERY_*.img
+
+Needs an **unlocked bootloader**. An ordinary APK (the repo's DD Flasher included) cannot write
+this partition without root; use fastboot from a PC, or dd from a rooted shell.
+
+1. Back up the current partition first (rooted shell, or TWRP > Backup > eRecovery Ramdisk):
+
+       dd if=/dev/block/bootdevice/by-name/erecovery_ramdisk of=/sdcard/erecovery_ramdisk-stock.img
+
+   (try `erecovery_ramdisk_a` if the plain name is absent; copy it off the phone).
+2. `adb reboot bootloader` (or power off, hold **Volume Down**, plug in USB).
+3. Flash **only** the eRecovery ramdisk:
+
+       fastboot flash erecovery_ramdisk ERECOVERY_RAMDIS.img
+
+   The stock `erecovery_vendor` is byte-identical to `recovery_vendor` on this firmware; restore
+   it the same way only if it too was changed. Do **not** flash `erecovery_vbmeta` unless you know
+   you need it — a mismatched vbmeta can stop eRecovery from booting.
+4. `fastboot reboot`. Boot eRecovery with **Power + Volume Up** while charging.
+
+Note: Huawei has largely retired the eRecovery download servers for this model, so "Download
+latest version and recovery" may still fail with *Getting package info failed* even with stock
+eRecovery in place. To actually reinstall stock EMUI, the dload (three-button, `UPDATE.APP` on a
+microSD card) route is more reliable than eRecovery.
+
 ## What to expect (and what is not known)
 
 - **Screen/touch: unknown.** The display uses the stock kernel; touch is Huawei THP and needs
