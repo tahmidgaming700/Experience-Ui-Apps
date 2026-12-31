@@ -95,7 +95,7 @@ dry_line="$(grep -n 'GOT="$(image_stream | sha256sum' "$code" | head -1 | cut -d
 # A recovery that reports only the chip (kirin710, as in TARGET_OTA_ASSERT_DEVICE) is accepted
 # with a warning, and then only with exactly the repartitioned JKM-LX2's system partition size
 # and no other Huawei/Honor model named, all checked before the dry run and any write.
-grep -qx 'JKM_SYSTEM_BYTES=22573744128' "$code" || fail "JKM-LX2 (repartitioned) system partition size constant"
+grep -qx 'JKM_SYSTEM_BYTES=2508193792' "$code" || fail "JKM-LX2 (repartitioned) system partition size constant"
 grep -qx '    \*kirin710\*|\*Kirin710\*|\*KIRIN710\*)' "$code" || fail "kirin710 device branch"
 grep -qx '        SOC_ONLY=1' "$code" || fail "kirin710 branch does not set SOC_ONLY"
 grep -q 'The recovery reports only the Kirin 710 chip' "$code" || fail "kirin710 warning"

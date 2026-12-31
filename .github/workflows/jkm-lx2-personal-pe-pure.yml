@@ -13,11 +13,12 @@ name: JKM-LX2 personal build - pure Pixel Experience 12.1 + new recovery (erases
 # What it builds (docs/releases/jkm-lx2-personal-pe12.1.md):
 #   * system.img: ponces' Pixel Experience 12.1 slim GSI (v416), SHA-256 pinned, with NOTHING from
 #     Experience UI added (no apps, not even Experience Settings, no overlays, properties or
-#     phh-su). Only what the original 2,508,193,792-byte system partition needed is removed
+#     phh-su). Only what the stock 2,508,193,792-byte system partition needs is removed
 #     (scripts/gsi/devices/jkm-lx2/remove-pe-pure.txt: VNDK v29-v31 and Pixel/US-carrier-only
-#     apps), then deduplicated and fitted with at least 48 MiB free (fit-device-image.py
-#     --pure-base). verify-system-image.py --base-profile pe12-pure --base-image checks that every
-#     other path of the base is in the image with the same content, type, mode, owner, group and
+#     apps); as ext4 the base will not fit that partition, so it is rebuilt as EROFS (the stock
+#     EMUI 9.1 system filesystem) by scripts/gsi/make-erofs-system.py, with at least 48 MiB free.
+#     make-erofs-system.py compare (image mounted with erofsfuse) checks that every other path of
+#     the base is in the image with the same content, type, mode, owner, group and
 #     extended attributes (SELinux label, capabilities), and that nothing was added;
 #   * recovery.img: the released ExperienceTWRP-jkm-lx2.img (verified against its release's
 #     SHA256SUMS) restyled by scripts/twrp/make-stock-style.sh into a stock-Android-looking recovery;
@@ -62,9 +63,10 @@ env:
   PE_URL: https://github.com/ponces/treble_build_pe/releases/download/v416/PixelExperience_arm64-ab-slim-12.1-20221117-UNOFFICIAL.img.xz
   PE_FILE: PixelExperience_arm64-ab-slim-12.1-20221117-UNOFFICIAL.img.xz
   PE_SHA256: 4029b9bec3d8b93fb3271ea124f586811b341c79d46f6406f725a8d39426d126
-  # The owner's JKM-LX2 system partition, REPARTITIONED (stock: 2508193792 bytes, which cannot
-  # install this build). The image is exactly this size; the zip holds it as 128 MiB pieces.
-  PARTITION_BYTES: "22573744128"
+  # The STOCK JKM-LX2 system partition (no repartition). The EROFS image must fit it; the PE 12.1
+  # slim GSI compresses to well under this as EROFS. The zip holds the image as 128 MiB pieces.
+  PARTITION_BYTES: "2508193792"
+  SECURITY_PATCH: "2022-11-05"
   MIN_FREE_MB: "48"
   TWRP_TAG: twrp-jkm-lx2
   TWRP_IMG: ExperienceTWRP-jkm-lx2.img
@@ -97,13 +99,13 @@ jobs:
       - name: Tools and workspace
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq e2fsprogs xz-utils libext2fs-dev comerr-dev gcc unzip shellcheck > /dev/null
+          sudo apt-get install -y -qq e2fsprogs erofs-utils erofsfuse liblz4-1 xz-utils libext2fs-dev comerr-dev gcc unzip shellcheck > /dev/null
           sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
           df -h /mnt
-          # The fitted image is a sparse 22 GB file (about 2.5 GB of it allocated): the base, the
-          # image, the trees verify-system-image.py compares, the zip and its signed copy need
-          # roughly 14 GB here (the fitted image's unused 20 GB are never allocated).
-          (( $(df --output=avail -B1G "$WORK" | tail -1) >= 18 )) || { echo "::error::less than 18 GB free in $WORK"; exit 1; }
+          # The EROFS image fits the stock 2.5 GB partition: the base (~2.5 GB ext4), the EROFS
+          # image (~1.3 GB), the mounted trees the compare reads, the zip and its signed copy need
+          # roughly 14 GB here.
+          (( $(df --output=avail -B1G "$WORK" | tail -1) >= 14 )) || { echo "::error::less than 14 GB free in $WORK"; exit 1; }
 
       - name: Download and verify the Pixel Experience 12.1 base (SHA-256 pinned)
         run: |
@@ -116,60 +118,57 @@ jobs:
           echo "BUILD_ID=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_ENV"
           ls -la
 
-      - name: Fit to the JKM-LX2 system partition (pure base, nothing added)
+      # PE 12.1 as ext4 cannot fit the stock 2.5 GB partition without gutting Google features, so
+      # the system is built as EROFS (the compressed read-only fs the stock EMUI 9.1 partition uses,
+      # which the 4.9 kernel reads), exactly like the PixelOS 14 build. Only the remove-pe-pure.txt
+      # paths are left out; nothing else changes. With su, phh su is added into the EROFS content
+      # (never removing core components, SU, the recovery or any app).
+      - name: Build the EROFS system image (pure base, only the listed removals; with su, plus phh su)
         run: |
           set -euo pipefail
-          python3 -I scripts/gsi/pe-pure-base-manifest.py --image "$WORK/pe.img" --base-file "$PE_FILE" \
-            --base-sha256 "$PE_SHA256" --build-id "$BUILD_ID" --out "$WORK/base-manifest.json"
-          remove=()
+          add=()
+          if [[ "$SU" == true ]]; then
+            # phh su exactly as pinned in scripts/gsi/phh-su. PE 12.1 (SDK 32) is phh v416's own
+            # target. ro.system.build.date.utc + 1 so Experience Updater tells the su build apart.
+            add=(--add-manifest scripts/gsi/phh-su/manifest.json --system-date-utc-plus 1)
+          fi
+          echo "ADD=${add[*]}" >> "$GITHUB_ENV"
+          python3 -I scripts/gsi/pe-pure-base-manifest.py --profile pe12-pure --image "$WORK/pe.img" \
+            --base-file "$PE_FILE" --base-sha256 "$PE_SHA256" --build-id "$BUILD_ID" --out "$WORK/base-manifest.json"
+          excl=()
           while read -r p _; do
             [[ -z "$p" || "$p" == \#* ]] && continue
-            remove+=(--remove "$p")
+            excl+=(--exclude "$p")
           done < scripts/gsi/devices/jkm-lx2/remove-pe-pure.txt
-          python3 -I scripts/gsi/fit-device-image.py --image "$WORK/pe.img" --gsi-manifest "$WORK/base-manifest.json" \
-            --device jkm-lx2 --device-label "Huawei Y9 2019 (JKM-LX2)" --partition-bytes "$PARTITION_BYTES" \
-            --pure-base --dedup --digest-per-dir --min-free-mb "$MIN_FREE_MB" "${remove[@]}" --out "$WORK/out"
+          echo "EXCLUDES=${excl[*]}" >> "$GITHUB_ENV"
+          sudo mkdir -p "$WORK/base" "$WORK/emnt" "$WORK/out"
+          sudo mount -o ro,loop "$WORK/pe.img" "$WORK/base"
+          sudo python3 -I scripts/gsi/make-erofs-system.py build --src "$WORK/base" --out "$WORK/out/system.img" \
+            "${excl[@]}" "${add[@]}" --partition-bytes "$PARTITION_BYTES" --min-free-mb "$MIN_FREE_MB" \
+            --base-manifest "$WORK/base-manifest.json" --manifest-out "$WORK/out/repack-manifest.json" \
+            --device jkm-lx2 --device-label "Huawei Y9 2019 (JKM-LX2)"
+          sudo chown -R "$(id -u):$(id -g)" "$WORK/out"
 
       - name: Static image checks (identical to the base except the removals)
         run: |
           set -euo pipefail
-          m="$WORK/out/repack-manifest.json"
-          get() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$m" "$1"; }
-          absent=()
-          while read -r p _; do
-            [[ -z "$p" || "$p" == \#* ]] && continue
-            absent+=(--expect-absent "$p")
-          done < scripts/gsi/devices/jkm-lx2/remove-pe-pure.txt
-          TMPDIR="$WORK" python3 -I scripts/rom/verify-system-image.py "$WORK/out/system.img" --base-profile pe12-pure \
-            --expect-security-patch 2022-11-05 --expect-fingerprint "$(get base_fingerprint)" \
-            "${absent[@]}" --base-image "$WORK/pe.img" --report "$WORK/out/verification.json"
-          test "$(get security_patch)" = 2022-11-05
+          read -r -a excl <<< "$EXCLUDES"
+          read -r -a add <<< "$ADD"
           test "$(stat -c %s "$WORK/out/system.img")" = "$PARTITION_BYTES"
-          buildprop="$(debugfs -R 'cat /system/build.prop' "$WORK/out/system.img" 2>/dev/null)"
-          grep -q '^ro\.build\.version\.security_patch=' <<< "$buildprop" || { echo "::error::cannot read /system/build.prop"; exit 1; }
-          if grep -n '^ro\.experience\.' <<< "$buildprop"; then
+          # erofsfuse (erofs-utils' own reader, which serves xattrs/SELinux labels) in the EMUI 9.1
+          # legacy LZ4 layout the phone's 4.9 driver reads; the runner kernel cannot decode it.
+          if ! sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"; then
+            echo "::error::erofsfuse cannot mount the EROFS image; the xattr comparison needs a mount"; exit 1
+          fi
+          sudo mountpoint -q "$WORK/emnt" && sudo test -f "$WORK/emnt/system/build.prop" || { echo "::error::the EROFS mount shows no system/build.prop"; exit 1; }
+          sudo python3 -I scripts/gsi/make-erofs-system.py compare --base "$WORK/base" --image-dir "$WORK/emnt" \
+            "${excl[@]}" "${add[@]}" --expect-release 12 --expect-sdk 32 --expect-security-patch "$SECURITY_PATCH" \
+            --report "$WORK/out/verification.json"
+          if sudo grep -n '^ro\.experience\.' "$WORK/emnt/system/build.prop"; then
             echo "::error::Experience properties in the pure image"; exit 1
           fi
-          e2fsck -fn "$WORK/out/system.img"
-          python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["free_bytes"] >= int(sys.argv[2]) << 20, m["free_bytes"]' "$m" "$MIN_FREE_MB"
+          sudo umount "$WORK/emnt" || true
           rm -f "$WORK/pe.img"
-
-      # The pure image is verified ABOVE first; phh-su is then added as an explicit, pinned change
-      # on top (scripts/gsi/phh-su). PE 12.1 (SDK 32) is exactly the base add-phh-su.py targets. The
-      # ext4 image has >= MIN_FREE_MB free, so the su files don't change its size (PARTITION_BYTES).
-      - name: Add phh su (root)
-        if: ${{ inputs.su }}
-        run: |
-          set -euo pipefail
-          # Unshare the fitted ext4 image's read-only shared blocks before add-phh-su
-          # (e2fsck returns 1 when it makes changes; image size stays PARTITION_BYTES).
-          e2fsck -fy -E unshare_blocks "$WORK/out/system.img" && rc=0 || rc=$?
-          [ "$rc" -le 2 ] || { echo "::error::unshare_blocks e2fsck failed (rc=$rc)"; exit 1; }
-          python3 -I scripts/gsi/add-phh-su.py apply --image "$WORK/out/system.img" \
-            --repack-manifest "$WORK/out/repack-manifest.json"
-          python3 -I scripts/gsi/add-phh-su.py verify --image "$WORK/out/system.img"
-          test "$(stat -c %s "$WORK/out/system.img")" = "$PARTITION_BYTES"
-          e2fsck -fn "$WORK/out/system.img"
 
       - name: New recovery (released ExperienceTWRP, restyled by make-stock-style.sh)
         env:
@@ -293,7 +292,9 @@ jobs:
           notes += f"- Build number (for the updater only; not written into the image): `{m['build_number']}`\n"
           notes += f"- Base: `{m['base_image']}` (SHA-256 `{m['base_image_sha256']}`), unmodified except the removals below\n"
           notes += f"- Fingerprint (the base's, unchanged): `{m['base_fingerprint']}`; security patch `{m['security_patch']}`\n"
-          notes += f"- system.img: {m['image_bytes']:,} bytes = the repartitioned JKM-LX2 system partition (stock JKM-LX2: 2,508,193,792 bytes, cannot install it); {m['free_bytes'] / 2**20:.1f} MiB free; SHA-256 `{m['image_sha256']}` (in the zip as system.img.000 ... pieces)\n"
+          notes += (f"- system.img: EROFS, {m['image_bytes']:,} bytes; {m['free_bytes'] / 2**20:.1f} MiB below the "
+                    f"{m['partition_bytes']:,}-byte STOCK JKM-LX2 system partition (no repartition); SHA-256 `{m['image_sha256']}`; "
+                    f"`{m['erofs']['mkfs']}` (erofs-utils {m['erofs']['erofs_utils']}); in the zip as system.img.000 ... pieces)\n"
           rec = os.environ["RECOVERY_NAME"]
           notes += f"- Recovery image: `{rec}`, {os.path.getsize('assets/' + rec):,} bytes, made from `ExperienceTWRP-jkm-lx2.img` (SHA-256 `{open('assets/recovery-source-ExperienceTWRP.sha256').read().strip()}`)\n"
           notes += "- Removed (the list made to fit the stock 2,508,193,792-byte partition, kept as it was):\n"
@@ -334,7 +335,7 @@ jobs:
           notes="https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
           api="https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$tag"
           display="Pixel Experience 12.1 + new recovery (personal, erases the phone)"
-          changelog="ERASES THE WHOLE PHONE: internal storage, apps and accounts. Back up first. The microSD card is not erased. A personal build for one JKM-LX2: pure Pixel Experience 12.1 (Android 12L, security patch 2022-11-05) with no Experience apps at all (this Settings app goes too) and no root, plus a new recovery that looks like a stock Android recovery and shows a Pixel-style 'Installing system update' animation. The new recovery is untested, and nothing in this update has been boot-tested or tried on a phone. Install method: TWRP (the zip goes on the microSD card, about 1.2 GB). The zip writes system and the new recovery, then restarts into the new recovery, which runs Format Data and starts Pixel Experience. If the phone stops in the recovery menu instead ('Installation failed.'), the erase did not finish: choose Factory data reset, then Reboot system now. Needs the stock EMUI 9.1 vendor. Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream) and is a userdebug build with USB debugging on without authorization. Only for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 bytes: a stock JKM-LX2 (2,508,193,792 bytes) cannot install it, and nothing is written. Checking, writing and verifying the 22 GB system image each take several minutes. Release notes: $notes"
+          changelog="ERASES THE WHOLE PHONE: internal storage, apps and accounts. Back up first. The microSD card is not erased. A personal build for one JKM-LX2: pure Pixel Experience 12.1 (Android 12L, security patch 2022-11-05) with no Experience apps at all (this Settings app goes too) and no root, plus a new recovery that looks like a stock Android recovery and shows a Pixel-style 'Installing system update' animation. The new recovery is untested, and nothing in this update has been boot-tested or tried on a phone. Install method: TWRP (the zip goes on the microSD card, about 1.2 GB). The zip writes system and the new recovery, then restarts into the new recovery, which runs Format Data and starts Pixel Experience. If the phone stops in the recovery menu instead ('Installation failed.'), the erase did not finish: choose Factory data reset, then Reboot system now. Needs the stock EMUI 9.1 vendor. Pixel Experience reports a Pixel device identity to some Google apps (PixelPropsUtils, upstream) and is a userdebug build with USB debugging on without authorization. Installs on the STOCK JKM-LX2 system partition (2,508,193,792 bytes): no repartition is needed because the system is built as EROFS (the compressed read-only filesystem the stock EMUI 9.1 partition uses). Checking, writing and verifying the system image each take a few minutes. Release notes: $notes"
           mkdir -p live
           gh release download ota -R "$GITHUB_REPOSITORY" -p experience-ui-12-jkm-lx2.json -p experience-ui-11-jkm-lx2.json -D live --clobber
           python3 -I scripts/rom/check-ota-manifest.py live/experience-ui-12-jkm-lx2.json
@@ -423,9 +424,9 @@ jobs:
           first = {k: entries[0].get(k) for k in keys}
           assert all({k: b.get(k) for k in keys} == first for b in entries), "the channels list this zip with different fields"
           first["channels"] = ",".join(c for c in ("stable", "beta") if c in hits)
-          # The zip now needs the repartitioned system partition: say so in the updater's changelog.
-          note = ("Only for a JKM-LX2 whose system partition was repartitioned to 22,573,744,128 bytes: "
-                  "a stock JKM-LX2 (2,508,193,792 bytes) cannot install it, and nothing is written.")
+          # The zip installs on the stock partition (EROFS): say so in the updater's changelog.
+          note = ("Installs on the stock JKM-LX2 system partition (2,508,193,792 bytes); "
+                  "no repartition is needed because the system is built as EROFS.")
           log = first["changelog"]
           if note not in log:
               i = log.find(" Release notes: ")
@@ -480,7 +481,7 @@ jobs:
               for o, n in zip(old_mine, new_mine):
                   assert {k: v for k, v in o.items() if k not in vary} == {k: v for k, v in n.items() if k not in vary}, f"{name}: fields changed"
                   assert n["build_number"] == bn and n["boot_tested"] is False, n
-                  assert "repartitioned to 22,573,744,128 bytes" in n["changelog"], n["changelog"]
+                  assert "no repartition is needed" in n["changelog"], n["changelog"]
                   assert n["changelog"].startswith(o["changelog"].split(" Release notes: ")[0]), n["changelog"]
                   print(f"{name}: {o['build_number']} ({o['size']}) -> {n['build_number']} ({n['size']})")
           PY

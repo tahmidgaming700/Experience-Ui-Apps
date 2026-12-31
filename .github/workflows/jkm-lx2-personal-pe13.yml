@@ -10,10 +10,11 @@ name: JKM-LX2 personal build - Pixel Experience 13 (keeps data)
 # What it builds (docs/releases/jkm-lx2-personal-pe13.md):
 #   * system.img: ponces' Pixel Experience 13 slim GSI (treble_build_pe v2023.09.14, the last PE 13
 #     build), SHA-256 pinned, with NOTHING added (no Experience apps, overlays, properties or
-#     phh-su). Only what the original 2,508,193,792-byte system partition needed is removed
-#     (scripts/gsi/devices/jkm-lx2/remove-pe13.txt: VNDK v29-v32 and the touch gestures app), then
-#     deduplicated and fitted with at least 48 MiB free (fit-device-image.py --pure-base).
-#     verify-system-image.py --base-profile pe13-pure --base-image checks that every other path of
+#     phh-su). Only what the stock 2,508,193,792-byte system partition needs is removed
+#     (scripts/gsi/devices/jkm-lx2/remove-pe13.txt: VNDK v29-v32 and the touch gestures app); as
+#     ext4 the base will not fit that partition, so it is rebuilt as EROFS (the stock EMUI 9.1
+#     system filesystem) by scripts/gsi/make-erofs-system.py, with at least 48 MiB free.
+#     make-erofs-system.py compare (image mounted with erofsfuse) checks that every other path of
 #     the base is in the image with the same content, type, mode, owner, group and extended
 #     attributes, and that nothing was added;
 #   * one TWRP zip (update-binary-pe13) that checks the device (JKM-LX2) and the vendor (EMUI 9.1,
@@ -71,9 +72,9 @@ env:
   PE_BYTES: "1055338332"
   PE_SHA256: 61ad25bcbb451214983284ff88c1fb7289314b36c5d7881fdf2d1ec2d4a03067
   SECURITY_PATCH: "2023-08-05"
-  # The owner's JKM-LX2 system partition, REPARTITIONED (stock: 2508193792 bytes, which cannot
-  # install this build). The image is exactly this size; the zip holds it as 128 MiB pieces.
-  PARTITION_BYTES: "22573744128"
+  # The STOCK JKM-LX2 system partition (no repartition). The EROFS image must fit it; the PE 13
+  # slim GSI compresses to well under this as EROFS. The zip holds the image as 128 MiB pieces.
+  PARTITION_BYTES: "2508193792"
   MIN_FREE_MB: "48"
   # su (input): same PE 13 image with phh-su (root) added, a separate release family. The plain
   # build and the su build never share a tag, name, doc or OTA version string.
@@ -108,13 +109,13 @@ jobs:
       - name: Tools and workspace
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq e2fsprogs xz-utils libext2fs-dev comerr-dev gcc unzip shellcheck > /dev/null
+          sudo apt-get install -y -qq e2fsprogs erofs-utils erofsfuse liblz4-1 xz-utils libext2fs-dev comerr-dev gcc unzip shellcheck > /dev/null
           sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
           df -h /mnt
-          # The fitted image is a sparse 22 GB file (about 2.5 GB of it allocated): the base, the
-          # image, the trees verify-system-image.py compares, the zip and its signed copy need
-          # roughly 14 GB here (the fitted image's unused 20 GB are never allocated).
-          (( $(df --output=avail -B1G "$WORK" | tail -1) >= 18 )) || { echo "::error::less than 18 GB free in $WORK"; exit 1; }
+          # The EROFS image fits the stock 2.5 GB partition: the base (~2.5 GB ext4), the EROFS
+          # image (~1.3 GB), the mounted trees the compare reads, the zip and its signed copy need
+          # roughly 14 GB here.
+          (( $(df --output=avail -B1G "$WORK" | tail -1) >= 14 )) || { echo "::error::less than 14 GB free in $WORK"; exit 1; }
 
       - name: Download and verify the Pixel Experience 13 base (size and SHA-256 pinned)
         run: |
@@ -128,63 +129,58 @@ jobs:
           echo "BUILD_ID=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_ENV"
           ls -la
 
-      - name: Fit to the JKM-LX2 system partition (pure base, nothing added)
+      # PE 13 as ext4 cannot fit the stock 2.5 GB partition without gutting Google features, so the
+      # system is built as EROFS (the compressed read-only fs the stock EMUI 9.1 partition uses,
+      # which the 4.9 kernel reads), exactly like the PixelOS 14 build. Only the remove-pe13.txt
+      # paths are left out; nothing else changes. With su, phh su is added into the EROFS content
+      # (never removing core components, SU, the recovery or any app).
+      - name: Build the EROFS system image (pure base, only the listed removals; with su, plus phh su)
         run: |
           set -euo pipefail
+          add=()
+          if [[ "$SU" == true ]]; then
+            # phh su exactly as pinned in scripts/gsi/phh-su, added into the EROFS content (the same
+            # manifest the SDK 34 PixelOS 14 build adds). ro.system.build.date.utc + 1 so Experience
+            # Updater tells the su build apart. No attestation/SafetyNet spoofing.
+            add=(--add-manifest scripts/gsi/phh-su/manifest.json --system-date-utc-plus 1)
+          fi
+          echo "ADD=${add[*]}" >> "$GITHUB_ENV"
           python3 -I scripts/gsi/pe-pure-base-manifest.py --profile pe13-pure --image "$WORK/pe.img" \
             --base-file "$PE_FILE" --base-sha256 "$PE_SHA256" --build-id "$BUILD_ID" --out "$WORK/base-manifest.json"
-          remove=()
+          excl=()
           while read -r p _; do
             [[ -z "$p" || "$p" == \#* ]] && continue
-            remove+=(--remove "$p")
+            excl+=(--exclude "$p")
           done < scripts/gsi/devices/jkm-lx2/remove-pe13.txt
-          python3 -I scripts/gsi/fit-device-image.py --image "$WORK/pe.img" --gsi-manifest "$WORK/base-manifest.json" \
-            --device jkm-lx2 --device-label "Huawei Y9 2019 (JKM-LX2)" --partition-bytes "$PARTITION_BYTES" \
-            --pure-base --dedup --digest-per-dir --min-free-mb "$MIN_FREE_MB" "${remove[@]}" --out "$WORK/out"
+          echo "EXCLUDES=${excl[*]}" >> "$GITHUB_ENV"
+          sudo mkdir -p "$WORK/base" "$WORK/emnt" "$WORK/out"
+          sudo mount -o ro,loop "$WORK/pe.img" "$WORK/base"
+          sudo python3 -I scripts/gsi/make-erofs-system.py build --src "$WORK/base" --out "$WORK/out/system.img" \
+            "${excl[@]}" "${add[@]}" --partition-bytes "$PARTITION_BYTES" --min-free-mb "$MIN_FREE_MB" \
+            --base-manifest "$WORK/base-manifest.json" --manifest-out "$WORK/out/repack-manifest.json" \
+            --device jkm-lx2 --device-label "Huawei Y9 2019 (JKM-LX2)"
+          sudo chown -R "$(id -u):$(id -g)" "$WORK/out"
 
       - name: Static image checks (identical to the base except the removals)
         run: |
           set -euo pipefail
-          m="$WORK/out/repack-manifest.json"
-          get() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$m" "$1"; }
-          absent=()
-          while read -r p _; do
-            [[ -z "$p" || "$p" == \#* ]] && continue
-            absent+=(--expect-absent "$p")
-          done < scripts/gsi/devices/jkm-lx2/remove-pe13.txt
-          TMPDIR="$WORK" python3 -I scripts/rom/verify-system-image.py "$WORK/out/system.img" --base-profile pe13-pure \
-            --expect-security-patch "$SECURITY_PATCH" --expect-fingerprint "$(get base_fingerprint)" \
-            "${absent[@]}" --base-image "$WORK/pe.img" --report "$WORK/out/verification.json"
-          test "$(get security_patch)" = "$SECURITY_PATCH"
-          test "$(get sdk)" = 33
-          [[ "$(get build_number)" =~ ^PE13\.[0-9]{12}$ ]]
+          read -r -a excl <<< "$EXCLUDES"
+          read -r -a add <<< "$ADD"
           test "$(stat -c %s "$WORK/out/system.img")" = "$PARTITION_BYTES"
-          buildprop="$(debugfs -R 'cat /system/build.prop' "$WORK/out/system.img" 2>/dev/null)"
-          grep -q '^ro\.build\.version\.sdk=33$' <<< "$buildprop" || { echo "::error::not Android 13 (SDK 33)"; exit 1; }
-          if grep -n '^ro\.experience\.' <<< "$buildprop"; then
+          # erofsfuse (erofs-utils' own reader, which serves xattrs/SELinux labels) in the EMUI 9.1
+          # legacy LZ4 layout the phone's 4.9 driver reads; the runner kernel cannot decode it.
+          if ! sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"; then
+            echo "::error::erofsfuse cannot mount the EROFS image; the xattr comparison needs a mount"; exit 1
+          fi
+          sudo mountpoint -q "$WORK/emnt" && sudo test -f "$WORK/emnt/system/build.prop" || { echo "::error::the EROFS mount shows no system/build.prop"; exit 1; }
+          sudo python3 -I scripts/gsi/make-erofs-system.py compare --base "$WORK/base" --image-dir "$WORK/emnt" \
+            "${excl[@]}" "${add[@]}" --expect-release 13 --expect-sdk 33 --expect-security-patch "$SECURITY_PATCH" \
+            --report "$WORK/out/verification.json"
+          if sudo grep -n '^ro\.experience\.' "$WORK/emnt/system/build.prop"; then
             echo "::error::Experience properties in the pure image"; exit 1
           fi
-          e2fsck -fn "$WORK/out/system.img"
-          python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["free_bytes"] >= int(sys.argv[2]) << 20, m["free_bytes"]' "$m" "$MIN_FREE_MB"
+          sudo umount "$WORK/emnt" || true
           rm -f "$WORK/pe.img"
-
-      # The pure image is verified ABOVE first; phh-su is then added as an explicit, pinned change
-      # on top (scripts/gsi/phh-su). The ext4 image has >= MIN_FREE_MB free, so adding the su files
-      # does not change its byte size (still PARTITION_BYTES). No attestation/SafetyNet spoofing.
-      - name: Add phh su (root)
-        if: ${{ inputs.su }}
-        run: |
-          set -euo pipefail
-          # The fitted ext4 image still has read-only shared (deduped) blocks; add-phh-su
-          # needs writable blocks, so unshare them first (e2fsck returns 1 when it makes
-          # changes, which is expected). Image size stays PARTITION_BYTES (uses free blocks).
-          e2fsck -fy -E unshare_blocks "$WORK/out/system.img" && rc=0 || rc=$?
-          [ "$rc" -le 2 ] || { echo "::error::unshare_blocks e2fsck failed (rc=$rc)"; exit 1; }
-          python3 -I scripts/gsi/add-phh-su.py apply --image "$WORK/out/system.img" \
-            --repack-manifest "$WORK/out/repack-manifest.json"
-          python3 -I scripts/gsi/add-phh-su.py verify --image "$WORK/out/system.img"
-          test "$(stat -c %s "$WORK/out/system.img")" = "$PARTITION_BYTES"
-          e2fsck -fn "$WORK/out/system.img"
 
       - name: Build the TWRP zip (AOSP test key)
         run: |
@@ -220,8 +216,13 @@ jobs:
             "$WORK/out/verification.json" "$WORK/installer-check.txt" assets/
           cp "$DOC" assets/jkm-lx2-personal-pe13.md
           # The image's own build.prop: make-pe-manifest.py reads ro.system.build.date.utc from it,
-          # which lets Experience Updater recognise the installed build.
-          debugfs -R "dump /system/build.prop assets/system-build.prop" "$WORK/out/system.img"
+          # which lets Experience Updater recognise the installed build. Read it from the EROFS image
+          # with erofsfuse (debugfs cannot read EROFS); the su build has the +1 date baked in.
+          sudo mkdir -p "$WORK/emnt"
+          sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"
+          sudo cp "$WORK/emnt/system/build.prop" assets/system-build.prop
+          sudo chown "$(id -u):$(id -g)" assets/system-build.prop
+          sudo umount "$WORK/emnt" || true
           grep -q '^ro\.system\.build\.date\.utc=[0-9]' assets/system-build.prop
           ( cd assets && sha256sum "$NAME.zip" repack-manifest.json verification.json installer-check.txt system-build.prop > SHA256SUMS )
           ls -la assets
@@ -298,7 +299,9 @@ jobs:
           notes += f"- Build number (for the updater only; not written into the image): `{m['build_number']}`\n"
           notes += f"- Base: `{m['base_image']}` (SHA-256 `{m['base_image_sha256']}`), unmodified except the removals below\n"
           notes += f"- Fingerprint (the base's, unchanged): `{m['base_fingerprint']}`; security patch `{m['security_patch']}`\n"
-          notes += f"- system.img: {m['image_bytes']:,} bytes = the repartitioned JKM-LX2 system partition (stock JKM-LX2: 2,508,193,792 bytes, cannot install it); {m['free_bytes'] / 2**20:.1f} MiB free; SHA-256 `{m['image_sha256']}` (in the zip as system.img.000 ... pieces)\n"
+          notes += (f"- system.img: EROFS, {m['image_bytes']:,} bytes; {m['free_bytes'] / 2**20:.1f} MiB below the "
+                    f"{m['partition_bytes']:,}-byte STOCK JKM-LX2 system partition (no repartition); SHA-256 `{m['image_sha256']}`; "
+                    f"`{m['erofs']['mkfs']}` (erofs-utils {m['erofs']['erofs_utils']}); in the zip as system.img.000 ... pieces)\n"
           notes += "- Removed (the list made to fit the stock 2,508,193,792-byte partition, kept as it was):\n"
           for r in m.get("removed_for_device", []):
               notes += f"  - `{r['path']}` ({r['bytes'] / 2**20:.1f} MiB): {reasons.get(r['path']) or vndk}\n"

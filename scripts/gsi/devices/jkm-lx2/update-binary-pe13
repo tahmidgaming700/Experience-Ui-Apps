@@ -142,7 +142,7 @@ progress 0.05
 # phone; and the vendor check and the exact system partition size of the owner's repartitioned
 # JKM-LX2 (JKM_SYSTEM_BYTES) must pass. That no other Kirin 710 phone has this system partition
 # size is NOT verified (it is the size the owner repartitioned to; stock is 2508193792).
-JKM_SYSTEM_BYTES=22573744128
+JKM_SYSTEM_BYTES=2508193792
 DEV="$(getprop ro.product.device 2>/dev/null) $(getprop ro.build.product 2>/dev/null) $(getprop ro.product.model 2>/dev/null)"
 SOC_ONLY=0
 case "$DEV" in

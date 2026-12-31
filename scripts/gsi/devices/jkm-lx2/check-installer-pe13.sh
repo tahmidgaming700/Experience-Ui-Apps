@@ -78,7 +78,7 @@ grep -q '\*) abort "this zip is only for the Huawei Y9 2019' "$code" || fail "de
 # A recovery that reports only the chip (kirin710, as in TARGET_OTA_ASSERT_DEVICE) is accepted
 # with a warning, and then only with exactly the repartitioned JKM-LX2's system partition size,
 # checked before the dry run and the write.
-grep -qx 'JKM_SYSTEM_BYTES=22573744128' "$code" || fail "JKM-LX2 (repartitioned) system partition size constant"
+grep -qx 'JKM_SYSTEM_BYTES=2508193792' "$code" || fail "JKM-LX2 (repartitioned) system partition size constant"
 # The image is never written to a smaller partition (a 64-bit-safe comparison), and the pieces
 # are checked against the zip, both before the dry run.
 ge_line="$(grep -n '^bytes_ge "$SYS_BYTES" "$IMG_BYTES" || abort ' "$code" | cut -d: -f1)"

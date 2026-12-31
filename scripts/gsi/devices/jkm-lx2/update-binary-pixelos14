@@ -202,7 +202,7 @@ progress 0.05
 # unique to it) and the kernel partition
 # must hold the stock JKM-LX2 9.1.0.373 kernel or this Iceows kernel (a JKM kernel is never
 # written over an unidentified kernel of an unidentified Kirin 710 phone).
-JKM_SYSTEM_BYTES=22573744128
+JKM_SYSTEM_BYTES=2508193792
 DEV="$(getprop ro.product.device 2>/dev/null) $(getprop ro.build.product 2>/dev/null) $(getprop ro.product.model 2>/dev/null)"
 SOC_ONLY=0
 case "$DEV" in

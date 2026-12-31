@@ -100,9 +100,10 @@ env:
   # The image built locally with erofs-utils 1.7.1 on 2026-12-14 (reproducible there); the su
   # image on 2026-12-15. A different value is reported, not an error: the checks below decide.
   EXPECTED_IMAGE_SHA256: ${{ inputs.su && '57882c654af38baf6727bfeec7bd38310347e01345df95aecf997c8820a3660c' || '868ed268f82a0a4c14a50ce963d38d74a91dcddd3040ce9770bedefe0dff41ce' }}
-  # The owner's JKM-LX2 system partition, REPARTITIONED (stock: 2508193792 bytes). The EROFS image
-  # must fit it; the installer, with only kirin710 reported, requires exactly this size.
-  PARTITION_BYTES: "22573744128"
+  # The STOCK JKM-LX2 system partition (no repartition). The EROFS image must fit it; the
+  # installer, with only kirin710 reported, requires exactly this size. The PixelOS 14 slim
+  # GSI compresses to well under this as EROFS, so it fits the stock partition.
+  PARTITION_BYTES: "2508193792"
   MIN_FREE_MB: "48"
   # The plain build and the su build (input su) are two release families; everything that names a
   # release, an asset or a build number follows SU.
