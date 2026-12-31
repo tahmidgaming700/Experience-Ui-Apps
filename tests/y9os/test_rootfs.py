@@ -254,6 +254,105 @@ class Lists(unittest.TestCase):
             self.assertEqual(r.stdout.strip(), "99:0+altura1")
 
 
+# ------------------------------------------------------------- editions: udisks2 + parted tolerance
+
+class EditionAwareChecks(unittest.TestCase):
+    """The Plasma edition tolerates the unavoidable KDE hard deps udisks2 + parted
+    (plasma-nano -> plasma-workspace -> udisks2 -> parted) in the excluded-packages,
+    partition-tools and package-audit checks; the Phosh edition (default) still fails on them."""
+
+    def tree_with_packages(self, *pkgs):
+        t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, t)
+        blocks = "".join(f"Package: {p}\nStatus: install ok installed\nVersion: 1\n\n" for p in pkgs)
+        write(os.path.join(t, "var/lib/dpkg/status"), blocks)
+        return t
+
+    def test_constants(self):
+        self.assertEqual(CR.EDITIONS, ("phosh", "plasma"))
+        self.assertEqual(CR.PLASMA_HARD_DEP_PACKAGES, {"udisks2", "parted"})
+        self.assertIn("parted", CR.PLASMA_HARD_DEP_TOOLS)
+
+    def test_default_edition_is_phosh(self):
+        c = CR.Checker(self.tree_with_packages("bash"))
+        self.assertEqual(c.edition, "phosh")
+        self.assertFalse(c.plasma)
+        self.assertTrue(CR.Checker("/x", edition="plasma").plasma)
+        # an unknown edition falls back to the strict phosh default
+        self.assertEqual(CR.Checker("/x", edition="gnome").edition, "phosh")
+
+    def test_excluded_packages_edition_aware(self):
+        t = self.tree_with_packages("udisks2", "parted", "bash")
+        cp = CR.Checker(t, edition="phosh")
+        cp.c_excluded()
+        self.assertEqual(cp.checks["excluded_packages"]["status"], "fail")
+        self.assertIn("parted", cp.checks["excluded_packages"]["detail"])
+        cq = CR.Checker(t, edition="plasma")
+        cq.c_excluded()
+        self.assertEqual(cq.checks["excluded_packages"]["status"], "pass")
+        self.assertIn("tolerated", cq.checks["excluded_packages"]["detail"])
+
+    def test_excluded_still_fails_plasma_on_other_package(self):
+        # plasma relaxes ONLY udisks2/parted, not the rest of exclude.txt
+        t = self.tree_with_packages("nautilus")
+        c = CR.Checker(t, edition="plasma")
+        c.c_excluded()
+        self.assertEqual(c.checks["excluded_packages"]["status"], "fail")
+        self.assertIn("nautilus", c.checks["excluded_packages"]["detail"])
+
+    def test_no_partition_tools_edition_aware(self):
+        t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, t)
+        for rel in ("usr/sbin/parted", "sbin/parted"):
+            write(os.path.join(t, rel), "")
+        cp = CR.Checker(t, edition="phosh")
+        cp.c_tools()
+        self.assertEqual(cp.checks["no_partition_tools"]["status"], "fail")
+        cq = CR.Checker(t, edition="plasma")
+        cq.c_tools()
+        self.assertEqual(cq.checks["no_partition_tools"]["status"], "pass")
+
+    def test_no_partition_tools_plasma_still_fails_on_other_tool(self):
+        # a genuine partition tool (not parted) must still fail, even on plasma
+        t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, t)
+        write(os.path.join(t, "usr/sbin/sgdisk"), "")
+        c = CR.Checker(t, edition="plasma")
+        c.c_tools()
+        self.assertEqual(c.checks["no_partition_tools"]["status"], "fail")
+        self.assertIn("sgdisk", c.checks["no_partition_tools"]["detail"])
+
+    def test_package_audit_edition_aware(self):
+        t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, t)
+        write(os.path.join(t, "var/lib/dpkg/info/parted.postinst"), "#!/bin/sh\n# runs parted stuff\n")
+        write(os.path.join(t, "usr/lib/udev/rules.d/80-udisks2.rules"), 'KERNEL=="mmcblk*"\n')
+        cp = CR.Checker(t, edition="phosh")
+        cp.c_audit()
+        self.assertEqual(cp.checks["package_audit"]["status"], "fail")
+        cq = CR.Checker(t, edition="plasma")
+        cq.c_audit()
+        self.assertEqual(cq.checks["package_audit"]["status"], "pass")
+
+    def test_plasma_audit_allow_parses(self):
+        rules = CR.parse_audit_allow(os.path.join(CONF, "audit-allow-plasma.txt"))
+        self.assertTrue(rules)
+        self.assertTrue(all(r[2] for r in rules))
+        pats = {r[1] for r in rules}
+        self.assertIn("parted", pats)
+        self.assertIn("mmcblk", pats)
+
+    def test_cli_edition_flag_and_env(self):
+        # --edition and the ALTURA_EDITION env default both reach the Checker
+        root = self.tree_with_packages("bash")
+        r = run(["python3", os.path.join(SCRIPTS, "check-rootfs.py"), "--root", root,
+                 "--edition", "plasma", "--allow-missing"])
+        self.assertIn("result", r.stdout)
+        r = run(["python3", os.path.join(SCRIPTS, "check-rootfs.py"), "--root", root, "--allow-missing"],
+                env={"ALTURA_EDITION": "plasma"})
+        self.assertIn("result", r.stdout)
+
+
 # ------------------------------------------------------------------------------------ fstab
 
 def lxc_android_reference_mounts(fstab_text, existing_labels):

@@ -239,6 +239,11 @@ log "df after mmdebstrap:"
 df -h "$OUT" "$(dirname "$ROOT")" >&2 || true
 
 log "checking the tree"
-python3 "$REPO/scripts/y9-os/check-rootfs.py" --root "$ROOT" --resolution "$OUT/resolution.json" \
-	--out "$OUT/rootfs-check.json"
+# exclude.txt is NOT passed to mmdebstrap --exclude: the package set is selected positively from
+# packages-base.txt + packages-$EDITION.txt and the exclusions are enforced after the build by
+# check-rootfs.py (edition-aware). So the Plasma edition never force-removes udisks2/parted — the
+# KDE hard deps plasma-workspace pulls in — which would otherwise make the build unsatisfiable;
+# check-rootfs.py --edition tolerates them for Plasma and keeps failing on them for Phosh.
+python3 "$REPO/scripts/y9-os/check-rootfs.py" --root "$ROOT" --edition "$EDITION" \
+	--resolution "$OUT/resolution.json" --out "$OUT/rootfs-check.json"
 log "done: $ROOT ($(du -sh "$ROOT" | cut -f1)), outputs in $OUT"

@@ -1,0 +1,23 @@
+# Package audit allow-list — PLASMA EDITION ONLY (loaded by check-rootfs.py --edition plasma,
+# in addition to audit-allow.txt). The Phosh edition never loads this file and stays strict.
+#
+# The KDE Plasma Mobile shell hard-depends on udisks2 and parted (an all-hard-Depends chain,
+# standard KDE, NOT added for partitioning):
+#     plasma-mobile/plasma-nano -> plasma-workspace -> udisks2 -> parted
+# so a Plasma image necessarily ships their on-disk files. None of these files can write a phone
+# partition on Altura OS Mobile: internal storage is already hidden from udisks by the overlay's
+# etc/udev/rules.d/61-altura-y9-hide-internal.rules (UDISKS_IGNORE=1) and the udisks actions are
+# blocked by etc/polkit-1/rules.d/10-altura-y9-udisks.rules. The parted binary itself is handled
+# separately (no_partition_tools, tolerated for plasma); this file covers only the audited
+# systemd/udev/dpkg files. The Plasma image is structure/QEMU-only (boot_tested=false).
+#
+# Format is identical to audit-allow.txt: <path glob> <pattern> <one-line reason>.
+#
+# --- parted: dpkg maintainer scripts (pulled only via udisks2; never run against a phone partition)
+/var/lib/dpkg/info/parted.preinst	parted	parted: KDE Plasma hard dep via udisks2; dpkg maintainer script, no partition write
+/var/lib/dpkg/info/parted.postinst	parted	parted: KDE Plasma hard dep via udisks2; dpkg maintainer script, no partition write
+/var/lib/dpkg/info/parted.prerm	parted	parted: KDE Plasma hard dep via udisks2; dpkg maintainer script, no partition write
+/var/lib/dpkg/info/parted.postrm	parted	parted: KDE Plasma hard dep via udisks2; dpkg maintainer script, no partition write
+# --- udisks2: udev tagging rule (tags block devices for udisks only; internal mmcblk already hidden)
+/usr/lib/udev/rules.d/80-udisks2.rules	mmcblk	udisks2: KDE Plasma hard dep; tags block devices for udisks (no writes); internal mmcblk hidden by our 61-altura-y9-hide-internal.rules
+/lib/udev/rules.d/80-udisks2.rules	mmcblk	udisks2: KDE Plasma hard dep; same rule at the alternate udev path

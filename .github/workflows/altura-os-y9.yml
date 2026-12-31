@@ -820,7 +820,7 @@ jobs:
           out="$RUNNER_TEMP/y9os-rootfs"
           img="$RUNNER_TEMP/y9os-img"
           sudo bash scripts/y9-os/make-rootfs-image.sh "$RUNNER_TEMP/y9os-tree" "$img"
-          sudo python3 scripts/y9-os/check-rootfs.py --root "$RUNNER_TEMP/y9os-tree" \
+          sudo python3 scripts/y9-os/check-rootfs.py --root "$RUNNER_TEMP/y9os-tree" --edition plasma \
             --image "$img/rootfs.img" --home "$img/home.img" --resolution "$out/resolution.json" \
             --out "$out/rootfs-check.json"
           sudo rm -rf "$RUNNER_TEMP/y9os-tree"

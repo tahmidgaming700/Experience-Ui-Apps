@@ -37,6 +37,18 @@ FORBIDDEN_TOOLS = ["mkfs.f2fs", "fsck.f2fs", "resize.f2fs", "parted", "sgdisk", 
 BIN_DIRS = ["usr/sbin", "usr/bin", "sbin", "bin", "usr/local/sbin", "usr/local/bin"]
 REAL_FLASHER_FILES = ["usr/sbin/flash-bootimage",
                       "etc/kernel/bootimage_postinst.d/zz-flash-bootimage"]
+# Editions. The KDE Plasma Mobile shell HARD-depends on udisks2 and parted — this is an
+# all-hard-Depends chain, standard KDE, not something we add for partitioning:
+#     plasma-mobile/plasma-nano -> plasma-workspace -> udisks2 -> parted
+# so the Plasma edition cannot exist without them. The Phosh edition never pulls them and stays
+# STRICT: they remain in exclude.txt and the three checks below still FAIL for Phosh. On Plasma
+# (ALTURA_EDITION=plasma) they are tolerated here and mitigated by the udisks storage-hiding rules
+# already shipped in the overlay (etc/udev/rules.d/61-altura-y9-hide-internal.rules sets
+# UDISKS_IGNORE=1 on internal storage; etc/polkit-1/rules.d/10-altura-y9-udisks.rules blocks the
+# udisks modify/format/mount actions). The Plasma image is structure/QEMU-only (boot_tested=false).
+EDITIONS = ("phosh", "plasma")
+PLASMA_HARD_DEP_PACKAGES = {"udisks2", "parted"}
+PLASMA_HARD_DEP_TOOLS = {"parted"}  # /sbin/parted, /usr/sbin/parted ship with the parted package
 MASKS = ["etc/systemd/system/android-mount.service",
          "etc/systemd/system/phosh.service",
          "etc/systemd/system/android-service@hwcomposer.service.d/20-phosh.conf",
@@ -318,9 +330,12 @@ def sha256_file(path):
 # ---------------------------------------------------------------- checker
 
 class Checker:
-    def __init__(self, root, allow_missing=False):
+    def __init__(self, root, allow_missing=False, edition="phosh"):
         self.root = os.path.abspath(root)
         self.allow_missing = allow_missing
+        # Unknown editions are treated as the strict Phosh default; only "plasma" relaxes anything.
+        self.edition = edition if edition in EDITIONS else "phosh"
+        self.plasma = self.edition == "plasma"
         self.checks = {}
         self.extra = {}
 
@@ -370,7 +385,15 @@ class Checker:
         st = self.status()
         pats = parse_list(os.path.join(CONF, "exclude.txt"))
         hits = sorted(n for n in st for pt in pats if fnmatch.fnmatchcase(n, pt))
-        self.rec("excluded_packages", not hits, ", ".join(hits) or "none installed")
+        tolerated = []
+        if self.plasma:
+            # udisks2/parted are unavoidable KDE Plasma hard deps; keep failing on anything else.
+            tolerated = [n for n in hits if n in PLASMA_HARD_DEP_PACKAGES]
+            hits = [n for n in hits if n not in PLASMA_HARD_DEP_PACKAGES]
+        detail = ", ".join(hits) or "none installed"
+        if tolerated:
+            detail += f"; plasma KDE hard deps tolerated: {', '.join(tolerated)}"
+        self.rec("excluded_packages", not hits, detail)
 
     def c_placeholder(self):
         v = self.status().get("flash-bootimage")
@@ -383,6 +406,9 @@ class Checker:
         found = []
         for d in BIN_DIRS:
             for t in FORBIDDEN_TOOLS:
+                # parted ships with the KDE Plasma hard dep of the same name; tolerated on Plasma.
+                if self.plasma and t in PLASMA_HARD_DEP_TOOLS:
+                    continue
                 if os.path.lexists(self.p(os.path.join(d, t))):
                     found.append(f"/{d}/{t}")
         if os.path.lexists(self.p("eng")):
@@ -598,6 +624,12 @@ class Checker:
 
     def c_audit(self):
         rules = parse_audit_allow(os.path.join(CONF, "audit-allow.txt"))
+        if self.plasma:
+            # Extra, plasma-only allowances for the on-disk files of the KDE hard deps udisks2/parted
+            # (e.g. 80-udisks2.rules [mmcblk], parted's dpkg maintainer scripts). Phosh never loads it.
+            extra = os.path.join(CONF, "audit-allow-plasma.txt")
+            if os.path.isfile(extra):
+                rules = rules + parse_audit_allow(extra)
         hits = []
         seen = set()
         for top in AUDIT_DIRS:
@@ -664,8 +696,13 @@ def main(argv=None):
     ap.add_argument("--out")
     ap.add_argument("--allow-missing", action="store_true",
                     help="usbnet.sh/boottest missing is a warning (local development only)")
+    env_ed = os.environ.get("ALTURA_EDITION", "phosh")
+    ap.add_argument("--edition", choices=list(EDITIONS),
+                    default=env_ed if env_ed in EDITIONS else "phosh",
+                    help="shell edition (default: $ALTURA_EDITION or phosh); 'plasma' tolerates the "
+                         "unavoidable KDE hard deps udisks2+parted, 'phosh' stays strict")
     a = ap.parse_args(argv)
-    c = Checker(a.root, a.allow_missing)
+    c = Checker(a.root, a.allow_missing, a.edition)
     c.run_all()
     c.check_images(a.image, a.home)
     resolution = {}
@@ -677,7 +714,7 @@ def main(argv=None):
     resolution.setdefault("parted", st.get("parted", "absent"))
     failed = sorted(k for k, v in c.checks.items() if v["status"] == "fail")
     out = {"format": 1, "result": "fail" if failed else "pass", "failed": failed,
-           "checks": c.checks, "resolution": resolution, **c.extra}
+           "edition": c.edition, "checks": c.checks, "resolution": resolution, **c.extra}
     text = json.dumps(out, indent=1, sort_keys=True)
     if a.out:
         with open(a.out, "w") as f:
