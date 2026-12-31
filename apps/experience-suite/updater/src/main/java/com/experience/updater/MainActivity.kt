@@ -87,6 +87,7 @@ class MainActivity : ExperienceActivity() {
         var beta by remember { mutableStateOf(prefs.beta) }
         var osLane by remember { mutableStateOf(prefs.osLane) }
         var betaEnrolled by remember { mutableStateOf(prefs.betaEnrolled) }
+        var adminUnlocked by remember { mutableStateOf(prefs.adminUnlocked) }
         var resumed by remember { mutableIntStateOf(0) }
         var marked by remember { mutableIntStateOf(0) }
         LifecycleResumeEffect(Unit) { resumed++; onPauseOrDispose { } }
@@ -106,13 +107,16 @@ class MainActivity : ExperienceActivity() {
             )
         }
         val state = UiState(
-            gate, env.system, source, beta, check, download, install, env.suPath, env.sdCard, env.notifications, env.pendingBuild,
+            // Admin mode forces the beta channel on.
+            gate, env.system, source, beta || adminUnlocked, check, download, install, env.suPath, env.sdCard, env.notifications, env.pendingBuild,
             osLane = osLane, betaEnrolled = betaEnrolled, betaEmail = prefs.betaEmail, betaId = prefs.betaId,
+            adminUnlocked = adminUnlocked, adminEmail = prefs.adminEmail,
         )
         UpdaterContent(
             state,
             UiActions(
-                onCheck = { if (gate.supported) UpdaterModel.check(context) },
+                // Admin mode lets the owner's own phone check past an unsupported device gate.
+                onCheck = { if (gate.supported || adminUnlocked) UpdaterModel.check(context) },
                 onBeta = { beta = it; prefs.beta = it; UpdaterModel.resetCheck() },
                 onSwitchLane = { osLane = it; prefs.osLane = it },
                 onEnrollBeta = { emailAddr, id ->
@@ -123,6 +127,18 @@ class MainActivity : ExperienceActivity() {
                 onLeaveBeta = {
                     prefs.betaEnrolled = false; prefs.beta = false
                     betaEnrolled = false; beta = false
+                    UpdaterModel.resetCheck()
+                },
+                onUnlockAdmin = { emailAddr, keyEntered ->
+                    if (com.experience.updater.logic.BetaEnroll.adminMatches(keyEntered, emailAddr)) {
+                        prefs.adminUnlocked = true; prefs.adminEmail = emailAddr; prefs.beta = true
+                        adminUnlocked = true; beta = true
+                        UpdaterModel.resetCheck()
+                    }
+                },
+                onLockAdmin = {
+                    prefs.adminUnlocked = false
+                    adminUnlocked = false
                     UpdaterModel.resetCheck()
                 },
                 onSwitchSource = {

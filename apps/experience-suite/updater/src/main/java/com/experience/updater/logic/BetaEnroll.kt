@@ -52,4 +52,24 @@ object BetaEnroll {
     /** True when [entered] is the ID generated for [email] (hyphens/spaces/case ignored). */
     fun matches(entered: String, email: String): Boolean =
         canonical(entered).isNotEmpty() && canonical(entered) == canonical(idFor(email))
+
+    /**
+     * MASTER admin key for an email, e.g. `AD-7F3A-9K2Q-M4XZ`. Distinct from (and longer than)
+     * the beta [idFor]: it hashes a separate "earthos-admin:" domain so the admin ID is never the
+     * beta ID, and uses 60 bits → twelve Crockford base32 characters. This is a client-side
+     * convenience unlock for the owner's own phone, NOT a security boundary.
+     */
+    fun adminIdFor(email: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(("earthos-admin:" + normalizeEmail(email)).toByteArray(Charsets.UTF_8))
+        var full = 0L
+        for (i in 0 until 8) full = (full shl 8) or (digest[i].toLong() and 0xFF) // 64 bits
+        val bits = full ushr 4 // top 60 bits
+        val chars = CharArray(12) { i -> ALPHABET[((bits ushr ((11 - i) * 5)) and 0x1F).toInt()] }
+        val s = String(chars)
+        return "AD-${s.substring(0, 4)}-${s.substring(4, 8)}-${s.substring(8, 12)}"
+    }
+
+    /** True when [entered] is the admin key generated for [email] (hyphens/spaces/case ignored). */
+    fun adminMatches(entered: String, email: String): Boolean =
+        canonical(entered).isNotEmpty() && canonical(entered) == canonical(adminIdFor(email))
 }

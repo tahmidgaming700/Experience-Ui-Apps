@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Info
@@ -35,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,6 +62,7 @@ import com.experience.updater.InstallState
 import com.experience.updater.download.DownloadService
 import com.experience.updater.download.DownloadState
 import com.experience.updater.download.Saved
+import com.experience.updater.logic.BetaEnroll
 import com.experience.updater.logic.CheckResult
 import com.experience.updater.logic.DeviceGate
 import com.experience.updater.logic.InstallSteps
@@ -94,6 +97,9 @@ data class UiState(
     val betaEnrolled: Boolean = false,
     val betaEmail: String? = null,
     val betaId: String? = null,
+    /** Admin mode unlocked (owner entered a matching admin key). Client-side convenience only. */
+    val adminUnlocked: Boolean = false,
+    val adminEmail: String? = null,
 )
 
 class UiActions(
@@ -115,11 +121,15 @@ class UiActions(
     /** Beta enrolment confirmed locally: (email, id). */
     val onEnrollBeta: (String, String) -> Unit = { _, _ -> },
     val onLeaveBeta: () -> Unit = {},
+    /** Admin unlock confirmed locally: (email, admin key). */
+    val onUnlockAdmin: (String, String) -> Unit = { _, _ -> },
+    val onLockAdmin: () -> Unit = {},
 )
 
 @Composable
 fun UpdaterContent(state: UiState, actions: UiActions) {
     var showEnroll by rememberSaveable { mutableStateOf(false) }
+    var showAdmin by rememberSaveable { mutableStateOf(false) }
     if (showEnroll) {
         BetaEnrollmentScreen(
             onBack = { showEnroll = false },
@@ -127,20 +137,31 @@ fun UpdaterContent(state: UiState, actions: UiActions) {
         )
         return
     }
+    if (showAdmin) {
+        AdminUnlockDialog(
+            onDismiss = { showAdmin = false },
+            onUnlock = { email, key -> actions.onUnlockAdmin(email, key); showAdmin = false },
+        )
+    }
     ExperienceScaffold(
         title = "Software update",
-        actions = { OverflowMenu(state, actions, onEnroll = { showEnroll = true }) },
+        actions = { OverflowMenu(state, actions, onEnroll = { showEnroll = true }, onAdmin = { showAdmin = true }) },
     ) { padding ->
         Column(Modifier.verticalScroll(rememberScrollState())) {
             ScreenColumn(padding) {
                 when {
-                    !state.gate.supported -> EmptyState(
+                    // Admin mode lets the owner's own phone past the device gate (warnings stay intact).
+                    !state.gate.supported && !state.adminUnlocked -> EmptyState(
                         icon = Icons.Outlined.PhonelinkErase,
                         title = DeviceGate.UNSUPPORTED,
                         body = state.gate.message.removePrefix(DeviceGate.UNSUPPORTED).trimStart('.', ' ').ifEmpty { null },
                     )
                     state.osLane == OsLane.AlturaMobile -> AlturaLane()
                     else -> EarthOsLane(state, actions)
+                }
+                if (state.adminUnlocked) {
+                    Spacer(Modifier.height(20.dp))
+                    AdminPanel(state, actions)
                 }
                 Spacer(Modifier.height(24.dp))
                 Text(
@@ -157,7 +178,7 @@ fun UpdaterContent(state: UiState, actions: UiActions) {
 }
 
 @Composable
-private fun OverflowMenu(state: UiState, actions: UiActions, onEnroll: () -> Unit) {
+private fun OverflowMenu(state: UiState, actions: UiActions, onEnroll: () -> Unit, onAdmin: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -171,6 +192,84 @@ private fun OverflowMenu(state: UiState, actions: UiActions, onEnroll: () -> Uni
             DropdownMenuItem(text = { Text("Leave the beta program") }, onClick = { open = false; actions.onLeaveBeta() })
         } else {
             DropdownMenuItem(text = { Text("Enroll in the beta program") }, onClick = { open = false; onEnroll() })
+        }
+        if (state.adminUnlocked) {
+            DropdownMenuItem(
+                text = { Text("Lock admin access") },
+                leadingIcon = { Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null) },
+                onClick = { open = false; actions.onLockAdmin() },
+            )
+        } else {
+            DropdownMenuItem(
+                text = { Text("Admin access") },
+                leadingIcon = { Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null) },
+                onClick = { open = false; onAdmin() },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdminUnlockDialog(onDismiss: () -> Unit, onUnlock: (String, String) -> Unit) {
+    var email by rememberSaveable { mutableStateOf("") }
+    var key by rememberSaveable { mutableStateOf("") }
+    var error by rememberSaveable { mutableStateOf(false) }
+    val emailOk = BetaEnroll.isValidEmail(email)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null) },
+        title = { Text("Admin access") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Enter the owner email and its admin key. This is a client-side convenience unlock for your own phone — it is not a security boundary.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = email, onValueChange = { email = it; error = false }, singleLine = true,
+                    label = { Text("Owner email") }, isError = email.isNotEmpty() && !emailOk, modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = key, onValueChange = { key = it; error = false }, singleLine = true,
+                    label = { Text("Admin key (AD-…)") }, isError = error, modifier = Modifier.fillMaxWidth(),
+                )
+                if (error) Text("That key doesn't match this email.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = emailOk && BetaEnroll.canonical(key).isNotEmpty(),
+                onClick = { if (BetaEnroll.adminMatches(key, email)) onUnlock(email.trim(), key.trim()) else error = true },
+            ) { Text("Unlock") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun AdminPanel(state: UiState, actions: UiActions) {
+    SectionHeader("Admin / developer")
+    GlassCard {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Admin mode is on.", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Client-side convenience only (not a security boundary). Beta is forced on; the device gate is bypassed; OS lanes switch freely. Erase and not-boot-tested warnings still apply.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val lines = listOf(
+                "Owner" to (state.adminEmail ?: "—"),
+                "Device gate" to (if (state.gate.supported) "supported" else "unsupported (bypassed): ${state.gate.message}"),
+                "Gate evidence" to state.gate.evidence.joinToString(", ").ifEmpty { "—" },
+                "Source / channel" to "${state.source.title} · ${if (state.beta) "beta" else "stable"}",
+                "OS lane" to state.osLane.display,
+                "su path" to (state.suPath ?: "none"),
+                "Pending build" to (state.pendingBuild ?: "—"),
+                "Installed build" to (state.system.installedBuild ?: "unknown"),
+            )
+            lines.forEach { (k, v) ->
+                Row { Text("$k: ", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall); Text(v, style = MaterialTheme.typography.bodySmall) }
+            }
+            TextButton(onClick = actions.onLockAdmin) { Text("Lock admin access") }
         }
     }
 }

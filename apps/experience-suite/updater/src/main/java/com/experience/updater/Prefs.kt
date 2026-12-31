@@ -45,6 +45,16 @@ class Prefs(context: Context) {
         get() = p.getString(KEY_BETA_ID, null)
         set(v) { p.edit().putString(KEY_BETA_ID, v).apply() }
 
+    /** Admin mode unlocked on this phone (owner entered a matching admin key). Client-side only. */
+    var adminUnlocked: Boolean
+        get() = p.getBoolean(KEY_ADMIN_UNLOCKED, false)
+        set(v) { p.edit().putBoolean(KEY_ADMIN_UNLOCKED, v).apply() }
+
+    /** The email the admin key was validated against (kept on the phone only). */
+    var adminEmail: String?
+        get() = p.getString(KEY_ADMIN_EMAIL, null)
+        set(v) { p.edit().putString(KEY_ADMIN_EMAIL, v).apply() }
+
     var records: InstallRecords.State
         get() = InstallRecords.State(
             pending = p.getString(KEY_PENDING, null)?.let { s ->
@@ -91,6 +101,8 @@ class Prefs(context: Context) {
         const val KEY_BETA_ENROLLED = "beta_enrolled"
         const val KEY_BETA_EMAIL = "beta_email"
         const val KEY_BETA_ID = "beta_id"
+        const val KEY_ADMIN_UNLOCKED = "admin_unlocked"
+        const val KEY_ADMIN_EMAIL = "admin_email"
         const val KEY_PENDING = "pending_install"
         const val KEY_CONFIRMED = "installed_via_updater"
         const val KEY_DOWNLOAD = "download"
