@@ -3,6 +3,7 @@ package com.experience.updater
 import android.content.Context
 import android.content.SharedPreferences
 import com.experience.updater.logic.InstallRecords
+import com.experience.updater.logic.OsLane
 import com.experience.updater.logic.Source
 import com.experience.updater.system.DeviceInfo
 import org.json.JSONObject
@@ -23,6 +24,26 @@ class Prefs(context: Context) {
     var beta: Boolean
         get() = p.getBoolean(KEY_BETA, false)
         set(v) { p.edit().putBoolean(KEY_BETA, v).apply() }
+
+    /** Which OS line the phone front end shows (EarthOS Android ROM, or Altura OS Mobile). */
+    var osLane: OsLane
+        get() = OsLane.of(p.getString(KEY_OS_LANE, null))
+        set(v) { p.edit().putString(KEY_OS_LANE, v.key).apply() }
+
+    /** Local beta enrolment (EarthOS has no server): the tester confirmed an ID on this phone. */
+    var betaEnrolled: Boolean
+        get() = p.getBoolean(KEY_BETA_ENROLLED, false)
+        set(v) { p.edit().putBoolean(KEY_BETA_ENROLLED, v).apply() }
+
+    /** The email the enrolment ID was generated from (kept on the phone only). */
+    var betaEmail: String?
+        get() = p.getString(KEY_BETA_EMAIL, null)
+        set(v) { p.edit().putString(KEY_BETA_EMAIL, v).apply() }
+
+    /** The generated enrolment ID the tester confirmed. */
+    var betaId: String?
+        get() = p.getString(KEY_BETA_ID, null)
+        set(v) { p.edit().putString(KEY_BETA_ID, v).apply() }
 
     var records: InstallRecords.State
         get() = InstallRecords.State(
@@ -66,6 +87,10 @@ class Prefs(context: Context) {
         const val KEY_DESKTOP_DOWNLOAD = "desktop_download"
         const val KEY_SOURCE = "source"
         const val KEY_BETA = "beta"
+        const val KEY_OS_LANE = "os_lane"
+        const val KEY_BETA_ENROLLED = "beta_enrolled"
+        const val KEY_BETA_EMAIL = "beta_email"
+        const val KEY_BETA_ID = "beta_id"
         const val KEY_PENDING = "pending_install"
         const val KEY_CONFIRMED = "installed_via_updater"
         const val KEY_DOWNLOAD = "download"

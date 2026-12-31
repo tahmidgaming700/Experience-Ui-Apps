@@ -23,6 +23,7 @@ import com.experience.updater.desktop.DesktopModel
 import com.experience.updater.desktop.DesktopSystem
 import com.experience.updater.download.DownloadController
 import com.experience.updater.download.Storage
+import com.experience.updater.logic.OsLane
 import com.experience.updater.logic.Source
 import com.experience.updater.system.DeviceInfo
 import com.experience.updater.ui.DesktopUiActions
@@ -84,6 +85,8 @@ class MainActivity : ExperienceActivity() {
         val gate = remember { DeviceInfo.gate().also { Log.i("ExperienceUpdater", "device gate: ${it.supported} ${it.message}; ${it.evidence}") } }
         var source by remember { mutableStateOf(prefs.source) }
         var beta by remember { mutableStateOf(prefs.beta) }
+        var osLane by remember { mutableStateOf(prefs.osLane) }
+        var betaEnrolled by remember { mutableStateOf(prefs.betaEnrolled) }
         var resumed by remember { mutableIntStateOf(0) }
         var marked by remember { mutableIntStateOf(0) }
         LifecycleResumeEffect(Unit) { resumed++; onPauseOrDispose { } }
@@ -102,12 +105,26 @@ class MainActivity : ExperienceActivity() {
                 pendingBuild = UpdaterModel.pendingBuild(context),
             )
         }
-        val state = UiState(gate, env.system, source, beta, check, download, install, env.suPath, env.sdCard, env.notifications, env.pendingBuild)
+        val state = UiState(
+            gate, env.system, source, beta, check, download, install, env.suPath, env.sdCard, env.notifications, env.pendingBuild,
+            osLane = osLane, betaEnrolled = betaEnrolled, betaEmail = prefs.betaEmail, betaId = prefs.betaId,
+        )
         UpdaterContent(
             state,
             UiActions(
                 onCheck = { if (gate.supported) UpdaterModel.check(context) },
                 onBeta = { beta = it; prefs.beta = it; UpdaterModel.resetCheck() },
+                onSwitchLane = { osLane = it; prefs.osLane = it },
+                onEnrollBeta = { emailAddr, id ->
+                    prefs.betaEmail = emailAddr; prefs.betaId = id; prefs.betaEnrolled = true; prefs.beta = true
+                    betaEnrolled = true; beta = true
+                    UpdaterModel.resetCheck()
+                },
+                onLeaveBeta = {
+                    prefs.betaEnrolled = false; prefs.beta = false
+                    betaEnrolled = false; beta = false
+                    UpdaterModel.resetCheck()
+                },
                 onSwitchSource = {
                     source = if (source == Source.PixelExperience) Source.ExperienceUi else Source.PixelExperience
                     prefs.source = source

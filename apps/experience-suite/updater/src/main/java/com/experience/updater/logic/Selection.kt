@@ -59,9 +59,14 @@ sealed interface CheckResult {
  * API level (schema 2 "requires.from_sdk"; schema 1 has no such list) and, on EarthOS, only
  * those not marked "requires.experience_ui": false; classifies each against
  * the installed system and offers:
- *  1. the newest (highest sdk, then highest build number) Update / Upgrade / Switch;
- *  2. else nothing, when the installed build is one of them (it is current);
- *  3. else the newest Downgrade (an older Android version, which needs a factory data reset).
+ *  1. the newest same-version Update (same line, same Android version);
+ *  2. else a staged Upgrade: the EARLIEST build of the next Android version up (the lowest sdk
+ *     above the installed one), i.e. its first security patch, not the newest — so Pixel
+ *     Experience 12.1 is offered the first Pixel Experience 13, and later 13 patches then arrive
+ *     as Updates;
+ *  3. else the newest Switch (same Android version, the other line);
+ *  4. else nothing, when the installed build is current;
+ *  5. else the newest Downgrade (an older Android version, which needs a factory data reset).
  *
  * Same Android version, same line: newer means a higher build number than the installed one;
  * without a known build number, a later ro.system.build.date.utc ([OsBuild.systemBuildDateUtc]);
@@ -93,7 +98,20 @@ object Selection {
         val current = applicable.firstOrNull { it.buildNumber == installed.buildNumber }
         val offers = applicable.filter { it !== current }.mapNotNull { classify(it, installed) }
         val order = compareBy<Offer>({ it.build.sdk }, { it.build.buildNumber })
-        offers.filter { it.kind != OfferKind.Downgrade }.maxWithOrNull(order)?.let { return CheckResult.Available(it) }
+        // A newer build of the same line and Android version (Update): the newest one.
+        offers.filter { it.kind == OfferKind.Update }.maxWithOrNull(order)?.let { return CheckResult.Available(it) }
+        // Staged upgrade: step to the NEXT Android version up (the lowest sdk above the installed
+        // one), at its EARLIEST build (its first security patch), not the newest — so Pixel
+        // Experience 12.1 is offered the first Pixel Experience 13, and later 13 patches then
+        // arrive as Updates.
+        val upgrades = offers.filter { it.kind == OfferKind.Upgrade }
+        if (upgrades.isNotEmpty()) {
+            val nextSdk = upgrades.minOf { it.build.sdk }
+            upgrades.filter { it.build.sdk == nextSdk }.minWithOrNull(compareBy { it.build.buildNumber })
+                ?.let { return CheckResult.Available(it) }
+        }
+        // Same Android version, the other line (Switch): the newest.
+        offers.filter { it.kind == OfferKind.Switch }.maxWithOrNull(order)?.let { return CheckResult.Available(it) }
         if (current != null) return CheckResult.UpToDate(current, "${current.label} (${current.buildNumber}) is installed.")
         offers.filter { it.kind == OfferKind.Downgrade }.maxWithOrNull(order)?.let { return CheckResult.Available(it) }
         return CheckResult.UpToDate(null, "You have the newest ${channelName(channel)} build of ${manifest.source.title}.")

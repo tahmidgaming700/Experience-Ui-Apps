@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PhonelinkErase
 import androidx.compose.material.icons.outlined.Science
@@ -27,9 +28,11 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -39,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +66,7 @@ import com.experience.updater.logic.InstallSteps
 import com.experience.updater.logic.Offer
 import com.experience.updater.logic.OfferKind
 import com.experience.updater.logic.OsBuild
+import com.experience.updater.logic.OsLane
 import com.experience.updater.logic.Selection
 import com.experience.updater.logic.Source
 import java.text.DateFormat
@@ -83,6 +88,12 @@ data class UiState(
     val notificationsAllowed: Boolean,
     /** Build number recorded as being installed (the user started its install), if any. */
     val pendingBuild: String? = null,
+    /** Which OS line the front end shows. */
+    val osLane: OsLane = OsLane.EarthOS,
+    /** The tester confirmed a local beta-enrolment ID. */
+    val betaEnrolled: Boolean = false,
+    val betaEmail: String? = null,
+    val betaId: String? = null,
 )
 
 class UiActions(
@@ -99,32 +110,38 @@ class UiActions(
     val onCancelQueued: () -> Unit = {},
     /** The user is about to install the build by hand from the recovery. */
     val onMarkInstalling: (OsBuild) -> Unit = {},
+    /** Switch the shown OS line (EarthOS Android ROM, or Altura OS Mobile). */
+    val onSwitchLane: (OsLane) -> Unit = {},
+    /** Beta enrolment confirmed locally: (email, id). */
+    val onEnrollBeta: (String, String) -> Unit = { _, _ -> },
+    val onLeaveBeta: () -> Unit = {},
 )
 
 @Composable
 fun UpdaterContent(state: UiState, actions: UiActions) {
-    ExperienceScaffold(title = "EarthOS Updater") { padding ->
+    var showEnroll by rememberSaveable { mutableStateOf(false) }
+    if (showEnroll) {
+        BetaEnrollmentScreen(
+            onBack = { showEnroll = false },
+            onEnrolled = { email, id -> actions.onEnrollBeta(email, id); showEnroll = false },
+        )
+        return
+    }
+    ExperienceScaffold(
+        title = "Software update",
+        actions = { OverflowMenu(state, actions, onEnroll = { showEnroll = true }) },
+    ) { padding ->
         Column(Modifier.verticalScroll(rememberScrollState())) {
             ScreenColumn(padding) {
-                if (!state.gate.supported) {
-                    EmptyState(
+                when {
+                    !state.gate.supported -> EmptyState(
                         icon = Icons.Outlined.PhonelinkErase,
                         title = DeviceGate.UNSUPPORTED,
                         body = state.gate.message.removePrefix(DeviceGate.UNSUPPORTED).trimStart('.', ' ').ifEmpty { null },
                     )
-                } else {
-                state.gate.notice?.let { notice ->
-                    Notice(
-                        Icons.Outlined.Info, state.gate.noticeTitle,
-                        notice + (if (state.gate.evidence.isNotEmpty()) "\n\nReported: " + state.gate.evidence.joinToString(", ") else ""),
-                    )
-                    Spacer(Modifier.height(20.dp))
+                    state.osLane == OsLane.AlturaMobile -> AlturaLane()
+                    else -> EarthOsLane(state, actions)
                 }
-                SystemSection(state.system)
-                Spacer(Modifier.height(20.dp))
-                SourceSection(state, actions)
-                Spacer(Modifier.height(20.dp))
-                CheckSection(state, actions)
                 Spacer(Modifier.height(24.dp))
                 Text(
                     "Builds come from github.com/tahmidgaming700/Experience-Ui-Apps and are checked against the manifest's SHA-256 before use. " +
@@ -134,7 +151,83 @@ fun UpdaterContent(state: UiState, actions: UiActions) {
                     modifier = Modifier.padding(horizontal = 8.dp),
                 )
                 Spacer(Modifier.height(32.dp))
-                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverflowMenu(state: UiState, actions: UiActions, onEnroll: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
+    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        if (state.osLane != OsLane.EarthOS) {
+            DropdownMenuItem(text = { Text("Switch to EarthOS") }, onClick = { open = false; actions.onSwitchLane(OsLane.EarthOS) })
+        }
+        if (state.osLane != OsLane.AlturaMobile) {
+            DropdownMenuItem(text = { Text("Switch to Altura OS Mobile") }, onClick = { open = false; actions.onSwitchLane(OsLane.AlturaMobile) })
+        }
+        if (state.betaEnrolled) {
+            DropdownMenuItem(text = { Text("Leave the beta program") }, onClick = { open = false; actions.onLeaveBeta() })
+        } else {
+            DropdownMenuItem(text = { Text("Enroll in the beta program") }, onClick = { open = false; onEnroll() })
+        }
+    }
+}
+
+@Composable
+private fun EarthOsLane(state: UiState, actions: UiActions) {
+    val done = state.check as? CheckState.Done
+    val offer = (done?.result as? CheckResult.Available)?.offer
+    val dl = if (offer != null) state.download.takeIf { com.experience.updater.UpdaterModel.isFor(it, offer.build) } ?: DownloadState.Idle else DownloadState.Idle
+    val versionLine = "EarthOS · ${state.system.base} · " + (state.system.installedBuild ?: "Android ${state.system.android}")
+
+    when {
+        dl is DownloadState.Running -> {
+            val frac = if (dl.total > 0) dl.done.toFloat() / dl.total else 0f
+            UpdateHero("EarthOS", "OS", versionLine, "Downloading…", ringFraction = frac, ringCenter = "${(frac * 100).toInt()}%")
+        }
+        dl is DownloadState.Verifying -> UpdateHero("EarthOS", "OS", versionLine, "Checking the downloaded file…", ringCenter = "✓")
+        offer != null -> UpdateHero("EarthOS", "OS", versionLine, "Update available", statusEmphasis = true)
+        done?.result is CheckResult.UpToDate -> UpdateHero("EarthOS", "OS", versionLine, "Your software is up to date", statusEmphasis = true)
+        state.check is CheckState.Checking -> UpdateHero("EarthOS", "OS", versionLine, "Checking…")
+        else -> UpdateHero("EarthOS", "OS", versionLine, "Tap “Check for updates”")
+    }
+
+    Spacer(Modifier.height(20.dp))
+    CheckSection(state, actions)
+    Spacer(Modifier.height(20.dp))
+    BetaBanner(enrolled = state.betaEnrolled, onClick = { if (state.betaEnrolled) actions.onLeaveBeta() })
+    Spacer(Modifier.height(20.dp))
+    SourceSection(state, actions)
+    Spacer(Modifier.height(20.dp))
+    SystemSection(state.system)
+}
+
+@Composable
+private fun AlturaLane() {
+    UpdateHero(
+        "Altura OS Mobile", "Mobile",
+        "Debian 13 · Droidian base · for the Huawei Y9 2019",
+        "A full Linux phone OS",
+        statusEmphasis = true,
+    )
+    Spacer(Modifier.height(20.dp))
+    Notice(
+        Icons.Outlined.Info, "Not an over-the-air update",
+        "Altura OS Mobile replaces Android with Linux; it is installed, not updated over the air. The updater can't push it to you here.",
+    )
+    Spacer(Modifier.height(16.dp))
+    SectionHeader("How to install it")
+    GlassCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                "Flash Harmony Internet Recovery to the recovery partition (signature-gated).",
+                "In Harmony Internet Recovery, choose Altura OS Mobile and your edition: Phosh or Plasma Mobile.",
+                "It fetches the signed image over the network and installs it, replacing Android.",
+                "Nothing here is boot-tested; keep a stable EarthOS build to return to.",
+            ).forEachIndexed { i, step ->
+                Row { Text("${i + 1}.", modifier = Modifier.width(24.dp), fontWeight = FontWeight.SemiBold); Text(step, style = MaterialTheme.typography.bodyMedium) }
             }
         }
     }
@@ -292,17 +385,15 @@ private fun OfferCard(offer: Offer, state: UiState, actions: UiActions) {
             Text("Download to microSD card")
         }
         is DownloadState.Running -> {
-            val fraction = if (dl.total > 0) dl.done.toFloat() / dl.total else 0f
-            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+            // Progress is shown by the hero ring above; here just the size and a cancel.
             Text(
                 "${DownloadService.formatSize(dl.done)} of ${DownloadService.formatSize(dl.total)}",
-                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp),
             )
-            OutlinedButton(onClick = actions.onPause, modifier = Modifier.fillMaxWidth()) { Text("Pause") }
+            OutlinedButton(onClick = actions.onPause, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
         }
         is DownloadState.Verifying -> {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            Text("Reading the file on the microSD card back and checking its SHA-256…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+            Text("Reading the file on the microSD card back and checking its SHA-256…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp))
         }
         is DownloadState.Failed -> {
             Notice(Icons.Outlined.WarningAmber, if (dl.noSdCard) "microSD card required" else "Download stopped", dl.message, error = true)

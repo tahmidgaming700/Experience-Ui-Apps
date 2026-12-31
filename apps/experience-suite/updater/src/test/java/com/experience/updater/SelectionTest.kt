@@ -74,13 +74,18 @@ class SelectionTest {
         assertTrue(Selection.evaluate(m, "stable", pe13.copy(systemDateUtc = PE13_DATE + 100)) is CheckResult.UpToDate)
     }
 
-    @Test fun picksHighestSdkThenBuildNumber() {
+    @Test fun stagedUpgradeOffersTheFirstBuildOfTheNextVersion() {
+        // From Android 12L the upgrade is the EARLIEST build of the next version (13), not the
+        // newest, and not the highest version (14) — a staged 32 -> 33 step.
         val m = Manifest(2, Source.PixelExperience, "PE", listOf(
             build(33, "PE13.2", fromSdk = listOf(32)),
+            build(33, "PE13.1", fromSdk = listOf(32)), // earliest 13 build
             build(34, "PE14.1", fromSdk = listOf(32, 33)),
             build(34, "PE14.3", fromSdk = listOf(33)), // not installable from 32
         ))
-        assertEquals("PE14.1", available(Selection.evaluate(m, "stable", pe121)).build.buildNumber)
+        val o = available(Selection.evaluate(m, "stable", pe121))
+        assertEquals("PE13.1", o.build.buildNumber)
+        assertEquals(OfferKind.Upgrade, o.kind)
     }
 
     @Test fun requiresFromSdkIsHonoured() {

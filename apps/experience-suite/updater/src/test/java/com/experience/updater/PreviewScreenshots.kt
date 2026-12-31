@@ -29,9 +29,16 @@ import com.experience.updater.ui.DesktopUiActions
 import com.experience.updater.ui.DesktopUiState
 import com.experience.updater.ui.DesktopUpdaterContent
 import com.experience.updater.ui.SystemSummary
+import com.experience.updater.ui.BetaBanner
+import com.experience.updater.ui.BetaEnrollmentScreen
 import com.experience.updater.ui.UiActions
 import com.experience.updater.ui.UiState
 import com.experience.updater.ui.UpdaterContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -215,6 +222,41 @@ class PreviewScreenshots {
                     DesktopUiActions(),
                 )
             }
+        }
+    }
+
+    @Test fun harmonyHeroUpToDateDark() {
+        val r = CheckResult.UpToDate(null, "You're on the latest build.")
+        render("updater_hero_up_to_date_dark", heightScale = 2) {
+            ExperienceTheme(darkTheme = true) {
+                UpdaterContent(state(CheckState.Done(r, 0L), source = Source.ExperienceUi, beta = false), UiActions())
+            }
+        }
+    }
+
+    @Test fun harmonyHeroDownloading() {
+        val r = Selection.evaluate(pe, "beta", Installed(32, false, null, Fixtures.PE121_DATE)) as CheckResult.Available
+        val dl = DownloadState.Running(r.offer.build, 735L shl 20, r.offer.build.size)
+        render("updater_hero_downloading_dark", heightScale = 2) {
+            ExperienceTheme(darkTheme = true) {
+                UpdaterContent(state(CheckState.Done(r, 0L), download = dl), UiActions())
+            }
+        }
+    }
+
+    @Test fun betaBannerPreview() {
+        render("updater_beta_banner") {
+            ExperienceTheme(darkTheme = true) {
+                Surface {
+                    Box(Modifier.padding(16.dp)) { BetaBanner(enrolled = false, onClick = {}) }
+                }
+            }
+        }
+    }
+
+    @Test fun betaEnrollmentIntro() {
+        render("updater_beta_enroll", heightScale = 2) {
+            ExperienceTheme(darkTheme = false) { BetaEnrollmentScreen(onBack = {}, onEnrolled = { _, _ -> }) }
         }
     }
 
