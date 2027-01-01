@@ -70,9 +70,18 @@ jobs:
           fi
 
       - name: Verify the live manifest
-        run: |
-          set -euo pipefail
-          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/ota/pixel-experience-jkm-lx2.json" -o live.json
-          python3 -c "import json,os;d=json.load(open('live.json'));names=[e['version'] for c in d['channels'].values() for e in c];print('remaining offers:',sorted(set(names)));assert not any(os.environ['MATCH'] in str(e.get('url','')) for c in d['channels'].values() for e in c), 'MATCH still present'"
         env:
           MATCH: ${{ inputs.match || 'pixelos14' }}
+        run: |
+          set -euo pipefail
+          # The releases/download URL is CDN-cached, so it can serve the pre-upload copy for a
+          # few seconds after --clobber: retry until it reflects the retraction.
+          for i in $(seq 1 12); do
+            curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/ota/pixel-experience-jkm-lx2.json?cb=$i$RANDOM" -o live.json || { sleep 10; continue; }
+            if python3 -c "import json,os;d=json.load(open('live.json'));assert not any(os.environ['MATCH'] in str(e.get('url','')) for c in d['channels'].values() for e in c)"; then
+              python3 -c "import json;d=json.load(open('live.json'));print('remaining offers:',sorted(set(e['version'] for c in d['channels'].values() for e in c)))"
+              echo "retraction confirmed live"; exit 0
+            fi
+            echo "attempt $i: still cached, waiting..."; sleep 10
+          done
+          echo "::error::the live manifest still shows '$MATCH' after retries"; exit 1
