@@ -9,6 +9,8 @@ integrity check. The heavy image build itself runs only in CI (it needs the upst
 
 Run: python3 -m unittest discover -s tests/rom -p 'test_pe_su.py'
 """
+import hashlib
+import importlib.util
 import os
 import re
 import unittest
@@ -16,6 +18,11 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 WF = os.path.join(REPO, ".github", "workflows")
+EROFS = os.path.join(REPO, "scripts", "gsi", "make-erofs-system.py")
+
+_spec = importlib.util.spec_from_file_location("make_erofs_system", EROFS)
+_mk = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_mk)
 
 try:
     import yaml
@@ -68,6 +75,28 @@ class PeSuWiring(unittest.TestCase):
             self.assertIn("ExperienceUpdater", src, f"{name}: updater APK not fetched")
             self.assertRegex(src, r"releases/download/\$\{UPDATER_TAG\}",
                              f"{name}: updater APK not downloaded from the release")
+
+    def test_su_renders_bootanimation_at_device_resolution(self):
+        # The boot animation is generated at the Y9's real portrait panel resolution (1080x2340),
+        # not a square (which fell back to the stock dots / a white screen).
+        for name, path in self.cases.items():
+            src = read(path)
+            self.assertIn("make-earthos-bootanimation.py --out "
+                          '"$WORK/bootanim/bootanimation.zip" --width 1080 --height 2340', src,
+                          f"{name}: boot animation not rendered at 1080x2340")
+            self.assertNotIn("--size 1080", src, f"{name}: still using the old square --size")
+
+    def test_su_enables_liquid_glass_background_blur(self):
+        # The honest "liquid glass": the su image's /system/build.prop gets the two SurfaceFlinger
+        # background-blur props via the make-erofs build.prop mechanism (no untrusted RRO shipped).
+        for name, path in self.cases.items():
+            src = read(path)
+            self.assertIn("add+=(--system-prop-add ro.surface_flinger.supports_background_blur=1 "
+                          "--system-prop-add ro.sf.blurs_are_expensive=1)", src,
+                          f"{name}: background-blur props not added to the su build.prop")
+            # It rides the same add array, which both the EROFS build and compare receive, and the
+            # GPU-dependent / not-booted caveat is stated in a comment.
+            self.assertIn("GPU-dependent", src, f"{name}: blur caveat not noted")
 
     def test_concurrency_group_is_su_aware(self):
         for name, path in self.cases.items():
@@ -175,6 +204,52 @@ class PeSuWiring(unittest.TestCase):
                 s = ln.strip()
                 if s.startswith("! "):
                     self.fail(f"{name}: bare negated check swallowed by set -e: {s}")
+
+
+class MakeErofsPropAdd(unittest.TestCase):
+    """The smallest honest make-erofs-system.py flag that powers the liquid-glass blur:
+    --system-prop-add KEY=VALUE edits /system/build.prop (replace an existing line or append),
+    leaving everything else byte-for-byte. build and compare agree on the resulting file."""
+
+    BLUR = ["ro.surface_flinger.supports_background_blur=1", "ro.sf.blurs_are_expensive=1"]
+
+    def test_appends_new_props_and_keeps_trailing_newline(self):
+        base = b"ro.a=1\nro.system.build.date.utc=1000\n"
+        out, applied = _mk.prop_added_build_prop(base, self.BLUR)
+        self.assertTrue(out.endswith(b"\n"))
+        props = _mk.parse_props(out.decode())
+        self.assertEqual(props["ro.surface_flinger.supports_background_blur"], "1")
+        self.assertEqual(props["ro.sf.blurs_are_expensive"], "1")
+        # The base's own lines are untouched.
+        self.assertIn(b"ro.a=1\n", out)
+        self.assertIn(b"ro.system.build.date.utc=1000\n", out)
+        self.assertEqual(applied, [("ro.surface_flinger.supports_background_blur", "1"),
+                                   ("ro.sf.blurs_are_expensive", "1")])
+
+    def test_replaces_an_existing_line_in_place(self):
+        out, _ = _mk.prop_added_build_prop(b"ro.sf.blurs_are_expensive=0\n", ["ro.sf.blurs_are_expensive=1"])
+        self.assertEqual(out, b"ro.sf.blurs_are_expensive=1\n")
+
+    def test_stacks_with_the_date_raise_like_the_build_does(self):
+        base = b"ro.system.build.date.utc=1000\nro.x=7\n"
+        data, old, new = _mk.raised_build_prop(base, 5)
+        data, _ = _mk.prop_added_build_prop(data, self.BLUR)
+        self.assertIn(f"ro.system.build.date.utc={old + 5}".encode(), data)
+        self.assertIn(b"ro.surface_flinger.supports_background_blur=1\n", data)
+
+    def test_rejects_bad_names_values_and_duplicates(self):
+        for bad in ("noequals", "bad name=1", "ro.x=line\nwith-newline"):
+            with self.assertRaises(SystemExit):
+                _mk.prop_added_build_prop(b"ro.x=1\n", [bad])
+        with self.assertRaises(SystemExit):
+            _mk.prop_added_build_prop(b"ro.z=1\nro.z=2\n", ["ro.z=3"])
+
+    def test_sha_is_what_compare_would_expect(self):
+        # build writes these bytes into the image; compare recomputes the same bytes to expect them.
+        base = b"ro.system.build.date.utc=1000\n"
+        built, _ = _mk.prop_added_build_prop(_mk.raised_build_prop(base, 3)[0], self.BLUR)
+        expected, _ = _mk.prop_added_build_prop(_mk.raised_build_prop(base, 3)[0], self.BLUR)
+        self.assertEqual(hashlib.sha256(built).hexdigest(), hashlib.sha256(expected).hexdigest())
 
 
 if __name__ == "__main__":

@@ -145,7 +145,7 @@ jobs:
             # The GSI stays userdebug so `adb root` works; nothing here spoofs attestation.
             sudo apt-get install -y -qq python3-pil >/dev/null
             mkdir -p "$WORK/bootanim"
-            python3 -I scripts/gsi/make-earthos-bootanimation.py --out "$WORK/bootanim/bootanimation.zip" --size 1080
+            python3 -I scripts/gsi/make-earthos-bootanimation.py --out "$WORK/bootanim/bootanimation.zip" --width 1080 --height 2340
             python3 -I scripts/gsi/earthos-extras/make-bootanim-manifest.py --zip "$WORK/bootanim/bootanimation.zip" --out-dir "$WORK/bootanim"
             # Stamp ro.system.build.date.utc to the actual BUILD TIME so a re-roll of the same PE 12.1
             # GSI is genuinely newer than the installed build (the Updater compares that date). make-erofs
@@ -156,6 +156,12 @@ jobs:
             SYS_PLUS=$(( $(date -u +%s) - BASE ))
             (( SYS_PLUS >= 1 )) || SYS_PLUS=1
             add=(--add-manifest scripts/gsi/phh-su/manifest.json --add-manifest "$WORK/updater/updater-add.json" --add-manifest "$WORK/bootanim/bootanim-add.json" --system-date-utc-plus "$SYS_PLUS")
+            # "Liquid glass": turn on the system's real SurfaceFlinger background blur (Material You
+            # translucency) by setting its two props in the su image's /system/build.prop, through the
+            # same make-erofs build.prop mechanism as the date bump (replace/append, everything else
+            # byte-for-byte). This is the honest blur - no untrusted RRO is shipped. It is
+            # GPU-dependent and, like everything here, boot_tested=false (not verified on a phone).
+            add+=(--system-prop-add ro.surface_flinger.supports_background_blur=1 --system-prop-add ro.sf.blurs_are_expensive=1)
           fi
           echo "ADD=${add[*]}" >> "$GITHUB_ENV"
           python3 -I scripts/gsi/pe-pure-base-manifest.py --profile pe12-pure --image "$WORK/pe.img" \

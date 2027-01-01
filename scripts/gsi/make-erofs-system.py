@@ -68,6 +68,13 @@ keeps the base's mode, owner and extended attributes), so a build with additions
 build of the same base do not share the date Experience Updater identifies an installed system by
 (Selection.identify, InstallRecords.reconcile). compare then expects /system/build.prop to be the
 base's with exactly that line raised.
+  build/compare ... --add-manifest ... --system-prop-add KEY=VALUE [--system-prop-add ...]
+also sets each KEY=VALUE in /system/build.prop (replacing an existing line for that key, or
+appending a new one); everything else in the file is left byte-for-byte. The su builds use this for
+the SurfaceFlinger background-blur props (the honest "liquid glass" translucency):
+ro.surface_flinger.supports_background_blur=1 and ro.sf.blurs_are_expensive=1. compare then expects
+/system/build.prop to carry exactly those values. Like --system-date-utc-plus, it needs
+--add-manifest (build.prop is only restaged when the build has additions).
 """
 import argparse
 import ctypes
@@ -486,6 +493,46 @@ def raised_build_prop(data, plus):
     return b"\n".join(lines), old, old + plus
 
 
+PROP_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
+
+
+def parse_prop_add(item):
+    """"key=value" -> (key, value), with an Android-style property name and a one-line value."""
+    if "=" not in item:
+        raise SystemExit(f"--system-prop-add {item!r}: must be key=value")
+    key, _, value = item.partition("=")
+    key = key.strip()
+    if not PROP_NAME_RE.match(key):
+        raise SystemExit(f"--system-prop-add {item!r}: {key!r} is not a valid property name")
+    if "\n" in value or "\r" in value:
+        raise SystemExit(f"--system-prop-add {item!r}: the value must be a single line")
+    return key, value
+
+
+def prop_added_build_prop(data, items):
+    """(new bytes, [(key, value), ...]): /system/build.prop with each key set to value. An existing
+    line for the key is replaced in place (exactly one may exist); a new key is appended. Everything
+    else is left byte-for-byte as it was, including the trailing newline."""
+    lines = data.split(b"\n")
+    applied = []
+    for item in items:
+        key, value = parse_prop_add(item)
+        prefix = key.encode() + b"="
+        new_line = prefix + value.encode()
+        idx = [i for i, ln in enumerate(lines) if ln.startswith(prefix)]
+        if len(idx) > 1:
+            raise SystemExit(f"--system-prop-add: /system/build.prop already has {len(idx)} "
+                             f"{key}= lines")
+        if idx:
+            lines[idx[0]] = new_line
+        elif lines and lines[-1] == b"":
+            lines.insert(len(lines) - 1, new_line)   # keep the file's trailing newline
+        else:
+            lines.append(new_line)
+        applied.append((key, value))
+    return b"\n".join(lines), applied
+
+
 def copy_meta(src, dst):
     """Mode, owner, group and every extended attribute of src onto dst (both directories, or both
     regular files)."""
@@ -575,8 +622,11 @@ def cmd_build(a):
     if ts <= 0:
         sys.exit("no --timestamp and no ro.system.build.date.utc in the base")
     adds, triples, add_reports, date_change, replaced = [], [], [], None, set()
+    prop_changes = []
     if a.system_date_utc_plus and not a.add_manifest:
         sys.exit("--system-date-utc-plus is only for a build with --add-manifest")
+    if a.system_prop_add and not a.add_manifest:
+        sys.exit("--system-prop-add is only for a build with --add-manifest")
     if a.system_date_utc_plus < 0:
         sys.exit("--system-date-utc-plus must not be negative")
     if a.add_manifest:
@@ -610,16 +660,25 @@ def cmd_build(a):
             os.mkdir(stage)
             os.mkdir(merged)
             stage_additions(src, adds, stage)
-            if a.system_date_utc_plus:
+            if a.system_date_utc_plus or a.system_prop_add:
                 bp = os.path.join(src, "system", "build.prop")
                 with open(bp, "rb") as f:
-                    data, old, new = raised_build_prop(f.read(), a.system_date_utc_plus)
+                    data = f.read()
+                if a.system_date_utc_plus:
+                    data, old, new = raised_build_prop(data, a.system_date_utc_plus)
+                    date_change = {"file": "/system/build.prop", "property": "ro.system.build.date.utc",
+                                   "base": old, "image": new}
+                    log(f"ro.system.build.date.utc {old} -> {new} in /system/build.prop")
+                if a.system_prop_add:
+                    base_props = parse_props(data.decode("utf-8", "replace"))
+                    data, applied = prop_added_build_prop(data, a.system_prop_add)
+                    for k, v in applied:
+                        prop_changes.append({"file": "/system/build.prop", "property": k, "value": v,
+                                             "action": "replaced" if k in base_props else "added"})
+                        log(f"set {k}={v} in /system/build.prop ({prop_changes[-1]['action']})")
                 with open(os.path.join(stage, "system", "build.prop"), "wb") as f:
                     f.write(data)
                 copy_meta(bp, os.path.join(stage, "system", "build.prop"))
-                date_change = {"file": "/system/build.prop", "property": "ro.system.build.date.utc",
-                               "base": old, "image": new}
-                log(f"ro.system.build.date.utc {old} -> {new} in /system/build.prop")
             overlay_mount(stage, src, merged)
             tree = merged
             for x in adds:
@@ -712,10 +771,11 @@ def cmd_build(a):
         manifest["added"] = {**per[0], "paths": paths_of(adds),
                              "bytes": sum(x.get("bytes", 0) for x in adds), "manifests": per}
         manifest["pure_base"]["added_files"] = len([x for x in adds if x["kind"] == "f"])
-    if date_change:
-        # The one property changed: Experience Updater tells this build from the plain one by it.
+    if date_change or prop_changes:
+        # Properties changed: the date (Experience Updater tells this build from the plain one by
+        # it) and/or the added build.prop lines (e.g. the SurfaceFlinger background-blur props).
         manifest["pure_base"]["properties_unchanged"] = False
-        manifest["pure_base"]["changed_properties"] = [date_change]
+        manifest["pure_base"]["changed_properties"] = ([date_change] if date_change else []) + prop_changes
     if a.manifest_out:
         with open(a.manifest_out, "w") as f:
             json.dump(manifest, f, indent=2)
@@ -772,14 +832,20 @@ def cmd_compare(a):
     adds = load_all_additions(a.add_manifest, a.add_payload)[1] if a.add_manifest else []
     expected_adds, add_checks = addition_checks(img, adds)
     date_change = None
-    if a.system_date_utc_plus:
-        # Expected: the base's /system/build.prop with only ro.system.build.date.utc raised.
+    prop_adds = []
+    if a.system_date_utc_plus or a.system_prop_add:
+        # Expected: the base's /system/build.prop with only ro.system.build.date.utc raised and/or
+        # the given key=value lines set; nothing else changed.
         with open(os.path.join(a.base, "system", "build.prop"), "rb") as f:
-            data, old, new = raised_build_prop(f.read(), a.system_date_utc_plus)
+            data = f.read()
+        if a.system_date_utc_plus:
+            data, old, new = raised_build_prop(data, a.system_date_utc_plus)
+            date_change = (old, new)
+        if a.system_prop_add:
+            data, prop_adds = prop_added_build_prop(data, a.system_prop_add)
         bp = base.get("system/build.prop")
         if bp is not None:
             base["system/build.prop"] = bp[:4] + (hashlib.sha256(data).hexdigest(),) + bp[5:]
-        date_change = (old, new)
     # A path that is both excluded and re-added (a replacement) is expected in the image: it is in
     # expected_adds, so it is not a leak of the base's excluded file.
     leaked = sorted(k for k in img if k not in expected_adds
@@ -823,6 +889,8 @@ def cmd_compare(a):
         got = props.get("ro.system.build.date.utc", "")
         check(f"ro.system.build.date.utc raised from {date_change[0]} to {date_change[1]} (the rest of "
               "/system/build.prop as the base's)", got == str(date_change[1]), got)
+    for k, v in prop_adds:
+        check(f"{k}={v} in /system/build.prop", props.get(k, "") == v, props.get(k, ""))
     for p in a.expect_present:
         check(f"present {p}", p.lstrip("/") in img)
     report = {
@@ -877,6 +945,9 @@ def main():
                    help="payload directory for the matching --add-manifest by position (default: each manifest's own directory)")
     b.add_argument("--system-date-utc-plus", type=int, default=0, metavar="SECONDS",
                    help="with --add-manifest: raise ro.system.build.date.utc in /system/build.prop by SECONDS")
+    b.add_argument("--system-prop-add", action="append", default=[], metavar="KEY=VALUE",
+                   help="with --add-manifest: set KEY=VALUE in /system/build.prop (replace an existing "
+                        "line or append; repeatable), e.g. ro.surface_flinger.supports_background_blur=1")
     c = sub.add_parser("compare")
     c.add_argument("--base", required=True, help="the base system image, mounted read-only")
     c.add_argument("--image-dir", required=True, help="the EROFS image, mounted read-only or extracted as root")
@@ -890,6 +961,8 @@ def main():
     c.add_argument("--add-payload", action="append", default=[], metavar="DIR")
     c.add_argument("--system-date-utc-plus", type=int, default=0, metavar="SECONDS",
                    help="the build's --system-date-utc-plus: /system/build.prop is expected with that date")
+    c.add_argument("--system-prop-add", action="append", default=[], metavar="KEY=VALUE",
+                   help="the build's --system-prop-add(s): /system/build.prop is expected with each KEY=VALUE set")
     c.add_argument("--report")
     d = sub.add_parser("audit", help="check an image against the EMUI 9.1 (4.9) EROFS driver (no mount)")
     d.add_argument("--image", required=True)

@@ -26,21 +26,49 @@ HAS_PIL = importlib.util.find_spec("PIL") is not None
 
 
 class BootAnim(unittest.TestCase):
+    def _first_frame_size(self, z, names, part):
+        from PIL import Image
+        import io
+        frame = next(n for n in names if n.startswith(part + "/") and n.endswith(".png"))
+        return Image.open(io.BytesIO(z.read(frame))).size
+
     @unittest.skipUnless(HAS_PIL, "Pillow not installed")
-    def test_generates_valid_bootanimation(self):
+    def test_generates_valid_bootanimation_at_device_resolution(self):
+        # The Huawei Y9 2019 (JKM-LX2) panel is 1080x2340 (FHD+). The frames MUST be that portrait
+        # resolution and desc.txt's first line MUST match the PNG frame size exactly, or the player
+        # rejects the animation and the stock dots / a white screen show instead.
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "bootanimation.zip")
-            subprocess.run([sys.executable, GEN, "--out", out, "--size", "64"], check=True,
+            subprocess.run([sys.executable, GEN, "--out", out], check=True,
                            cwd=REPO, stdout=subprocess.DEVNULL)
             z = zipfile.ZipFile(out)
             names = z.namelist()
             self.assertEqual(names[0], "desc.txt")  # the player needs desc.txt first
             self.assertTrue(all(i.compress_type == zipfile.ZIP_STORED for i in z.infolist()))
             desc = z.read("desc.txt").decode()
-            self.assertRegex(desc, r"^64 64 30\n")
+            header = desc.splitlines()[0].split()
+            w, h, fps = int(header[0]), int(header[1]), int(header[2])
+            # The default is the device's real portrait resolution.
+            self.assertEqual((w, h), (1080, 2340))
             for part in ("part0", "part1", "part2"):
                 self.assertIn(part, desc)  # the part is named in desc.txt
                 self.assertTrue(any(n.startswith(part + "/") and n.endswith(".png") for n in names))
+                # The header geometry matches every frame's real PNG size (the load-bearing invariant).
+                self.assertEqual(self._first_frame_size(z, names, part), (w, h))
+
+    @unittest.skipUnless(HAS_PIL, "Pillow not installed")
+    def test_desc_header_matches_frame_size_at_any_resolution(self):
+        # Same invariant at an explicit (small, fast) --width/--height: the header always equals the
+        # rendered frame size, never a square fallback.
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "bootanimation.zip")
+            subprocess.run([sys.executable, GEN, "--out", out, "--width", "120", "--height", "260"],
+                           check=True, cwd=REPO, stdout=subprocess.DEVNULL)
+            z = zipfile.ZipFile(out)
+            names = z.namelist()
+            self.assertRegex(z.read("desc.txt").decode(), r"^120 260 \d+\n")
+            for part in ("part0", "part1", "part2"):
+                self.assertEqual(self._first_frame_size(z, names, part), (120, 260))
 
     def test_manifest_shape(self):
         if not HAS_PIL:
@@ -52,8 +80,8 @@ class BootAnim(unittest.TestCase):
             return
         with tempfile.TemporaryDirectory() as d:
             z = os.path.join(d, "bootanimation.zip")
-            subprocess.run([sys.executable, GEN, "--out", z, "--size", "64"], check=True,
-                           cwd=REPO, stdout=subprocess.DEVNULL)
+            subprocess.run([sys.executable, GEN, "--out", z, "--width", "96", "--height", "208"],
+                           check=True, cwd=REPO, stdout=subprocess.DEVNULL)
             self._check_manifest(z, d)
 
     def _check_manifest(self, zip_path, d):
