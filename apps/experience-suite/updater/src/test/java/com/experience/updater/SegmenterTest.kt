@@ -37,7 +37,7 @@ class SegmenterTest {
         ByteArrayInputStream(src, start.toInt(), (end - start + 1).toInt())
 
     /** Serves [limit] bytes from [src] at [offset], then throws - a dropped connection mid-segment. */
-    private class FailingStream(val src: ByteArray, val offset: Int, val limit: Int) : InputStream {
+    private class FailingStream(val src: ByteArray, val offset: Int, val limit: Int) : InputStream() {
         private var pos = 0
         override fun read(): Int {
             val one = ByteArray(1)
