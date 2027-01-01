@@ -1,0 +1,78 @@
+# Retract a Pixel Experience OTA offer from pixel-experience-jkm-lx2.json (the "ota" release
+# asset the Experience Updater reads). It downloads the live manifest, removes every entry in
+# both channels whose download URL contains MATCH (default: pixelos14), and re-uploads the
+# manifest (add-only --clobber of that one asset; the other OTA manifests are untouched).
+#
+# It runs on a push that changes this file (so committing it performs the retraction) and on
+# workflow_dispatch (with a `match` input). Idempotent: if nothing matches it does not re-upload.
+# Uses the ota-pixel-experience-jkm-lx2 concurrency group so it never races a ROM publish.
+# Nothing here is boot-tested.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/retract-pe-offer.yml"
+  workflow_dispatch:
+    inputs:
+      match:
+        description: "Remove manifest entries whose download URL contains this (e.g. pixelos14)"
+        type: string
+        default: pixelos14
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ota-pixel-experience-jkm-lx2
+  cancel-in-progress: false
+
+jobs:
+  retract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      MATCH: ${{ inputs.match || 'pixelos14' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Remove the offer and re-upload the manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/ota"
+          curl -fsSL "$base/pixel-experience-jkm-lx2.json" -o man.json
+          removed=$(python3 - <<'PY'
+          import json, os
+          m = os.environ["MATCH"]
+          d = json.load(open("man.json"))
+          ch = d.get("channels", {})
+          removed = 0
+          for c in ("stable", "beta"):
+              before = len(ch.get(c, []))
+              ch[c] = [e for e in ch.get(c, []) if m not in str(e.get("url", ""))]
+              removed += before - len(ch[c])
+          # never leave an empty manifest
+          assert any(ch.get(c) for c in ("stable", "beta")), "refusing to leave an empty manifest"
+          if removed:
+              json.dump(d, open("pixel-experience-jkm-lx2.json", "w"), indent=2)
+          print(removed)
+          PY
+          )
+          echo "entries removed matching '$MATCH': $removed"
+          if [ "$removed" -gt 0 ]; then
+            # sanity: valid JSON, schema kept, and MATCH is really gone
+            python3 -c "import json,os;d=json.load(open('pixel-experience-jkm-lx2.json'));assert d.get('schema_version');assert not any(os.environ['MATCH'] in str(e.get('url','')) for c in d['channels'].values() for e in c)"
+            gh release upload ota pixel-experience-jkm-lx2.json --clobber -R "$GITHUB_REPOSITORY"
+            echo "re-uploaded pixel-experience-jkm-lx2.json"
+          else
+            echo "nothing matched '$MATCH' (already retracted); leaving the manifest unchanged"
+          fi
+
+      - name: Verify the live manifest
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/ota/pixel-experience-jkm-lx2.json" -o live.json
+          python3 -c "import json,os;d=json.load(open('live.json'));names=[e['version'] for c in d['channels'].values() for e in c];print('remaining offers:',sorted(set(names)));assert not any(os.environ['MATCH'] in str(e.get('url','')) for c in d['channels'].values() for e in c), 'MATCH still present'"
+        env:
+          MATCH: ${{ inputs.match || 'pixelos14' }}
