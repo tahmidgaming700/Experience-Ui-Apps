@@ -98,6 +98,25 @@
 - GitHub: use `gh api` REST (porcelain/GraphQL retired here). Repo scope:
   `tahmidgaming700/Experience-Ui-Apps`.
 
+## Latest (2027-01-01)
+- **Battery fix CONFIRMED working**: owner flashed `AlturaKernel-Y9-permissive-1.0-JKM.img`
+  and `dumpsys battery` now reads a real level (56%). The permissive Altura kernel is the fix;
+  the stock "ICOS" kernel lacks the JKM battery/coul driver.
+- **Incremental delta DOES NOT INSTALL — unlinked.** The 4.1 MB delta was valid as a zip but
+  its self-contained shell `update-binary` (`#!/sbin/sh` + bundled `bin/bspatch`) is rejected
+  by the recovery ("updater script corrupt"), while the FULL zips install fine via their proven
+  installer. `unlink-pe-delta.yml` (one-shot) stripped the `incremental` field from the manifest
+  so the Updater offers the FULL 1.37 GB zip. `link-pe-delta.yml` can re-link once the installer
+  is fixed. **TODO before offering deltas again: rework the delta installer to reuse the full
+  zip's working install path instead of the self-contained shell+bspatch `update-binary`.**
+- **Owner preference:** security-patch / update packages should be ~500 MB+ (like Google's),
+  not sub-MB deltas — the owner reads tiny packages as broken. Until the delta installer is
+  fixed and booted, offer full (or substantial) packages, not tiny deltas.
+- **Monday 2027-01-04 (trigger trig_01UzFBKEwwiouLBcXXi73vTL):** build a FULL OrangeFox-style
+  reskin of Harmony Recovery + Internet Recovery FROM SCRATCH (not the current logo-only change)
+  — custom splash, color scheme, restyled UI, OrangeFox-style presentation on the TWRP base,
+  keeping ORS + the Harmony signed lockdown. No third-party trademarked assets.
+
 ## Build & test
 - Full suite: `python3 -m pytest tests/ -q`.
 - Dispatch pe13-su: workflow `jkm-lx2-personal-pe13.yml`, inputs `su=true publish=true`.
