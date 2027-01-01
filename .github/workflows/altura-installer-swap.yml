@@ -1,0 +1,72 @@
+# Surgically replace the update-binary inside the published Altura OS Mobile INSTALL zips (Phosh +
+# Plasma) in release altura-os-y9-1.1 with the repo's fixed update-binary (the one that dropped the
+# hard "install Internet Recovery first" gate), then re-upload the zips (add-only --clobber). The
+# install zips are unsigned and the update-binary is added verbatim (no build-time placeholders), so
+# swapping just that one entry is safe and avoids a full rootfs rebuild. Everything else in each zip
+# (kernel.img, home.img pieces, to-android.zip, VERSION, build.json) is untouched.
+#
+# Runs on a push that changes this file, and on workflow_dispatch. After it runs, refresh the Altura
+# OTA manifest so the installer sha256 matches (dispatch altura-ota-manifest.yml). Nothing is
+# boot-tested.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/altura-installer-swap.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Altura release tag holding the install zips"
+        type: string
+        default: altura-os-y9-1.1
+
+permissions:
+  contents: write
+
+concurrency:
+  group: altura-installer-swap
+  cancel-in-progress: false
+
+jobs:
+  swap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TAG: ${{ inputs.tag || 'altura-os-y9-1.1' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Swap the fixed update-binary into both install zips and re-upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          UB=mobile/y9-os/installer/update-binary
+          # Guard: the repo copy must be the FIXED installer (proceeds, no hard Internet Recovery abort).
+          grep -q 'Internet Recovery is NOT required' "$UB" || { echo "::error::repo update-binary is not the fixed version"; exit 1; }
+          if grep -q 'abort "Your eRecovery is not Internet Recovery' "$UB"; then echo "::error::repo update-binary still hard-aborts"; exit 1; fi
+          ENTRY=META-INF/com/google/android/update-binary
+          for Z in AlturaOS-Mobile-Y9-1.1-install.zip AlturaOS-Mobile-Y9-1.1-plasma-install.zip; do
+            echo "== $Z =="
+            rm -rf work && mkdir work
+            gh release download "$TAG" -p "$Z" -O "work/$Z" -R "$GITHUB_REPOSITORY"
+            before=$(stat -c%s "work/$Z")
+            # Only touch zips that actually carry the old gate.
+            if ! unzip -p "work/$Z" "$ENTRY" 2>/dev/null | grep -q 'EREC" != internet-recovery'; then
+              echo "   no gate in $Z (already fixed?) - skipping"; continue
+            fi
+            ( cd work
+              mkdir -p "$(dirname "$ENTRY")"
+              install -m 0755 "../$UB" "$ENTRY"
+              zip -X "$Z" "$ENTRY" >/dev/null          # replace just that entry, keep the rest
+              unzip -t "$Z" >/dev/null                 # still a valid archive
+              unzip -p "$Z" "$ENTRY" | grep -q 'Internet Recovery is NOT required'
+              if unzip -p "$Z" "$ENTRY" | grep -q 'abort "Your eRecovery is not Internet Recovery'; then echo "::error::gate still present in $Z"; exit 1; fi
+              unzip -l "$Z" | grep -q 'altura/kernel.img'   # big payloads intact
+            )
+            after=$(stat -c%s "work/$Z")
+            echo "   size $before -> $after; new sha256: $(sha256sum "work/$Z" | cut -d' ' -f1)"
+            gh release upload "$TAG" "work/$Z" --clobber -R "$GITHUB_REPOSITORY"
+            echo "   re-uploaded $Z"
+          done
+          echo "Done. Now refresh the Altura OTA manifest (altura-ota-manifest.yml) so the installer sha256 matches."
