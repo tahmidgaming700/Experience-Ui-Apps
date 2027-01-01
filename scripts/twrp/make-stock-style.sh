@@ -17,7 +17,7 @@
 # Optional environment:
 #   STOCK_STYLE_REPORT_DIR  write build-report.json + validate-report.json there
 #   STOCK_STYLE_STRICT=1    refuse any input other than the image this skin was validated
-#                           against (sha256 d5784d56...7967b); default: warn and continue if
+#                           against (sha256 54f43497...534c1); default: warn and continue if
 #                           every theme anchor matches
 #   JKM_STOCK_JSON          stock.json from `scripts/twrp/jkm_stock.py fetch` - also run the
 #                           device checks of jkm_stock.py (header vs stock, partition size,

@@ -42,7 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # The release image this was written and validated against (twrp-jkm-lx2 /
 # ExperienceTWRP-jkm-lx2.img). Other builds of the same TWRP theme are accepted as long as
 # every anchor below is found; a different input only produces a warning.
-KNOWN_INPUT_SHA256 = "d5784d562e001e79dd484a0a3d5f783d1ecbdd940d2eb0839fd2e38538d7967b"
+KNOWN_INPUT_SHA256 = "54f434979ae2d3a7cfe70bf3ce70dd73ee9a3540b855b0026a4dd23b16c534c1"
 # recovery_ramdisk partition size on JKM-LX1/LX2/LX3 (EMUI 9.1 GPT, ptable.img of the official
 # JKM-LGRP2-OVS 9.1.0.373 package; same number as in ExperienceTWRP-jkm-lx2-checks.json).
 RECOVERY_RAMDISK_BYTES = 33554432
