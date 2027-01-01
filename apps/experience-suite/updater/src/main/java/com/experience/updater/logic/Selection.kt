@@ -39,6 +39,12 @@ data class Offer(
     val eraseReason: String?,
     /** True when the updater could not tell which build is installed and offers the newest. */
     val installedUnknown: Boolean,
+    /**
+     * The build's incremental delta applies to this phone: it has a delta whose
+     * from_system_build_date_utc equals the installed ro.system.build.date.utc, so the updater can
+     * download the small delta instead of the full zip (falling back to the full one on failure).
+     */
+    val deltaApplicable: Boolean = false,
 )
 
 sealed interface CheckResult {
@@ -137,7 +143,10 @@ object Selection {
                 "This build erases the phone: internal storage, apps and accounts. The microSD card is kept."
             else -> null
         }
-        return Offer(b, kind, eraseData = reason != null, eraseReason = reason, installedUnknown = unknown)
+        // The delta patches FROM the installed system image: offer it only when the phone's
+        // ro.system.build.date.utc is exactly the delta's from_system_build_date_utc.
+        val deltaApplicable = b.incremental?.let { installed.systemDateUtc > 0 && installed.systemDateUtc == it.fromSystemBuildDateUtc } ?: false
+        return Offer(b, kind, eraseData = reason != null, eraseReason = reason, installedUnknown = unknown, deltaApplicable = deltaApplicable)
     }
 
     fun androidName(b: OsBuild): String = b.androidVersion.takeIf { it.isNotBlank() }?.let { "Android $it" } ?: "Android API ${b.sdk}"

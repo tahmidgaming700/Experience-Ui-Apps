@@ -168,6 +168,39 @@ class MakePeManifest(unittest.TestCase):
         self.pe121(out)
         self.assertNotIn("experience_ui", json.load(open(out))["channels"]["stable"][0]["requires"])
 
+    def test_incremental_delta(self):
+        out = os.path.join(self.d, "pe.json")
+        self.pe121(out)
+        bp = self._file("build.prop", b"ro.system.build.version.sdk=33\nro.system.build.date.utc=1700000000\n")
+        delta_url = f"{DL}/jkm-lx2-pe13/ExperienceUpdate-jkm-lx2-pe13-delta.zip"
+        inc = self._file("incremental.json", json.dumps({
+            "from_system_build_date_utc": 1668678761, "from_sha256": "a" * 64, "from_size": 100,
+            "to_system_build_date_utc": 1700000000, "to_sha256": "b" * 64, "to_size": 200,
+            "delta_url": delta_url, "delta_size": 12345, "delta_sha256": "c" * 64,
+        }).encode())
+        self.pe13(out, "--base-manifest", out, "--build-prop", bp, "--incremental-json", inc)
+        m = json.load(open(out))
+        self.assertEqual(mpm.validate(m), [])
+        b13 = next(b for b in m["channels"]["beta"] if b["sdk"] == 33)
+        self.assertEqual(b13["incremental"], {
+            "from_system_build_date_utc": 1668678761, "url": delta_url, "size": 12345, "sha256": "c" * 64,
+        })
+        # No --incremental-json -> no field (first build / no delta).
+        self.pe13(out)
+        self.assertNotIn("incremental", json.load(open(out))["channels"]["beta"][0])
+        # A non-delta URL (wrong suffix) is refused.
+        bad = self._file("bad.json", json.dumps({
+            "from_system_build_date_utc": 1668678761, "delta_url": f"{DL}/x/foo.zip",
+            "delta_size": 1, "delta_sha256": "c" * 64,
+        }).encode())
+        self.assertIn("-delta.zip", self.pe13(out, "--incremental-json", bad, ok=False).stderr)
+        # A delta whose to_system_build_date_utc isn't this build's system date is refused.
+        mism = self._file("mism.json", json.dumps({
+            "from_system_build_date_utc": 1668678761, "to_system_build_date_utc": 1699999999,
+            "delta_url": delta_url, "delta_size": 1, "delta_sha256": "c" * 64,
+        }).encode())
+        self.assertIn("to_system_build_date_utc", self.pe13(out, "--build-prop", bp, "--incremental-json", mism, ok=False).stderr)
+
 
 class CheckPeManifest(unittest.TestCase):
     def manifest(self):
@@ -298,13 +331,13 @@ class UpdaterRelease(unittest.TestCase):
     def test_workflow(self):
         w = open(WORKFLOW).read()
         self.assertIn("workflow_dispatch", w)
-        self.assertRegex(w, r"default: experience-updater-1\.8\.1")
-        self.assertIn('VERSION: "1.8.1"', w)
+        self.assertRegex(w, r"default: experience-updater-1\.8\.2")
+        self.assertIn('VERSION: "1.8.2"', w)
         self.assertIn(":updater:testDebugUnitTest", w)
         self.assertIn(":updater:assembleRelease", w)
-        self.assertIn("ExperienceUpdater-1.8.1.apk", w)
+        self.assertIn("ExperienceUpdater-1.8.2.apk", w)
         self.assertIn("SHA256SUMS", w)
-        self.assertIn("docs/releases/experience-updater-1.8.1.md", w)
+        self.assertIn("docs/releases/experience-updater-1.8.2.md", w)
         self.assertNotIn("experience-updater-1.0", w)
         self.assertNotIn("experience-updater-1.1", w)
         self.assertNotIn("experience-updater-1.2", w)
@@ -317,7 +350,7 @@ class UpdaterRelease(unittest.TestCase):
         g = open(os.path.join(REPO, "apps", "experience-suite", "updater", "build.gradle.kts")).read()
         version = re.search(r'^  VERSION: "([^"]+)"$', w, re.M).group(1)
         self.assertIn(f'versionName = "{version}"', g)
-        self.assertIn("versionCode = 10", g)
+        self.assertIn("versionCode = 11", g)
         self.assertTrue(os.path.exists(os.path.join(REPO, "docs", "releases", f"experience-updater-{version}.md")))
         # Publishing only by hand, always a pre-release, never "latest".
         self.assertRegex(w, r"if: \$\{\{ github.event_name == 'workflow_dispatch' && inputs.publish \}\}")

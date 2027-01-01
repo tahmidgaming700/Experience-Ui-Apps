@@ -46,7 +46,7 @@ on:
       tag:
         description: "Release tag (experience-updater-<versionName>)"
         type: string
-        default: experience-updater-1.8.1
+        default: experience-updater-1.8.2
       allow_one_off_key:
         description: "Publish even without the stable signing key (one-off key; later versions need an uninstall)"
         type: boolean
@@ -60,9 +60,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSION: "1.8.1"
-  APK: ExperienceUpdater-1.8.1.apk
-  NOTES: docs/releases/experience-updater-1.8.1.md
+  VERSION: "1.8.2"
+  APK: ExperienceUpdater-1.8.2.apk
+  NOTES: docs/releases/experience-updater-1.8.2.md
 
 jobs:
   build:

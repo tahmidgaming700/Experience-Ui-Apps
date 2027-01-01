@@ -189,4 +189,26 @@ class SelectionTest {
         val m = Manifest(2, Source.PixelExperience, "PE", listOf(build(33, "PE13.1")))
         assertTrue(Selection.evaluate(m, "beta", pe121) is CheckResult.NotPublished)
     }
+
+    @Test fun incrementalDeltaAppliesOnlyWhenInstalledDateIsTheDeltaSource() {
+        val deltaUrl = "${Fixtures.DL}/jkm-lx2-pe13/ExperienceUpdate-jkm-lx2-pe13-delta.zip"
+        // PE13 carries a delta FROM the 12.1 system image: offered as delta to a phone on 12.1.
+        val fromPe121 = pe.builds.map {
+            if (it.sdk == 33) it.copy(incremental = com.experience.updater.logic.IncrementalDelta(PE121_DATE, deltaUrl, 5000, Fixtures.SHA_C)) else it
+        }
+        val o = available(Selection.evaluate(Manifest(2, Source.PixelExperience, "PE", fromPe121), "beta", pe121))
+        assertEquals("PE13.202612141200", o.build.buildNumber)
+        assertEquals(OfferKind.Upgrade, o.kind)
+        assertTrue(o.deltaApplicable)
+        assertEquals(deltaUrl, o.build.asDelta()!!.url)
+        // A delta whose source is a different system date is not applicable: the full zip is offered.
+        val fromOther = pe.builds.map {
+            if (it.sdk == 33) it.copy(incremental = com.experience.updater.logic.IncrementalDelta(999L, deltaUrl, 5000, Fixtures.SHA_C)) else it
+        }
+        val o2 = available(Selection.evaluate(Manifest(2, Source.PixelExperience, "PE", fromOther), "beta", pe121))
+        assertEquals("PE13.202612141200", o2.build.buildNumber)
+        assertFalse(o2.deltaApplicable)
+        // No incremental at all -> never delta-applicable (backward compatible).
+        assertFalse(available(Selection.evaluate(pe, "beta", pe121)).deltaApplicable)
+    }
 }

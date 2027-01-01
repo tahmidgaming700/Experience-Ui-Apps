@@ -112,6 +112,62 @@ class PeSuWiring(unittest.TestCase):
         for name, path in self.cases.items():
             yaml.safe_load(read(path))
 
+    # ---- incremental (delta) OTA wiring, pe13 su path only -------------------
+    def test_pe13_has_guarded_incremental_delta_step(self):
+        src = read(self.cases["pe13"])
+        self.assertIn("Incremental OTA delta from the previous pe13-su build", src,
+                      "pe13: no incremental delta step")
+        # su only, and never fails the whole ROM build (subshell + warn-and-continue).
+        self.assertIn("if: ${{ env.SU == 'true' }}", src, "pe13: delta step not gated on su")
+        self.assertIn("never fails the build", src, "pe13: delta step not advertised as non-fatal")
+        self.assertIn("::warning::incremental OTA delta", src, "pe13: delta failure does not warn")
+        self.assertIn('rm -f "assets/$NAME-delta.zip" assets/incremental.json', src,
+                      "pe13: delta failure does not fall back to full-only")
+
+    def test_pe13_delta_fetches_previous_and_diffs_to_new(self):
+        src = read(self.cases["pe13"])
+        # Fetch the previous full su zip from this release tag and reassemble its EROFS image
+        # from the 128-MiB pieces, then diff FROM it TO this build's system.img.
+        self.assertIn("releases/download/$TAG/$NAME.zip", src, "pe13: previous full zip not fetched")
+        self.assertIn("first su build?) - skipping delta cleanly", src,
+                      "pe13: first build (no previous release) is not a clean skip")
+        self.assertIn('unzip -o "$WORK/prev/prev.zip"', src, "pe13: previous zip not unzipped")
+        self.assertIn('cat "$WORK/prev/ex"/system.img.[0-9][0-9][0-9] > "$WORK/prev/system.prev.img"', src,
+                      "pe13: previous system image not reassembled from pieces")
+        self.assertIn("scripts/rom/make-incremental-ota.py", src, "pe13: delta builder not invoked")
+        self.assertIn('--from-img "$WORK/prev/system.prev.img" --to-img "$WORK/out/system.img"', src,
+                      "pe13: delta not built from previous image to this build's")
+
+    def test_pe13_delta_builds_and_embeds_static_aarch64_bspatch(self):
+        src = read(self.cases["pe13"])
+        self.assertIn("gcc-aarch64-linux-gnu", src, "pe13: no aarch64 cross toolchain for bspatch")
+        self.assertIn("mobile/harmony-recovery/tools/bspatch.c", src, "pe13: vendored bspatch.c not compiled")
+        self.assertIn("--bspatch-bin", src, "pe13: bspatch binary not passed to the delta builder")
+        self.assertIn("ARM aarch64", src, "pe13: built bspatch is not checked to be aarch64")
+
+    def test_pe13_writes_incremental_json_contract(self):
+        src = read(self.cases["pe13"])
+        self.assertIn("assets/incremental.json", src, "pe13: incremental.json not written")
+        self.assertIn('--out "assets/$NAME-delta.zip"', src, "pe13: delta zip not named ...-delta.zip in assets")
+        # The shared contract make-pe-manifest.py reads, keyed on the FROM build date.
+        for key in ("from_system_build_date_utc", "from_sha256", "from_size",
+                    "to_system_build_date_utc", "to_sha256", "to_size",
+                    "delta_url", "delta_size", "delta_sha256"):
+            self.assertIn(key, src, f"pe13: incremental.json missing {key}")
+
+    def test_pe13_release_guard_allows_the_delta_zip(self):
+        src = read(self.cases["pe13"])
+        # The add-only delta lives in the same release; the "refuse other zips" guard must let it.
+        self.assertIn('grep -vxF "$NAME.zip" | grep -vxF "$NAME-delta.zip"', src,
+                      "pe13: release guard would reject the add-only delta zip")
+
+    def test_vendored_bspatch_source_exists_and_is_self_contained(self):
+        bsp = os.path.join(REPO, "mobile", "harmony-recovery", "tools", "bspatch.c")
+        self.assertTrue(os.path.exists(bsp), "vendored bspatch.c missing")
+        body = read(bsp)
+        self.assertIn("BSDIFF40", body, "bspatch.c does not read the BSDIFF40 format")
+        self.assertIn("boot_tested=false", body, "bspatch.c drops the honesty note")
+
     def test_no_bare_negated_check_swallowed_by_set_e(self):
         # A line like `! cmd` under set -e is ignored; our negated checks must use [[ ! ... ]] || ...
         for name, path in self.cases.items():

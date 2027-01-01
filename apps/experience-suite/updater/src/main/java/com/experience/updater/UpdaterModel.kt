@@ -135,7 +135,13 @@ object UpdaterModel {
                 CheckResult.Error("The check failed (${e.message ?: e.javaClass.simpleName})")
             }
             Log.i(TAG, "result $result")
-            if (result is CheckResult.Available) DownloadController.restore(app, result.offer.build)
+            if (result is CheckResult.Available) {
+                // Restore the build the offer downloads by default: the incremental delta when it
+                // applies to this phone, else the full zip (the UI can still fall back to the full).
+                val o = result.offer
+                val restoreBuild = (if (o.deltaApplicable) o.build.asDelta() else null) ?: o.build
+                DownloadController.restore(app, restoreBuild)
+            }
             _check.value = CheckState.Done(result, System.currentTimeMillis())
         }
     }
@@ -182,8 +188,13 @@ object UpdaterModel {
      * "Install automatically" (root only): re-verifies the zip, writes the OpenRecoveryScript
      * `install /external_sd/...` and reboots to recovery. The script never wipes; an erase step
      * stays the user's (shown in the steps).
+     *
+     * [downloaded] is the build whose zip is on the card — the incremental delta when the offer
+     * routed the delta, else the full build ([offer.build]). The file is verified against its
+     * checksum, but the install is recorded under the offer's (final) build number either way,
+     * because flashing the delta produces the same final build.
      */
-    fun installWithRoot(context: Context, offer: Offer, saved: Saved) {
+    fun installWithRoot(context: Context, offer: Offer, downloaded: OsBuild, saved: Saved) {
         if (installJob?.isActive == true) return
         if (DeviceInfo.desktop != null) return // never root, never recovery on EarthOS S Desktop
         val app = context.applicationContext
@@ -206,7 +217,7 @@ object UpdaterModel {
             }
             _install.value = InstallState.Working("Checking the download again…")
             val sha = runCatching { Downloader.sha256(app, saved) }.getOrNull()
-            if (sha != offer.build.sha256) {
+            if (sha != downloaded.sha256) {
                 _install.value = InstallState.Failed("The download no longer matches its checksum. Delete it and download again.")
                 return@launch
             }

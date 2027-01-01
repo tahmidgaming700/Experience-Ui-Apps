@@ -134,7 +134,8 @@ class UiActions(
     val onDownload: (OsBuild) -> Unit = {},
     val onPause: () -> Unit = {},
     val onDelete: (DownloadState.Ready) -> Unit = {},
-    val onInstallRoot: (Offer, Saved) -> Unit = { _, _ -> },
+    /** Install the downloaded zip via root: (offer, the downloaded build — delta or full, saved). */
+    val onInstallRoot: (Offer, OsBuild, Saved) -> Unit = { _, _, _ -> },
     val onDismissInstall: () -> Unit = {},
     val onDismissDownload: () -> Unit = {},
     val onNotificationSettings: () -> Unit = {},
@@ -453,7 +454,12 @@ private fun AdminPanel(state: UiState, actions: UiActions) {
 private fun EarthOsLane(state: UiState, actions: UiActions, padding: PaddingValues) {
     val done = state.check as? CheckState.Done
     val offer = (done?.result as? CheckResult.Available)?.offer
-    val dl = if (offer != null) state.download.takeIf { com.experience.updater.UpdaterModel.isFor(it, offer.build) } ?: DownloadState.Idle else DownloadState.Idle
+    // The build actually downloaded/installed: the incremental delta when it applies to this phone
+    // and the user hasn't fallen back, else the full zip. preferDelta resets per offered build.
+    var preferDelta by rememberSaveable(offer?.build?.buildNumber ?: "") { mutableStateOf(offer?.deltaApplicable == true) }
+    val deltaBuild = offer?.let { if (it.deltaApplicable) it.build.asDelta() else null }
+    val target = if (preferDelta && deltaBuild != null) deltaBuild else offer?.build
+    val dl = if (target != null) state.download.takeIf { com.experience.updater.UpdaterModel.isFor(it, target) } ?: DownloadState.Idle else DownloadState.Idle
     val versionLine = "EarthOS · ${state.system.base} · " + (state.system.installedBuild ?: "Android ${state.system.android}")
     val checking = state.check is CheckState.Checking
 
@@ -491,7 +497,7 @@ private fun EarthOsLane(state: UiState, actions: UiActions, padding: PaddingValu
                 Notice(Icons.Outlined.NotificationsOff, "Notifications are off", "Progress shows only here.", action = "Turn on" to actions.onNotificationSettings)
                 Spacer(Modifier.height(12.dp))
             }
-            OfferCard(offer, dl, state, actions)
+            OfferCard(offer, target ?: offer.build, isDelta = preferDelta && deltaBuild != null, dl, state, actions, onFallbackToFull = { preferDelta = false })
             Spacer(Modifier.height(32.dp))
         }
     } else {
@@ -894,7 +900,19 @@ private fun kindText(o: Offer): String = when (o.kind) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ColumnScope.OfferCard(offer: Offer, dl: DownloadState, state: UiState, actions: UiActions) {
+private fun ColumnScope.OfferCard(
+    offer: Offer,
+    /** The build whose zip is downloaded/installed: the incremental delta when [isDelta], else the full build. */
+    target: OsBuild,
+    isDelta: Boolean,
+    dl: DownloadState,
+    state: UiState,
+    actions: UiActions,
+    /** Switch from the delta to the full zip (after a delta failure, or the user's choice). */
+    onFallbackToFull: () -> Unit,
+) {
+    // Labels, changelog, erase warnings and install steps come from the full build; only the
+    // download (url/size/sha256) is the delta's when [isDelta].
     val b = offer.build
     var showChangelog by remember { mutableStateOf(false) }
     GlassCard {
@@ -902,9 +920,18 @@ private fun ColumnScope.OfferCard(offer: Offer, dl: DownloadState, state: UiStat
             Text(kindText(offer), style = MaterialTheme.typography.labelLarge, color = HarmonyBlue)
             Text(b.label, style = MaterialTheme.typography.titleLarge)
             Text(
-                "${Selection.androidName(b)} · ${b.buildNumber}" + (if (b.size > 0) " · ${DownloadService.formatSize(b.size)}" else ""),
+                "${Selection.androidName(b)} · ${b.buildNumber}" + (if (target.size > 0) " · ${DownloadService.formatSize(target.size)}" else ""),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (isDelta) {
+                // A small delta, with the full zip named as the fallback.
+                Text(
+                    "Delta update" + (if (target.size > 0) " · ${DownloadService.formatSize(target.size)}" else "") +
+                        " — only the change from your installed build." +
+                        (if (b.size > 0) " Full update ${DownloadService.formatSize(b.size)} is used if the delta can't be applied." else ""),
+                    style = MaterialTheme.typography.bodySmall, color = HarmonyBlue,
+                )
+            }
             // Per-build honesty, kept next to the install action.
             if (!b.bootTested) Text("Not boot-tested: nobody has confirmed this build starts on a phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             if (offer.installedUnknown) Text("The updater can't tell which build is installed, so it offers the newest one.", style = MaterialTheme.typography.bodySmall)
@@ -918,7 +945,7 @@ private fun ColumnScope.OfferCard(offer: Offer, dl: DownloadState, state: UiStat
     Spacer(Modifier.height(16.dp))
 
     // A download (or its check) of another build is running: one at a time.
-    val busyOther = state.download.takeIf { !com.experience.updater.UpdaterModel.isFor(it, b) }?.let {
+    val busyOther = state.download.takeIf { !com.experience.updater.UpdaterModel.isFor(it, target) }?.let {
         when (it) {
             is DownloadState.Running -> it.build
             is DownloadState.Verifying -> it.build
@@ -940,7 +967,7 @@ private fun ColumnScope.OfferCard(offer: Offer, dl: DownloadState, state: UiStat
     }
 
     when (dl) {
-        DownloadState.Idle -> HarmonyPill("Download", onClick = { actions.onDownload(b) }, enabled = state.sdCard)
+        DownloadState.Idle -> HarmonyPill(if (isDelta) "Download delta" else "Download", onClick = { actions.onDownload(target) }, enabled = state.sdCard)
         is DownloadState.Running -> {
             // The hero ring shows progress; here just the size and one cancel.
             Text("Size: ${DownloadService.formatSize(dl.total)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 10.dp))
@@ -950,7 +977,15 @@ private fun ColumnScope.OfferCard(offer: Offer, dl: DownloadState, state: UiStat
         is DownloadState.Failed -> {
             Notice(Icons.Outlined.WarningAmber, if (dl.noSdCard) "microSD card required" else "Download stopped", dl.message, error = true)
             Spacer(Modifier.height(12.dp))
-            HarmonyPill("Resume", onClick = { actions.onDismissDownload(); actions.onDownload(b) }, enabled = state.sdCard)
+            if (isDelta) {
+                // Fall back to the full zip when the delta can't be downloaded/verified.
+                Text("Couldn't get the delta. The full update installs the same build.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                HarmonyPill("Download full update", onClick = { actions.onDismissDownload(); onFallbackToFull(); actions.onDownload(b) }, enabled = state.sdCard)
+                HarmonyTextAction("Retry delta", onClick = { actions.onDismissDownload(); actions.onDownload(target) })
+            } else {
+                HarmonyPill("Resume", onClick = { actions.onDismissDownload(); actions.onDownload(target) }, enabled = state.sdCard)
+            }
         }
         is DownloadState.Ready -> ReadySection(offer, dl, state, actions)
     }
@@ -1022,7 +1057,7 @@ private fun ColumnScope.ReadySection(offer: Offer, ready: DownloadState.Ready, s
             shape = RoundedCornerShape(28.dp),
             title = { Text("Install automatically?") },
             text = { Text(InstallSteps.automaticNote(offer) + (offer.eraseReason?.let { "\n\n$it" } ?: "")) },
-            confirmButton = { HarmonyPill("Restart and install", onClick = { confirm = false; actions.onInstallRoot(offer, ready.saved) }) },
+            confirmButton = { HarmonyPill("Restart and install", onClick = { confirm = false; actions.onInstallRoot(offer, ready.build, ready.saved) }) },
             dismissButton = { HarmonyTextAction("Cancel", onClick = { confirm = false }) },
         )
     }

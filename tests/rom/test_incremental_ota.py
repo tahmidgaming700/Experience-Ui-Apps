@@ -88,10 +88,21 @@ def _build_images(dirpath: pathlib.Path):
     return from_img, to_img, False
 
 
-def _make_delta(workdir: pathlib.Path, from_img, to_img, partition=None):
+def _dummy_bspatch(dirpath: pathlib.Path) -> pathlib.Path:
+    """A stand-in for the static aarch64 bspatch. The unit tests check packaging,
+    not the aarch64 compile (done in CI), so any bytes with an ELF-ish header do.
+    It is embedded at bin/bspatch and never executed here."""
+    p = dirpath / "bspatch.aarch64"
+    p.write_bytes(b"\x7fELF" + b"\x00dummy-aarch64-bspatch-for-packaging-tests\x00" * 4)
+    return p
+
+
+def _make_delta(workdir: pathlib.Path, from_img, to_img, partition=None, bspatch=None):
     out = workdir / "delta.zip"
+    if bspatch is None:
+        bspatch = _dummy_bspatch(workdir)
     cmd = ["python3", "-I", str(SCRIPT), "--from-img", str(from_img),
-           "--to-img", str(to_img), "--out", str(out)]
+           "--to-img", str(to_img), "--bspatch-bin", str(bspatch), "--out", str(out)]
     if partition:
         cmd += ["--partition", partition]
     res = subprocess.run(cmd, check=True, capture_output=True, text=True)
@@ -149,33 +160,53 @@ class TestZipStructure(unittest.TestCase):
     def tearDown(self):
         self._td.cleanup()
 
-    def test_contains_update_binary_and_patch(self):
+    def test_contains_update_binary_patch_and_bspatch(self):
         with zipfile.ZipFile(self.out) as z:
             names = set(z.namelist())
         self.assertIn("META-INF/com/google/android/update-binary", names)
         self.assertIn("META-INF/com/google/android/updater-script", names)
         self.assertIn("patch/system.p", names)
+        # The self-contained installer carries its own static bspatch.
+        self.assertIn("bin/bspatch", names)
 
-    def test_update_binary_is_a_shell_installer(self):
+    def test_bspatch_binary_is_present_and_executable(self):
+        with zipfile.ZipFile(self.out) as z:
+            self.assertIn("bin/bspatch", z.namelist())
+            self.assertGreater(len(z.read("bin/bspatch")), 0, "bin/bspatch is empty")
+            mode = (z.getinfo("bin/bspatch").external_attr >> 16) & 0o777
+            self.assertTrue(mode & 0o111, f"bin/bspatch is not executable (mode {mode:o})")
+
+    def test_update_binary_is_a_self_contained_bspatch_installer(self):
         with zipfile.ZipFile(self.out) as z:
             ub = z.read("META-INF/com/google/android/update-binary").decode()
         self.assertTrue(ub.startswith("#!/sbin/sh"))
         self.assertIn("by-name/system", ub)
         self.assertIn("boot_tested=false", ub)
+        # Self-contained: it runs the bundled bspatch, never Edify apply_patch.
+        self.assertIn("bin/bspatch", ub)
+        self.assertIn('"$BSPATCH" "$OLD" "$NEW" "$PATCH"', ub)
+        # No Edify apply_patch / apply_patch_check CALLS (the comments may name the
+        # mechanism to explain it is deliberately not used).
+        self.assertNotIn("apply_patch(", ub)
+        self.assertNotIn("apply_patch_check", ub)
+        # Both sha256 checks: current system == FROM, and patched image == TO, each
+        # compared against the real digests; plus a post-write re-verify.
+        self.assertIn("sha256", ub)
+        self.assertIn('[ "$GOT" = "$FROM_SHA256" ]', ub)
+        self.assertIn('[ "$GOT" = "$TO_SHA256" ]', ub)
+        self.assertIn(f"FROM_SHA256={self.from_sha}", ub)
+        self.assertIn(f"TO_SHA256={self.to_sha}", ub)
+        self.assertIn(f"FROM_BYTES={self.from_bytes}", ub)
+        self.assertIn(f"TO_BYTES={self.to_bytes}", ub)
+        self.assertIn('head -c "$TO_BYTES" "$SYS"', ub)  # post-write re-verify
 
-    def test_updater_script_references_from_to_and_apply_patch(self):
+    def test_updater_script_is_vestigial_and_names_no_apply_patch(self):
         with zipfile.ZipFile(self.out) as z:
             us = z.read("META-INF/com/google/android/updater-script").decode()
-        # apply_patch_check on the FROM build (size + sha), then apply_patch, then
-        # apply_patch_check on the TO build.
-        self.assertIn("apply_patch_check", us)
-        self.assertIn("apply_patch(", us)
-        self.assertIn(f"{self.partition}:{self.from_bytes}:{self.from_sha}", us)
-        self.assertIn(f"{self.partition}:{self.to_bytes}:{self.to_sha}", us)
-        self.assertIn(self.to_sha, us)
-        self.assertIn(self.from_bytes.__str__(), us)
-        self.assertIn('patch/system.p', us)
         self.assertIn("Incremental patch", us)
+        self.assertIn("bspatch", us)
+        # The new installer does not use Edify apply_patch at all.
+        self.assertNotIn("apply_patch", us)
 
     def test_info_json_fields(self):
         with zipfile.ZipFile(self.out) as z:

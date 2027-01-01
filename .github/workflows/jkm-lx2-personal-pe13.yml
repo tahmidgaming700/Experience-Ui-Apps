@@ -259,6 +259,105 @@ jobs:
           ( cd assets && sha256sum "$NAME.zip" repack-manifest.json verification.json installer-check.txt system-build.prop > SHA256SUMS )
           ls -la assets
 
+      # Incremental (delta) OTA, su builds only. Builds a small Harmony-signed delta zip
+      # FROM the previously published pe13-su system image TO this build's, and
+      # assets/incremental.json for the manifest step (make-pe-manifest.py --incremental-json).
+      # ADD-ONLY: the full $NAME.zip is untouched and always publishes. Any failure here only
+      # warns and the build continues full-only; a first su build (no previous release) is a
+      # clean skip. The delta applies on the phone with a static aarch64 bspatch the zip bundles
+      # (compiled here from mobile/harmony-recovery/tools/bspatch.c). boot_tested=false.
+      - name: Incremental OTA delta from the previous pe13-su build (su only; add-only; never fails the build)
+        if: ${{ env.SU == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYS_PART: /dev/block/bootdevice/by-name/system
+          BZIP2_URL: https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
+          BZIP2_SHA256: ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269
+        run: |
+          set -uo pipefail
+          note() { echo "::warning::incremental OTA delta: $*"; }
+          rm -f "assets/$NAME-delta.zip" assets/incremental.json
+          (
+            set -euo pipefail
+
+            # 1. Fetch the PREVIOUS published full su zip from this release tag. If none is
+            #    published yet (first su build), skip the delta cleanly - no delta, no warning.
+            PREV_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$NAME.zip"
+            mkdir -p "$WORK/prev"
+            if ! curl -fsSL --retry 3 -o "$WORK/prev/prev.zip" "$PREV_URL"; then
+              echo "no previous $TAG asset $NAME.zip (first su build?) - skipping delta cleanly"
+              exit 0
+            fi
+
+            # 2. Reassemble the previous EROFS system.img from its 128-MiB pieces (system.img.NNN).
+            mkdir -p "$WORK/prev/ex"
+            unzip -o "$WORK/prev/prev.zip" 'system.img.*' -d "$WORK/prev/ex" >/dev/null
+            ls "$WORK/prev/ex"/system.img.[0-9][0-9][0-9] >/dev/null 2>&1 || { echo "previous zip has no system.img.NNN pieces"; exit 1; }
+            cat "$WORK/prev/ex"/system.img.[0-9][0-9][0-9] > "$WORK/prev/system.prev.img"
+            rm -rf "$WORK/prev/ex" "$WORK/prev/prev.zip"
+
+            # Nothing to do if the previous image is byte-identical to this build's.
+            if cmp -s "$WORK/prev/system.prev.img" "$WORK/out/system.img"; then
+              echo "previous system image is identical to this build - skipping delta cleanly"
+              exit 0
+            fi
+
+            # 3. Read both builds' ro.system.build.date.utc (the manifest keys the delta on the
+            #    FROM date). This build's build.prop is already in assets/system-build.prop.
+            sudo mkdir -p "$WORK/pemnt"
+            sudo erofsfuse "$WORK/prev/system.prev.img" "$WORK/pemnt"
+            FROM_DATE="$(sudo sed -n 's/^ro\.system\.build\.date\.utc=//p' "$WORK/pemnt/system/build.prop" | tr -cd '0-9')"
+            sudo umount "$WORK/pemnt" || true
+            TO_DATE="$(sed -n 's/^ro\.system\.build\.date\.utc=//p' assets/system-build.prop | tr -cd '0-9')"
+            [[ "$FROM_DATE" =~ ^[0-9]+$ && "$TO_DATE" =~ ^[0-9]+$ ]] || { echo "could not read system build dates (from='$FROM_DATE' to='$TO_DATE')"; exit 1; }
+
+            # 4. Build a STATIC aarch64 bspatch (the phone CPU) from the vendored source, linked
+            #    against a cross-built static libbz2 (bzip2, pinned). The delta zip embeds it.
+            sudo apt-get install -y -qq bsdiff gcc-aarch64-linux-gnu >/dev/null
+            mkdir -p "$WORK/bsp" && ( cd "$WORK/bsp"
+              curl -fsSL --retry 5 -o bzip2.tgz "$BZIP2_URL"
+              echo "$BZIP2_SHA256  bzip2.tgz" | sha256sum -c -
+              tar xf bzip2.tgz
+              make -s -C bzip2-1.0.8 CC=aarch64-linux-gnu-gcc AR=aarch64-linux-gnu-ar RANLIB=aarch64-linux-gnu-ranlib libbz2.a
+              aarch64-linux-gnu-gcc -O2 -static -I bzip2-1.0.8 -o "$WORK/bspatch" \
+                "$GITHUB_WORKSPACE/mobile/harmony-recovery/tools/bspatch.c" bzip2-1.0.8/libbz2.a
+              aarch64-linux-gnu-strip "$WORK/bspatch" 2>/dev/null || true )
+            file "$WORK/bspatch" | grep -q 'ARM aarch64' || { echo "bspatch is not a static aarch64 binary"; exit 1; }
+
+            # 5. Build the Harmony-signed delta FROM the previous image TO this one. The bsdiff CLI
+            #    (installed above) makes the patch; make-incremental-ota.py proves the round-trip,
+            #    embeds bin/bspatch and signs with the Harmony key.
+            python3 -I scripts/rom/make-incremental-ota.py \
+              --from-img "$WORK/prev/system.prev.img" --to-img "$WORK/out/system.img" \
+              --bspatch-bin "$WORK/bspatch" --partition "$SYS_PART" \
+              --name "ExperienceIncrementalUpdate-jkm-lx2-pe13-su" \
+              --out "assets/$NAME-delta.zip" > "$WORK/delta.json"
+            cat "$WORK/delta.json"
+
+            # 6. Write assets/incremental.json (integers for the two build dates and the sizes, as
+            #    make-pe-manifest.py requires). jq --argjson keeps them as JSON numbers.
+            FROM_SIZE="$(stat -c %s "$WORK/prev/system.prev.img")"
+            TO_SIZE="$(stat -c %s "$WORK/out/system.img")"
+            FROM_SHA="$(sha256sum "$WORK/prev/system.prev.img" | cut -d' ' -f1)"
+            TO_SHA="$(sha256sum "$WORK/out/system.img" | cut -d' ' -f1)"
+            DELTA_SIZE="$(stat -c %s "assets/$NAME-delta.zip")"
+            DELTA_SHA="$(sha256sum "assets/$NAME-delta.zip" | cut -d' ' -f1)"
+            DELTA_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$NAME-delta.zip"
+            jq -n \
+              --argjson fd "$FROM_DATE" --arg fsha "$FROM_SHA" --argjson fsz "$FROM_SIZE" \
+              --argjson td "$TO_DATE" --arg tsha "$TO_SHA" --argjson tsz "$TO_SIZE" \
+              --arg part "$SYS_PART" --arg durl "$DELTA_URL" --argjson dsz "$DELTA_SIZE" --arg dsha "$DELTA_SHA" \
+              '{from_system_build_date_utc:$fd, from_sha256:$fsha, from_size:$fsz,
+                to_system_build_date_utc:$td, to_sha256:$tsha, to_size:$tsz,
+                partition:$part, delta_url:$durl, delta_size:$dsz, delta_sha256:$dsha, boot_tested:false}' \
+              > assets/incremental.json
+            cat assets/incremental.json
+            # Cover the new assets in SHA256SUMS too (the full build wrote it earlier).
+            ( cd assets && sha256sum "$NAME-delta.zip" incremental.json >> SHA256SUMS )
+            echo "delta OTA built: $NAME-delta.zip ($DELTA_SIZE bytes) from build date $FROM_DATE -> $TO_DATE"
+          ) || { note "step failed (exit $?) - publishing the full zip only, no delta this run"; rm -f "assets/$NAME-delta.zip" assets/incremental.json; }
+          exit 0
+
       - uses: actions/upload-artifact@v4
         with:
           name: jkm-lx2-personal-pe13-${{ github.run_id }}
@@ -420,7 +519,10 @@ jobs:
           # never let it remove another build's zip (manifest entries may point at it).
           err="$(mktemp)"
           if zips="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name | select(endswith(".zip"))' 2>"$err")"; then
-            other="$(grep -vxF "$NAME.zip" <<< "$zips" || true)"
+            # The su family's release may also hold this build's own incremental delta
+            # ($NAME-delta.zip), published add-only alongside the full zip. Both are this
+            # build's assets; any OTHER zip would be a different build's and is refused.
+            other="$(printf '%s\n' "$zips" | grep -vxF "$NAME.zip" | grep -vxF "$NAME-delta.zip" || true)"
             [[ -z "$other" ]] || { echo "::error::release $TAG already holds another zip ($other); refusing to replace it"; exit 1; }
           elif ! grep -q 'HTTP 404' "$err"; then
             cat "$err"; echo "::error::cannot read release $TAG"; exit 1

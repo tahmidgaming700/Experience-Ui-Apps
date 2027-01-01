@@ -186,7 +186,7 @@ class MainActivity : ExperienceActivity() {
                 onDownload = { DownloadController.start(context, it) },
                 onPause = { DownloadController.cancel(context) },
                 onDelete = { DownloadController.delete(context, it) },
-                onInstallRoot = { offer, saved -> UpdaterModel.installWithRoot(context, offer, saved) },
+                onInstallRoot = { offer, downloaded, saved -> UpdaterModel.installWithRoot(context, offer, downloaded, saved) },
                 onDismissInstall = { UpdaterModel.dismissInstall() },
                 onDismissDownload = { DownloadController.dismiss() },
                 onCancelQueued = { UpdaterModel.cancelQueued(context) },

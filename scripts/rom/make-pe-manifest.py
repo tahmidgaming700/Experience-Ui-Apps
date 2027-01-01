@@ -21,7 +21,14 @@ build says which Android versions (API levels) it installs from:
            "self_erasing": true,                  (optional, only with data erase: the zip erases
                                                    the phone by itself, so the app shows no
                                                    separate Factory data reset step)
-           "extra_flash": ["..."]}                (optional: extra recovery steps, shown verbatim)
+           "extra_flash": ["..."],                (optional: extra recovery steps, shown verbatim)
+           "incremental": {"from_system_build_date_utc": 1668678761,  (optional: --incremental-json)
+                           "url": "https://.../X-delta.zip", "size": N, "sha256": "<64 hex>"}}
+
+The "incremental" object (from --incremental-json, the delta build's assets/incremental.json) names
+a Harmony-signed delta zip: the bsdiff of the PREVIOUS published build's system image to this one.
+The updater offers it, instead of the full zip, to a phone whose ro.system.build.date.utc equals
+from_system_build_date_utc, and falls back to the full zip if the delta download/verify fails.
 
 The app offers, for its channel, the newest build whose from_sdk contains the phone's API level
 and that is newer than what is installed. from_sdk must contain the build's own sdk, so an
@@ -142,6 +149,24 @@ def validate(m):
             ef = b.get("extra_flash")
             if ef is not None and (not isinstance(ef, list) or not all(isinstance(x, str) and x.strip() for x in ef)):
                 errors.append(f"{where}: extra_flash must be a list of non-empty strings")
+            inc = b.get("incremental")
+            if inc is not None:
+                if not isinstance(inc, dict):
+                    errors.append(f"{where}: incremental must be an object")
+                else:
+                    fd = inc.get("from_system_build_date_utc")
+                    if not isinstance(fd, int) or isinstance(fd, bool) or fd <= 0:
+                        errors.append(f"{where}: incremental.from_system_build_date_utc must be a positive integer")
+                    iurl = inc.get("url") or ""
+                    if not iurl.startswith("https://"):
+                        errors.append(f"{where}: incremental.url is not HTTPS")
+                    if not iurl.split("?")[0].endswith("-delta.zip"):
+                        errors.append(f"{where}: incremental.url must end with -delta.zip")
+                    isize = inc.get("size")
+                    if not isinstance(isize, int) or isinstance(isize, bool) or isize <= 0:
+                        errors.append(f"{where}: incremental.size must be a positive integer")
+                    if not SHA.match(inc.get("sha256") or ""):
+                        errors.append(f"{where}: incremental.sha256 is invalid")
     return errors
 
 
@@ -194,6 +219,8 @@ def main(argv=None):
     ap.add_argument("--build-prop", help="the image's system/build.prop (reads ro.system.build.date.utc)")
     ap.add_argument("--system-build-date-utc", type=int)
     ap.add_argument("--extra-flash", action="append", default=[], help="an extra recovery step (repeatable)")
+    ap.add_argument("--incremental-json", help="assets/incremental.json from the delta build; adds the build's "
+                    "\"incremental\" object (delta from the previous published build's system image)")
     ap.add_argument("--boot-tested", action="store_true", help="only after a recorded boot on a real JKM-LX2")
     ap.add_argument("--base-manifest", help="the current manifest; every other entry is kept")
     ap.add_argument("--keep-same-sdk", action="store_true", help="keep other builds of the same API level in the channel")
@@ -271,6 +298,37 @@ def main(argv=None):
     extra = [s.strip() for s in a.extra_flash if s.strip()]
     if extra:
         entry["extra_flash"] = extra
+
+    if a.incremental_json:
+        with open(a.incremental_json) as f:
+            inc = json.load(f)
+        if not isinstance(inc, dict):
+            sys.exit(f"{a.incremental_json} is not a JSON object")
+        frm = inc.get("from_system_build_date_utc")
+        if not isinstance(frm, int) or isinstance(frm, bool) or frm <= 0:
+            sys.exit(f"{a.incremental_json}: from_system_build_date_utc must be a positive integer")
+        delta_url = inc.get("delta_url") or ""
+        if not delta_url.startswith("https://"):
+            sys.exit(f"{a.incremental_json}: delta_url must be HTTPS")
+        if not delta_url.split("?")[0].endswith("-delta.zip"):
+            sys.exit(f"{a.incremental_json}: delta_url must end with -delta.zip")
+        delta_size = inc.get("delta_size")
+        if not isinstance(delta_size, int) or isinstance(delta_size, bool) or delta_size <= 0:
+            sys.exit(f"{a.incremental_json}: delta_size must be a positive integer")
+        delta_sha = inc.get("delta_sha256") or ""
+        if not SHA.match(delta_sha):
+            sys.exit(f"{a.incremental_json}: delta_sha256 must be 64 hex characters")
+        # The delta goes FROM the previous build's system image TO this build's: when both dates are
+        # known they must agree, so the manifest never points a delta at the wrong target.
+        to_date = inc.get("to_system_build_date_utc")
+        if to_date is not None and date_utc is not None and to_date != date_utc:
+            sys.exit(f"{a.incremental_json}: to_system_build_date_utc {to_date} != this build's system date {date_utc}")
+        entry["incremental"] = {
+            "from_system_build_date_utc": frm,
+            "url": delta_url,
+            "size": delta_size,
+            "sha256": delta_sha.lower(),
+        }
 
     if a.base_manifest:
         with open(a.base_manifest) as f:

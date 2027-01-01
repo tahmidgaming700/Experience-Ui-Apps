@@ -22,8 +22,13 @@ import org.json.JSONObject
  *                         "experience_ui": false },     (optional: never offered to EarthOS)
  *           "system_build_date_utc": 1668678761,      (optional)
  *           "self_erasing": true,                     (optional, only with "data": "erase")
- *           "extra_flash": ["..."] }                  (optional)
+ *           "extra_flash": ["..."],                   (optional)
+ *           "incremental": { "from_system_build_date_utc": 1668678761,  (optional: delta update)
+ *                            "url": "https://.../X-delta.zip", "size": 9, "sha256": "<64 hex>" } }
  * ```
+ * "incremental" is a Harmony-signed delta zip (bsdiff from the previous build's system image). The
+ * updater offers it, instead of the full zip, to a phone whose ro.system.build.date.utc equals
+ * from_system_build_date_utc, and falls back to the full zip if the delta download/verify fails.
  *
  * Schema 1 (experience-ui-<11|12>-jkm-lx2.json, scripts/rom/make-ota-manifest.py) has one
  * build per channel; see the Settings updater's UpdateManifest.kt.
@@ -100,6 +105,18 @@ object Manifests {
         val date = if (b.has("system_build_date_utc") && !b.isNull("system_build_date_utc")) {
             b.optLong("system_build_date_utc", -1L).takeIf { it > 0 } ?: throw ManifestException("$where has an invalid \"system_build_date_utc\"")
         } else null
+        val incremental = b.optJSONObject("incremental")?.let { inc ->
+            val iUrl = inc.optString("url", "").trim()
+            if (!iUrl.startsWith("https://")) throw ManifestException("$where incremental download must use HTTPS")
+            if (!iUrl.substringBefore('?').endsWith("-delta.zip")) throw ManifestException("$where incremental must be a -delta.zip")
+            val iSha = inc.optString("sha256", "").trim()
+            if (!SHA256.matches(iSha)) throw ManifestException("$where incremental has no valid SHA-256 checksum")
+            val iFrom = inc.optLong("from_system_build_date_utc", -1L).takeIf { it > 0 }
+                ?: throw ManifestException("$where incremental has an invalid \"from_system_build_date_utc\"")
+            val iSize = inc.optLong("size", -1L).takeIf { it >= 0 }
+                ?: throw ManifestException("$where incremental has an invalid \"size\"")
+            IncrementalDelta(iFrom, iUrl, iSize, iSha.lowercase())
+        }
         return OsBuild(
             source = source,
             channel = channel,
@@ -120,6 +137,7 @@ object Manifests {
             systemBuildDateUtc = date,
             selfErasing = data == DataPolicy.Erase && b.optBoolean("self_erasing", false),
             allowFromExperienceUi = fromEui,
+            incremental = incremental,
         )
     }
 

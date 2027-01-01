@@ -17,13 +17,17 @@ That is exactly right for the owner's single phone.
 PATCH / ZIP FORMAT
 ------------------
   patch/system.p                     genuine BSDIFF40 bsdiff patch (from -> to)
-  META-INF/com/google/android/update-binary    shell installer (what Harmony
-                                     Recovery runs); checks the signature context,
-                                     locates the Kirin by-name system block, and
-                                     defers the in-place patch to the recovery's
-                                     Edify apply_patch (see HONESTY below).
-  META-INF/com/google/android/updater-script    Edify: apply_patch_check(from) ->
-                                     apply_patch(... to ...) -> apply_patch_check(to)
+  bin/bspatch                        STATIC aarch64 bspatch (the phone CPU), built
+                                     in CI from mobile/harmony-recovery/tools/bspatch.c;
+                                     passed in with --bspatch-bin and embedded here.
+  META-INF/com/google/android/update-binary    SELF-CONTAINED shell installer (what
+                                     Harmony Recovery runs): locates the Kirin by-name
+                                     system block, dd-reads it, checks sha256==from,
+                                     runs ./bin/bspatch <old> <new> patch/system.p,
+                                     checks sha256(new)==to, dd-writes it, re-verifies.
+                                     It does NOT use the recovery's Edify apply_patch.
+  META-INF/com/google/android/updater-script    vestigial (a shell update-binary is
+                                     run directly by TWRP; this file is not executed).
   incremental-info.json              machine-readable from/to sizes + sha256
 
 The whole zip is then signed with the **Harmony RSA-2048 PKCS#1 v1.5 + SHA-256**
@@ -35,15 +39,16 @@ bsdiff BACKEND (detected at runtime, all produce/consume the same BSDIFF40 forma
   1. ``bsdiff``/``bspatch`` CLI if on PATH,
   2. the ``bsdiff4`` Python module (pip) if importable,
   3. a vendored pure-python BSDIFF40 implementation (below) otherwise.
+The embedded bin/bspatch reads that same BSDIFF40 format, whichever backend made it.
 
 HONESTY
 -------
 The bsdiff round-trip (bspatch(from, patch) == to) is genuinely verified, here and
-in tests/rom/test_incremental_ota.py. Whether Harmony Recovery's Edify actually
-applies this patch on the phone is **boot_tested=false** -- never booted or flashed
-on hardware. The updater-script uses SHA-256 digests as requested; stock AOSP Edify
-``apply_patch``/``apply_patch_check`` historically key on SHA-1, so on-device
-application assumes Harmony Recovery's TWRP Edify accepts SHA-256 (unverified).
+in tests/rom/test_incremental_ota.py. Applying it on the phone is
+**boot_tested=false** -- never booted or flashed on hardware. The installer no longer
+depends on Edify apply_patch / SHA-1-vs-SHA-256 behaviour: it carries its own static
+bspatch and does every sha256 check itself. The bspatch MATH is verified; the static
+aarch64 bspatch running in Harmony Recovery on a real phone is not.
 """
 import argparse
 import bz2
@@ -284,13 +289,15 @@ UPDATE_BINARY = r"""#!/sbin/sh
 # phone's CURRENT system partition (which MUST be the known "from" build) into the
 # "to" build by applying patch/system.p (a bsdiff patch) in place.
 #
-# boot_tested=false: this installer has never run on a phone. The actual in-place
-# bsdiff of the 2.5 GB system partition is performed by the recovery's Edify
-# apply_patch (see updater-script), which streams source from the block device;
-# TWRP's /tmp is RAM and cannot hold the image. This shell wrapper checks the
-# preconditions and hands off to that Edify path (or aborts with guidance when no
-# on-device patcher is available). Harmony Recovery has already verified this zip's
-# Harmony signature before running this script.
+# SELF-CONTAINED: this installer applies the patch itself with the bundled static
+# aarch64 bspatch (bin/bspatch). It does NOT depend on the recovery's Edify
+# apply_patch (whose SHA-256 acceptance in Harmony's TWRP is unverified). Every
+# integrity check here is an explicit sha256sum. Harmony Recovery has already
+# verified this zip's Harmony signature before running this script.
+#
+# boot_tested=false: this installer has never run on a phone. bspatch needs the
+# whole old and new image as files; TWRP's /tmp is RAM, so scratch goes next to the
+# zip on the (large) microSD, falling back to /tmp/cache. Scratch is cleaned up.
 #
 OUTFD="$2"
 ZIP="$3"
@@ -303,8 +310,11 @@ PARTITION="@PARTITION@"
 # EXP_TEST_* exist only for the off-device structure test; TWRP never sets them.
 BYNAME_DIRS="${EXP_TEST_BYNAME_DIRS:-/dev/block/by-name /dev/block/bootdevice/by-name}"
 
+SCRATCH=""
 ui_print() { echo "ui_print $1" >> "/proc/self/fd/$OUTFD"; echo "ui_print" >> "/proc/self/fd/$OUTFD"; }
-abort()    { ui_print " "; ui_print "ERROR: $1"; exit 1; }
+cleanup()  { [ -n "$SCRATCH" ] && [ -d "$SCRATCH" ] && rm -rf "$SCRATCH"; }
+abort()    { ui_print " "; ui_print "ERROR: $1"; cleanup; exit 1; }
+sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
 
 ui_print " "
 ui_print "============================================"
@@ -312,8 +322,11 @@ ui_print " Incremental patch @FROM_SHORT@ -> @TO_SHORT@"
 ui_print " (delta OTA - data is kept, only system is patched)"
 ui_print "============================================"
 ui_print " "
+ui_print "Self-contained: applies patch/system.p with the bundled static bspatch"
+ui_print "(bin/bspatch); no Edify apply_patch. boot_tested=false (never run on a phone)."
+ui_print " "
 
-# Locate the system block device.
+# 1. Locate the system block device.
 SYS=""
 if [ -e "$PARTITION" ]; then
     SYS="$PARTITION"
@@ -325,45 +338,88 @@ fi
 [ -n "$SYS" ] || abort "no system partition found (by-name/system). Nothing was written."
 ui_print "System partition: $SYS"
 
-# Precondition: the current partition must be exactly the "from" build.
-ui_print "Checking current system matches the expected base build..."
-GOT="$(head -c "$FROM_BYTES" "$SYS" | sha256sum | cut -d' ' -f1)"
-[ "$GOT" = "$FROM_SHA256" ] || abort "current system is not the expected base build (sha256 mismatch). This delta only applies on top of @FROM_SHORT@. Nothing was written."
-ui_print "Base build OK."
-
-ui_print " "
-ui_print "Applying delta via the recovery's Edify apply_patch (updater-script)."
-ui_print "This installer does not patch the partition itself: on-device apply is"
-ui_print "boot_tested=false. See META-INF/.../updater-script."
-# A TWRP whose Edify 'updater' runs the updater-script does the real apply_patch.
-# If this shell wrapper is the only thing that runs and no streaming on-device
-# patcher is present, we stop here rather than pretend to have patched.
-if command -v applypatch >/dev/null 2>&1; then
-    ui_print "Found applypatch; delegating."
-    exit 0
+# 2. Scratch space for the old image, the patched image and the binary. We need
+#    roughly 2x the image, so prefer the zip's own directory on the microSD; TWRP's
+#    /tmp is RAM and far too small. Fall back to /tmp or /cache only if needed.
+SCRATCH="${EXP_TEST_SCRATCH:-}"
+if [ -z "$SCRATCH" ]; then
+    for base in "$(dirname "$ZIP")" /tmp /cache; do
+        if [ -n "$base" ] && mkdir -p "$base/exp-delta.$$" 2>/dev/null; then
+            SCRATCH="$base/exp-delta.$$"; break
+        fi
+    done
 fi
+[ -n "$SCRATCH" ] && mkdir -p "$SCRATCH" || abort "no writable scratch directory. Nothing was written."
+ui_print "Scratch: $SCRATCH"
+OLD="$SCRATCH/system.old.img"
+NEW="$SCRATCH/system.new.img"
+PATCH="$SCRATCH/system.p"
+BSPATCH="$SCRATCH/bspatch"
+
+# 3. Unpack the static bspatch and the patch from the zip (TWRP only auto-extracts
+#    update-binary; everything else must be pulled out by hand).
+ui_print "Unpacking bin/bspatch and patch/system.p ..."
+unzip -o "$ZIP" bin/bspatch -d "$SCRATCH" >/dev/null 2>&1 && mv "$SCRATCH/bin/bspatch" "$BSPATCH" 2>/dev/null \
+    || abort "cannot extract bin/bspatch from the zip. Nothing was written."
+chmod 0755 "$BSPATCH"
+unzip -o "$ZIP" patch/system.p -d "$SCRATCH" >/dev/null 2>&1 && mv "$SCRATCH/patch/system.p" "$PATCH" 2>/dev/null \
+    || abort "cannot extract patch/system.p from the zip. Nothing was written."
+
+# 4. Read the CURRENT system (exactly FROM_BYTES) and check it is the "from" build.
+ui_print "Reading current system ($FROM_BYTES bytes) ..."
+head -c "$FROM_BYTES" "$SYS" > "$OLD" || abort "reading $SYS failed. Nothing was written."
+GOT="$(sha256_of "$OLD")"
+[ "$GOT" = "$FROM_SHA256" ] || abort "current system is not the expected base build @FROM_SHORT@ (sha256 mismatch). This delta only applies on top of @FROM_SHORT@. Nothing was written."
+ui_print "Base build verified (@FROM_SHORT@)."
+
+# 5. Apply the bsdiff patch with the bundled bspatch: old + patch -> new (a file).
+ui_print "Applying bsdiff patch with bin/bspatch ..."
+"$BSPATCH" "$OLD" "$NEW" "$PATCH" || abort "bspatch failed to apply the delta. Nothing was written."
+rm -f "$OLD"
+
+# 6. Verify the patched image equals the target BEFORE touching the partition.
+NEW_BYTES="$(wc -c < "$NEW" | tr -d ' ')"
+[ "$NEW_BYTES" = "$TO_BYTES" ] || abort "patched image is $NEW_BYTES bytes, expected $TO_BYTES. Nothing was written."
+GOT="$(sha256_of "$NEW")"
+[ "$GOT" = "$TO_SHA256" ] || abort "patched image does not match target @TO_SHORT@ (sha256 mismatch). Nothing was written."
+ui_print "Patched image verified (@TO_SHORT@)."
+
+# 7. Write the patched image to the partition.
+for m in /system_root /system /mnt/system; do umount "$m" 2>/dev/null; done
+ui_print "Writing patched system to $SYS ..."
+dd if="$NEW" of="$SYS" bs=4194304 2>/dev/null || abort "dd write to $SYS failed. The system partition may be INCOMPLETE; re-flash the full zip."
+sync
+
+# 8. Re-verify the written partition.
+ui_print "Verifying the written partition ..."
+GOT="$(head -c "$TO_BYTES" "$SYS" | sha256sum | cut -d' ' -f1)"
+if [ "$GOT" != "$TO_SHA256" ]; then
+    ui_print " "
+    ui_print "ERROR: the written system does not match the target."
+    ui_print "  expected $TO_SHA256"
+    ui_print "  got      $GOT"
+    ui_print "Do not reboot. Re-flash the full zip or this delta."
+    cleanup
+    exit 1
+fi
+rm -f "$NEW"
+cleanup
 ui_print " "
-ui_print "Done (delta verified against base build @FROM_SHORT@)."
-ui_print "Reboot System to finish; the recovery's apply_patch applies patch/system.p."
+ui_print "Verified: system is now @TO_SHORT@ (sha256 matches)."
+ui_print "Done. Data was kept; only system was patched. Reboot System."
+ui_print "boot_tested=false: never flashed or booted on a phone."
 exit 0
 """
 
+# Vestigial: a shell update-binary is run directly by TWRP, which does NOT read this
+# updater-script. Kept so the zip is a well-formed OTA and to state, honestly, where
+# the real work happens. It names no apply_patch: this delta never uses Edify.
 UPDATER_SCRIPT = r"""ui_print("Incremental patch @FROM_SHORT@ -> @TO_SHORT@");
-ui_print("Delta OTA for the personal JKM-LX2 su ROM. Data is kept; only the");
-ui_print("system partition is patched in place. boot_tested=false.");
-show_progress(1.000000, 0);
-ui_print("Verifying the current system is the expected base build...");
-apply_patch_check("EMMC:@PARTITION@:@FROM_BYTES@:@FROM_SHA256@") ||
-    abort("current system is not base build @FROM_SHORT@ (sha256/size mismatch)");
-ui_print("Applying bsdiff patch/system.p ...");
-apply_patch("EMMC:@PARTITION@:@FROM_BYTES@:@FROM_SHA256@",
-            "-", @TO_SHA256@, @TO_BYTES@,
-            @FROM_SHA256@:"patch/system.p") ||
-    abort("apply_patch failed");
-ui_print("Verifying the patched system equals the target build...");
-apply_patch_check("EMMC:@PARTITION@:@TO_BYTES@:@TO_SHA256@") ||
-    abort("post-patch system does not match target @TO_SHORT@");
-ui_print("Done: system is now @TO_SHORT@. Reboot System.");
+ui_print("Delta OTA for the personal JKM-LX2 su ROM. Data is kept; only the system");
+ui_print("partition is patched in place. The install is performed by");
+ui_print("META-INF/com/google/android/update-binary (a self-contained shell installer");
+ui_print("that applies patch/system.p with the bundled static bin/bspatch and verifies");
+ui_print("sha256 before and after). This script is not executed. boot_tested=false.");
 """
 
 README = """Incremental (delta) OTA for the personal Huawei Y9 2019 (JKM-LX2) su ROM
@@ -377,17 +433,21 @@ patch that turns the "from" EROFS system into the "to" EROFS system in place, so
 security patch or one-app change downloads as a small delta (~MB) instead of the
 full ~1.37 GB image. Your data is kept; only the system partition is patched.
 
-It installs ONLY on top of the exact "from" build above (the updater-script checks
-the partition's size+sha256 first and refuses otherwise), and only in Harmony
-Recovery, which installs only Harmony-signed packages.
+It is SELF-CONTAINED: the installer applies the patch with the bundled static aarch64
+bspatch (bin/bspatch), not the recovery's Edify apply_patch. It reads the current
+system, checks sha256==from, runs bspatch, checks sha256==to, writes the partition,
+and re-verifies -- every check an explicit sha256sum.
+
+It installs ONLY on top of the exact "from" build above (the installer checks the
+partition's size+sha256 first and refuses otherwise), and only in Harmony Recovery,
+which installs only Harmony-signed packages.
 
 Signed with the Harmony RSA-2048 key (HARMSIG1 trailer) -- the same mechanism as
 the full-flash ROM/recovery zips. Stock recovery rejects it.
 
 boot_tested=false: built and round-trip-verified on a host (bspatch(from, patch)
-== to is proven), never flashed or booted on a phone. The updater-script uses
-SHA-256 digests; stock AOSP Edify apply_patch historically keys on SHA-1, so
-on-device application assumes Harmony Recovery's TWRP Edify accepts SHA-256.
+== to is proven), never flashed or booted on a phone. The bsdiff math is verified;
+the static aarch64 bspatch running in Harmony Recovery on a real phone is not.
 """
 
 
@@ -417,6 +477,10 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--from-img", required=True, help="old EROFS system.img")
     ap.add_argument("--to-img", required=True, help="new EROFS system.img")
+    ap.add_argument("--bspatch-bin", required=True,
+                    help="static aarch64 bspatch binary to embed at bin/bspatch (the phone "
+                         "applies the patch with this; built in CI from "
+                         "mobile/harmony-recovery/tools/bspatch.c)")
     ap.add_argument("--partition", default=DEFAULT_PARTITION,
                     help="by-name block path for system on jkm-lx2 "
                          f"(default {DEFAULT_PARTITION})")
@@ -427,7 +491,7 @@ def main():
                     help="base name used in ui_print / README")
     a = ap.parse_args()
 
-    for p in (a.from_img, a.to_img, a.key):
+    for p in (a.from_img, a.to_img, a.key, a.bspatch_bin):
         if not os.path.isfile(p):
             raise SystemExit(f"not found: {p}")
 
@@ -468,10 +532,12 @@ def main():
         "to_sha256": to_sha, "to_bytes": to_bytes,
         "patch": "patch/system.p", "patch_format": "BSDIFF40",
         "bsdiff_backend": backend,
+        "applier": "bin/bspatch", "applier_arch": "aarch64-static",
+        "applier_sha256": sha256_file(a.bspatch_bin),
         "signed_with": "Harmony RSA-2048 PKCS#1v1.5+SHA-256 (HARMSIG1 trailer)",
         "boot_tested": False,
-        "note": "round-trip bspatch(from,patch)==to verified on host; on-device "
-                "apply via Harmony Recovery Edify apply_patch is not boot-tested.",
+        "note": "round-trip bspatch(from,patch)==to verified on host; the bundled static "
+                "bin/bspatch applying it in Harmony Recovery on a phone is not boot-tested.",
     }
 
     os.makedirs(os.path.dirname(os.path.abspath(a.out)) or ".", exist_ok=True)
@@ -483,6 +549,12 @@ def main():
             z.writestr(zi, update_binary)
             z.writestr("META-INF/com/google/android/updater-script", updater_script)
             z.writestr("patch/system.p", patch)
+            # The static aarch64 bspatch the installer runs on the phone, mode 0755.
+            bzi = zipfile.ZipInfo("bin/bspatch")
+            bzi.external_attr = 0o755 << 16
+            bzi.compress_type = zipfile.ZIP_DEFLATED
+            with open(a.bspatch_bin, "rb") as bf:
+                z.writestr(bzi, bf.read())
             z.writestr("incremental-info.json", json.dumps(info, indent=2))
             z.writestr("experience-README.txt", readme)
         harmony_sign(unsigned, a.out, a.key)

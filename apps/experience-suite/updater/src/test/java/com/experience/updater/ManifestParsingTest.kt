@@ -76,6 +76,39 @@ class ManifestParsingTest {
         rejects(PE_MANIFEST.replace("PE13.202612141200", "EXP2.1.0.202612111755.pe"), contains = "twice")
     }
 
+    @Test fun schema2ParsesIncrementalDelta() {
+        val deltaUrl = "${Fixtures.DL}/jkm-lx2-pe13/ExperienceUpdate-jkm-lx2-pe13-delta.zip"
+        val json = PE_MANIFEST.replace(
+            "\"system_build_date_utc\": ${Fixtures.PE13_DATE},",
+            "\"system_build_date_utc\": ${Fixtures.PE13_DATE}, \"incremental\": {\"from_system_build_date_utc\": ${Fixtures.PE121_DATE}, \"url\": \"$deltaUrl\", \"size\": 5000, \"sha256\": \"${Fixtures.SHA_C}\"},",
+        )
+        val pe13 = Manifests.parse(json, Source.PixelExperience).channel("beta").single { it.sdk == 33 }
+        val inc = pe13.incremental!!
+        assertEquals(Fixtures.PE121_DATE, inc.fromSystemBuildDateUtc)
+        assertEquals(deltaUrl, inc.url)
+        assertEquals(5000L, inc.size)
+        assertEquals(Fixtures.SHA_C, inc.sha256)
+        // asDelta() swaps in the delta's url/size/sha and clears incremental; the build number stays.
+        val delta = pe13.asDelta()!!
+        assertEquals(deltaUrl, delta.url)
+        assertEquals(5000L, delta.size)
+        assertEquals(Fixtures.SHA_C, delta.sha256)
+        assertEquals("PE13.202612141200", delta.buildNumber)
+        assertNull(delta.incremental)
+        // A build with no incremental -> null, and asDelta() is null.
+        val pe121 = Manifests.parse(PE_MANIFEST, Source.PixelExperience).channel("stable").single()
+        assertNull(pe121.incremental)
+        assertNull(pe121.asDelta())
+        // A non-delta URL in incremental is rejected.
+        rejects(
+            PE_MANIFEST.replace(
+                "\"system_build_date_utc\": ${Fixtures.PE13_DATE},",
+                "\"system_build_date_utc\": ${Fixtures.PE13_DATE}, \"incremental\": {\"from_system_build_date_utc\": ${Fixtures.PE121_DATE}, \"url\": \"https://x/foo.zip\", \"size\": 5, \"sha256\": \"${Fixtures.SHA_C}\"},",
+            ),
+            contains = "-delta.zip",
+        )
+    }
+
     @Test fun parsesTheLiveSchema1Shape() {
         val m = Manifests.parse(EUI12_MANIFEST, Source.ExperienceUi)
         assertEquals(1, m.schema)
