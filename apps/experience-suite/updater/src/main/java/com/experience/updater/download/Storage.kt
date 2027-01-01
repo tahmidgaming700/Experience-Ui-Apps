@@ -12,6 +12,9 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 
 /** No microSD card the updater can write to. */
 class NoSdCardException : IOException(NO_SD_CARD) {
@@ -39,6 +42,14 @@ interface SaveTarget {
     fun reset()
     fun exists(): Boolean
     fun delete()
+
+    /**
+     * A handle for writing this file at arbitrary offsets (segmented, multi-connection download),
+     * or null when the backing store can't be opened read-write at offsets (the caller then falls
+     * back to the single-stream append path). The caller must call [SaveTarget.reset] first for a
+     * fresh download.
+     */
+    fun openRandomAccess(): Segmenter.RandomAccessSink? = null
 
     /** Makes the finished file visible under its final name and returns where it is. */
     fun finish(): Saved
@@ -153,6 +164,30 @@ private class MediaStoreTarget(context: Context, val uri: Uri, private val volum
     override fun reset() { cr.openOutputStream(uri, "wt")?.close() }
     override fun delete() { runCatching { cr.delete(uri, null, null) } }
 
+    override fun openRandomAccess(): Segmenter.RandomAccessSink? = runCatching {
+        val pfd = cr.openFileDescriptor(uri, "rw") ?: return null
+        object : Segmenter.RandomAccessSink {
+            private val fos = FileOutputStream(pfd.fileDescriptor)
+            private val channel: FileChannel = fos.channel
+            private val lock = Any()
+            override fun writeAt(position: Long, buf: ByteArray, off: Int, len: Int) {
+                // FileChannel positioned writes don't move the channel position; guard so the
+                // several connections never interleave a write.
+                synchronized(lock) {
+                    val bb = ByteBuffer.wrap(buf, off, len)
+                    var pos = position
+                    while (bb.hasRemaining()) pos += channel.write(bb, pos)
+                }
+            }
+            override fun sync() { runCatching { pfd.fileDescriptor.sync() } }
+            override fun close() {
+                runCatching { channel.close() }
+                runCatching { fos.close() }
+                runCatching { pfd.close() }
+            }
+        }
+    }.getOrNull()
+
     override fun exists(): Boolean {
         val args = android.os.Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE) }
         return cr.query(uri, arrayOf(MediaStore.MediaColumns._ID), args, null)?.use { it.moveToFirst() } ?: false
@@ -213,6 +248,20 @@ private class FileTarget(val file: File) : SaveTarget {
     override fun openRead(): InputStream = current.inputStream()
     override fun reset() { file.parentFile?.mkdirs(); file.delete(); FileOutputStream(part, false).close() }
     override fun exists(): Boolean = part.isFile || file.isFile
+
+    override fun openRandomAccess(): Segmenter.RandomAccessSink? = runCatching {
+        file.parentFile?.mkdirs()
+        if (file.isFile && !part.isFile) file.renameTo(part)
+        val raf = RandomAccessFile(part, "rw")
+        object : Segmenter.RandomAccessSink {
+            private val lock = Any()
+            override fun writeAt(position: Long, buf: ByteArray, off: Int, len: Int) {
+                synchronized(lock) { raf.seek(position); raf.write(buf, off, len) }
+            }
+            override fun sync() { runCatching { raf.fd.sync() } }
+            override fun close() { runCatching { raf.close() } }
+        }
+    }.getOrNull()
     override fun delete() { part.delete(); file.delete() }
     override fun finish(): Saved {
         if (part.isFile) {

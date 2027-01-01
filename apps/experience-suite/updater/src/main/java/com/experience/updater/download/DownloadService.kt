@@ -29,7 +29,7 @@ import java.util.Collections
 
 sealed interface DownloadState {
     data object Idle : DownloadState
-    data class Running(val build: OsBuild, val done: Long, val total: Long) : DownloadState
+    data class Running(val build: OsBuild, val done: Long, val total: Long, val connections: Int = 1) : DownloadState
     data class Verifying(val build: OsBuild) : DownloadState
     data class Ready(val build: OsBuild, val saved: Saved) : DownloadState
     data class Failed(val build: OsBuild, val message: String, val noSdCard: Boolean = false) : DownloadState
@@ -136,8 +136,8 @@ class DownloadService : Service() {
             val result: DownloadState = try {
                 val saved = Downloader.download(
                     applicationContext, build,
-                    progress = { done, total ->
-                        DownloadController.set(DownloadState.Running(build, done, total))
+                    progress = { done, total, connections ->
+                        DownloadController.set(DownloadState.Running(build, done, total, connections))
                         val pct = if (total > 0) (done * 100 / total).toInt() else -1
                         if (pct != lastPercent) { lastPercent = pct; notify(progressNotification(build, done, total)) }
                     },

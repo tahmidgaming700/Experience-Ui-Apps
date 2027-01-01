@@ -7,8 +7,10 @@ import com.experience.updater.logic.OsBuild
 import com.experience.updater.logic.toHex
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.FileOutputStream
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -91,8 +93,16 @@ object Downloader {
         return Saved(rec.optString("id"), rec.optString("name"), rec.optString("path"))
     }
 
-    /** Downloads (or resumes) [build]; [progress] gets (done, total). Returns the verified file. */
-    suspend fun download(context: Context, build: OsBuild, progress: (Long, Long) -> Unit, verifying: () -> Unit): Saved {
+    /** How many parallel connections a large download uses (aria2c-style), capped by size. */
+    const val MAX_SEGMENTS = Segmenter.DEFAULT_SEGMENTS
+
+    /**
+     * Downloads (or resumes) [build]; [progress] gets (done, total, connections). Returns the
+     * verified file. A large file whose server supports byte ranges is fetched with several
+     * connections at once ([downloadSegmented]); anything else, or any range problem, uses the
+     * single-stream path below.
+     */
+    suspend fun download(context: Context, build: OsBuild, progress: (Long, Long, Int) -> Unit, verifying: () -> Unit): Saved {
         existing(context, build)?.let { saved ->
             verifying()
             if (runCatching { sha256(context, saved) }.getOrNull() == build.sha256) return saved
@@ -100,22 +110,14 @@ object Downloader {
             delete(context, saved)
         }
         val prefs = Prefs(context)
-        val rec = prefs.download
-        var target: SaveTarget? = null
-        if (rec != null) {
-            val old = Storage.restore(context, rec.optString("id"))
-            if (rec.optString("sha256") == build.sha256 && !rec.optBoolean("ready")) {
-                target = old
-            } else {
-                // Another build's file (partial or verified), or this build's file that failed the
-                // checks above: one update zip on the card at a time.
-                old?.let { runCatching { it.delete() } }
-                prefs.download = null
-            }
-        }
-        if (target == null) {
-            target = Storage.create(context, targetName(build))
-            prefs.download = JSONObject().put("sha256", build.sha256).put("build", build.buildNumber).put("id", target.id).put("ready", false)
+        val target = openTarget(context, prefs, build)
+
+        // Multi-connection download first when the file is big enough to split. On success it
+        // returns the verified file; it returns null (and resets) when ranges aren't supported, so
+        // the proven single-stream path below runs. A mid-download error propagates as a resumable
+        // failure (per-segment progress is kept, so the next attempt resumes each segment).
+        if (build.size > 0 && Segmenter.shouldSegment(build.size, MAX_SEGMENTS)) {
+            downloadSegmented(context, prefs, build, target, progress, verifying)?.let { return it }
         }
 
         val digest = MessageDigest.getInstance("SHA-256")
@@ -140,7 +142,7 @@ object Downloader {
                     }
                     val total = if (build.size > 0) build.size else offset + conn.contentLengthLong.coerceAtLeast(0)
                     var done = offset
-                    progress(done, total)
+                    progress(done, total, 1)
                     conn.inputStream.use { input ->
                         target.openAppend().use { out ->
                             val buf = ByteArray(256 * 1024)
@@ -153,14 +155,14 @@ object Downloader {
                                 digest.update(buf, 0, n)
                                 done += n
                                 if (build.size > 0 && done > build.size) throw VerificationException("The server sent more data than the manifest's size.")
-                                if (done - lastEmit >= 1L shl 20) { lastEmit = done; progress(done, total) }
+                                if (done - lastEmit >= 1L shl 20) { lastEmit = done; progress(done, total, 1) }
                             }
                             // Onto the card before the file is checked and published.
                             out.flush()
                             (out as? FileOutputStream)?.fd?.sync()
                         }
                     }
-                    progress(done, total)
+                    progress(done, total, 1)
                 }
             } finally {
                 conn.disconnect()
@@ -186,6 +188,155 @@ object Downloader {
             throw VerificationException(
                 "The file written to the microSD card does not match the manifest's SHA-256 (the card may be failing). It was deleted; try again, or use another card.",
             )
+        }
+        val saved = target.finish()
+        prefs.download = JSONObject().put("sha256", build.sha256).put("build", build.buildNumber).put("id", saved.id)
+            .put("ready", true).put("name", saved.displayName).put("path", saved.androidPath)
+        return saved
+    }
+
+    /**
+     * The target to write [build] to: the recorded partial of this same build (to resume), or a
+     * fresh one. A record for another build, or this build's already-verified file, is deleted
+     * first - one update zip on the card at a time.
+     */
+    private fun openTarget(context: Context, prefs: Prefs, build: OsBuild): SaveTarget {
+        val rec = prefs.download
+        if (rec != null) {
+            val old = Storage.restore(context, rec.optString("id"))
+            if (rec.optString("sha256") == build.sha256 && !rec.optBoolean("ready")) {
+                if (old != null) return old
+            } else {
+                old?.let { runCatching { it.delete() } }
+            }
+            prefs.download = null
+        }
+        val target = Storage.create(context, targetName(build))
+        prefs.download = JSONObject().put("sha256", build.sha256).put("build", build.buildNumber).put("id", target.id).put("ready", false)
+        return target
+    }
+
+    /**
+     * aria2c-style multi-connection download: splits the file into segments and fetches them at
+     * once, writing each at its own offset (resumable per segment via [Prefs.download]'s "seg"
+     * array). Returns the verified file on success, or null when byte ranges aren't supported (the
+     * caller then resets and uses the single-stream path). A mid-download IOException propagates so
+     * the service shows a resumable failure with the per-segment progress kept.
+     */
+    private suspend fun downloadSegmented(
+        context: Context,
+        prefs: Prefs,
+        build: OsBuild,
+        target: SaveTarget,
+        progress: (Long, Long, Int) -> Unit,
+        verifying: () -> Unit,
+    ): Saved? {
+        val probe = runCatching { probeRanges(build.url) }.getOrNull() ?: return fallBack(target, prefs, build)
+        if (!probe.acceptsRanges) return fallBack(target, prefs, build)
+        if (probe.total > 0 && probe.total != build.size) return fallBack(target, prefs, build)
+
+        val segments = Segmenter.plan(build.size, MAX_SEGMENTS)
+        if (segments.size <= 1) return fallBack(target, prefs, build)
+
+        val done = LongArray(segments.size)
+        val rec = prefs.download
+        val seg = if (rec != null && rec.optString("sha256") == build.sha256 && !rec.optBoolean("ready")) rec.optJSONArray("seg") else null
+        if (seg != null && seg.length() == segments.size) {
+            for (i in segments.indices) done[i] = seg.optLong(i, 0L).coerceIn(0L, segments[i].size)
+        } else {
+            target.reset()
+        }
+
+        val sink = target.openRandomAccess() ?: return fallBack(target, prefs, build)
+        try {
+            saveSeg(prefs, build, target, done)
+            var lastPersist = 0L
+            Segmenter.fetch(
+                segments,
+                fetcher = { start, end -> openRange(build.url, start, end) },
+                sink = sink,
+                done = done,
+                onProgress = { total ->
+                    progress(total, build.size, segments.size)
+                    val now = System.nanoTime()
+                    if (now - lastPersist >= 500_000_000L) { lastPersist = now; saveSeg(prefs, build, target, done) }
+                },
+            )
+        } finally {
+            runCatching { sink.close() }
+        }
+        saveSeg(prefs, build, target, done)
+
+        verifying()
+        return verifyAndFinish(prefs, build, target)
+    }
+
+    /** Resets the target and its record, and returns null, so [download] runs the single-stream path. */
+    private fun fallBack(target: SaveTarget, prefs: Prefs, build: OsBuild): Saved? {
+        runCatching { target.reset() }
+        prefs.download = JSONObject().put("sha256", build.sha256).put("build", build.buildNumber).put("id", target.id).put("ready", false)
+        return null
+    }
+
+    /** Records per-segment progress so a dropped/paused multi-connection download resumes each segment. */
+    private fun saveSeg(prefs: Prefs, build: OsBuild, target: SaveTarget, done: LongArray) {
+        val arr = JSONArray()
+        for (d in done) arr.put(d)
+        prefs.download = JSONObject().put("sha256", build.sha256).put("build", build.buildNumber)
+            .put("id", target.id).put("ready", false).put("seg", arr)
+    }
+
+    private class RangeProbe(val acceptsRanges: Boolean, val total: Long)
+
+    /** Asks the server (via a 1-byte Range GET) whether it serves byte ranges, and the total size. */
+    private fun probeRanges(url: String): RangeProbe {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000; readTimeout = 60_000
+            instanceFollowRedirects = true
+            setRequestProperty("Range", "bytes=0-0")
+        }
+        try {
+            return when (val code = conn.responseCode) {
+                206 -> {
+                    val total = conn.getHeaderField("Content-Range")?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: -1L
+                    RangeProbe(true, total)
+                }
+                in 200..299 -> RangeProbe(false, conn.contentLengthLong)
+                else -> throw IOException("HTTP $code")
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Opens the inclusive byte range [start]-[end] of [url]; the stream closes its connection. */
+    private fun openRange(url: String, start: Long, end: Long): InputStream {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000; readTimeout = 60_000
+            instanceFollowRedirects = true
+            setRequestProperty("Range", "bytes=$start-$end")
+        }
+        val code = try { conn.responseCode } catch (e: IOException) { conn.disconnect(); throw e }
+        if (code != 206) { conn.disconnect(); throw IOException("expected HTTP 206 for a range request, got $code") }
+        if (!continuesAt(code, conn.getHeaderField("Content-Range"), start)) {
+            conn.disconnect(); throw IOException("the server's range did not start at $start")
+        }
+        return object : FilterInputStream(conn.inputStream) {
+            override fun close() { runCatching { super.close() }; conn.disconnect() }
+        }
+    }
+
+    /** Verifies the finished file by reading it back (unchanged SHA-256 check) and publishes it. */
+    private suspend fun verifyAndFinish(prefs: Prefs, build: OsBuild, target: SaveTarget): Saved {
+        val length = target.length()
+        if (build.size > 0 && length != build.size) {
+            target.delete(); prefs.download = null
+            throw VerificationException("The download has $length bytes, the manifest says ${build.size}. It was deleted; try again.")
+        }
+        val stored = target.openRead().use { hashStream(it) }
+        if (stored != build.sha256) {
+            target.delete(); prefs.download = null
+            throw VerificationException("Checksum mismatch: the download is corrupt or was tampered with, so it was deleted. Try again.")
         }
         val saved = target.finish()
         prefs.download = JSONObject().put("sha256", build.sha256).put("build", build.buildNumber).put("id", saved.id)

@@ -471,7 +471,8 @@ private fun EarthOsLane(state: UiState, actions: UiActions, padding: PaddingValu
     when {
         dl is DownloadState.Running -> {
             val frac = if (dl.total > 0) dl.done.toFloat() / dl.total else 0f
-            ringFraction = frac; ringCenter = "${(frac * 100).toInt()}%"; status = "Downloading…"; emphasis = false
+            ringFraction = frac; ringCenter = "${(frac * 100).toInt()}%"
+            status = if (dl.connections > 1) "Downloading · ${dl.connections} connections" else "Downloading…"; emphasis = false
         }
         dl is DownloadState.Verifying -> { ringFraction = null; ringCenter = "✓"; status = ""; emphasis = false }
         dl is DownloadState.Ready -> { ringFraction = null; ringCenter = null; status = "Ready to install"; emphasis = true }
