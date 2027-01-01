@@ -142,10 +142,10 @@
 		<variable name="tw_inetrec_hid" value=""/>
 		<variable name="tw_inetrec_hsize" value="1"/>
 		<variable name="tw_inetrec_errtopic" value="troubleshooting"/>
-		<variable name="inetrec_bar_color" value="#0B0E17E6"/>
-		<variable name="inetrec_press_color" value="#5B7CFA38"/>
+		<variable name="inetrec_bar_color" value="#0C0D10E6"/>
+		<variable name="inetrec_press_color" value="#FF6A0038"/>
 		<variable name="inetrec_line_color" value="#FFFFFF1A"/>
-		<variable name="inetrec_muted" value="#8E96AD"/>
+		<variable name="inetrec_muted" value="#9098A6"/>
 		<variable name="inetrec_dim" value="#5E6680"/>
 		<variable name="inetrec_warn" value="#F2B84B"/>
 		<variable name="inetrec_scrim" value="#00000080"/>

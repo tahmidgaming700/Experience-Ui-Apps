@@ -561,7 +561,8 @@ def cmd_check(image, stock_json, report=None, require_skin=False, partition="rec
          "init runs fixlinks.sh on fs (bootdevice + _a-less by-name links)")
     if require_skin:
         ui = by.get("twres/ui.xml", {}).get("body", b"")
-        need(b'name="accent_color" value="#5B7CFA"' in ui, "Experience theme applied (accent colour)")
+        need(b'name="accent_color" value="#FF6A00"' in ui,
+             "Harmony OrangeFox-style theme applied (orange accent colour)")
         splash = by.get("twres/splash.xml", {}).get("body", b"")
         need(b'<text color="%header_color%">' not in splash,
              "splash version line is not drawn in the (dark) header colour")

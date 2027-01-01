@@ -95,7 +95,8 @@ def apply_theme(twres, font, label):
             save(n, skin.glass_track(size(n)))
     if has("slider_used.png"):
         w, h = size("slider_used.png")
-        save("slider_used.png", skin.glass((w, h), h // 2, tint=skin.ACCENT, fill=(0.42, 0.24), rim=0.5, sheen=0.12))
+        save("slider_used.png", skin.glass((w, h), h // 2, tint=skin.ACCENT, fill=(0.95, 0.70),
+                                           glow=skin.ACCENT_HI, sheen=0.16))
     for n in ("slider_touch.png", "progress_fill.png"):
         if has(n):
             save(n, skin.glass_accent(size(n)))

@@ -12,16 +12,16 @@
       "source": "Inter-SemiBold.otf"
     },
     "images/inetrec_back.png": {
-      "bytes": 740,
-      "sha256": "1cbd035098e6670c9eb1556ab4e541f30614434a9d382dd7a8906030b5fe7079"
+      "bytes": 582,
+      "sha256": "32cf9183ab48ea46db0225a25129f8aac47663505ec556653205a8dfdb8c0890"
     },
     "images/inetrec_caret.png": {
-      "bytes": 586,
-      "sha256": "76be82c1091899efd921189b02996d21aacd68707d66ef49491319765a40423d"
+      "bytes": 582,
+      "sha256": "d1b43bfc0209f8695e05db089d99e2060d50de2e66377727c0383fae81250210"
     },
     "images/inetrec_chevron.png": {
-      "bytes": 705,
-      "sha256": "aff9d3d7b2a9a159d9f5f7ef40bd8482543c8c5e2427f16aa56fddd7f2496638"
+      "bytes": 698,
+      "sha256": "407f2c5e4333edfc30f9643078232e8261e57e79d62edb10fee3b0de8140780e"
     },
     "images/inetrec_ic_backup.png": {
       "bytes": 7205,
@@ -112,24 +112,24 @@
       "sha256": "0ec7af7949caac7d3d2bb2335e1224665a49f67754aea56b76d6707aa9e32137"
     },
     "images/inetrec_menu.png": {
-      "bytes": 5711,
-      "sha256": "f9fda6549d383f8201b730c4dae23dbfc3f66c40f6818a24cb747c898fb9038f"
+      "bytes": 5685,
+      "sha256": "5c4c8b690a307a1e0ce10b2c44e03e8decffadcbb881ac2996a5292925d8225d"
     },
     "images/inetrec_sb_net_off.png": {
-      "bytes": 3082,
-      "sha256": "2819e88c4febdde5d00ade206e770282c6ae659bb54ca5ccbb210dcb66e3a6aa"
+      "bytes": 2949,
+      "sha256": "8f23f8a1dff691cf98bce5c087ef09977c1fdfc6df93939a7d65910f7b43151e"
     },
     "images/inetrec_sb_net_on.png": {
-      "bytes": 1742,
-      "sha256": "ca1444dfb356d1ee292e14350731345f9e9823da8e3ddb43b8f8ab2d27853bad"
+      "bytes": 1724,
+      "sha256": "bad7fa1d3e5c5cd76191bf03e6d296df6dd7ecbd21cc541050afc67ce2e228e7"
     },
     "images/inetrec_wallpaper.png": {
-      "bytes": 49876,
-      "sha256": "ee2314e1fd01adda77af15386e22bb9aa75ab9d831b7f79c5075900443e0cb68"
+      "bytes": 43013,
+      "sha256": "bd8b80ffd97bf87846d2966dbaadd23fe74f8486e0ac526c7805b27c5497cf92"
     },
     "images/inetrec_window.png": {
-      "bytes": 15168,
-      "sha256": "9310dd76d85a50a31b99f01e2bfc5317faf794570bd4ed8466e1a9718288854e"
+      "bytes": 15217,
+      "sha256": "4bbd6dc181fd28ba39259c6603fdfbea504e753c092ab47e9457a541db16527c"
     }
   },
   "generator": "scripts/inetrec/ui_assets.py",
@@ -140,7 +140,7 @@
       "Inter-SemiBold.otf": "bd68706b7bf8b3c580ae57685a2116bb1704b3a9998309ccfec7cd486f8a593e"
     }
   },
-  "total_bytes": 273664,
+  "total_bytes": 266504,
   "versions": {
     "fonttools": "4.55.3",
     "pillow": "13.0.0"
