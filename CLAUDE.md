@@ -4,6 +4,10 @@ This file is read automatically at the start of every session, so any assistant 
 model working in this repo understands the project and its rules without being
 re-briefed.
 
+> **Session memory:** read [`docs/PROJECT-STATE.md`](docs/PROJECT-STATE.md) for the current
+> component versions, the incremental-OTA/delta system, the battery/kernel fix, where secrets
+> live (never in this public repo), and how to continue. Keep it updated as state changes.
+
 ## What this project is (and authorization context)
 
 A **personal device-modding and custom-OS hobby project** for hardware the owner

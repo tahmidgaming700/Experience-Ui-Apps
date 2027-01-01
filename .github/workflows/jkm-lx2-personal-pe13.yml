@@ -120,15 +120,30 @@ jobs:
           # roughly 14 GB here.
           (( $(df --output=avail -B1G "$WORK" | tail -1) >= 14 )) || { echo "::error::less than 14 GB free in $WORK"; exit 1; }
 
-      - name: Download and verify the Pixel Experience 13 base (size and SHA-256 pinned)
+      # Cache the pinned base .img.xz (keyed by its SHA-256, so it is immutable) to skip the
+      # re-download on every build. The decompress + size/SHA verify still run each time; the
+      # EROFS repack and the bsdiff delta cannot be cached (the target image changes each build).
+      - name: Cache the pinned PE13 base download
+        uses: actions/cache@v4
+        with:
+          path: /mnt/pe13-base-cache
+          key: pe13-base-xz-${{ env.PE_SHA256 }}
+
+      - name: Download and verify the Pixel Experience 13 base (size and SHA-256 pinned, cached)
         run: |
           set -euo pipefail
           cd "$WORK"
-          curl -fsSL --retry 5 -o "$PE_FILE" "$PE_URL"
-          test "$(stat -c %s "$PE_FILE")" = "$PE_BYTES"
-          echo "$PE_SHA256  $PE_FILE" | sha256sum -c -
-          xz -dc "$PE_FILE" > pe.img
-          rm -f "$PE_FILE"
+          CACHE=/mnt/pe13-base-cache
+          mkdir -p "$CACHE"
+          if [ ! -f "$CACHE/$PE_FILE" ]; then
+            curl -fsSL --retry 5 -o "$CACHE/$PE_FILE.part" "$PE_URL"
+            mv "$CACHE/$PE_FILE.part" "$CACHE/$PE_FILE"
+          else
+            echo "base .img.xz restored from cache"
+          fi
+          test "$(stat -c %s "$CACHE/$PE_FILE")" = "$PE_BYTES"
+          echo "$PE_SHA256  $CACHE/$PE_FILE" | sha256sum -c -
+          xz -dc "$CACHE/$PE_FILE" > pe.img
           echo "BUILD_ID=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_ENV"
           ls -la
 

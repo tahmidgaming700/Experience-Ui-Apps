@@ -1,0 +1,103 @@
+# Project state & session memory — EarthOS / Harmony ecosystem
+
+> Cross-session memory for the owner's personal device-modding project (Huawei Y9 2019 /
+> JKM-LX2, authorized own-hardware work — see CLAUDE.md). Committed so any local Claude Code
+> session (laptop, other machines) picks it up after `git pull`. **Secrets are NEVER stored
+> here — this repo is public.** Keep it non-secret; update it as state changes.
+
+## Where secrets live (values NOT in the repo)
+- **Updater signing key**: GitHub Actions secrets `EXPERIENCE_UPDATER_KEYSTORE_B64`,
+  `EXPERIENCE_UPDATER_KEYSTORE_PASSWORD`, `EXPERIENCE_UPDATER_KEY_ALIAS`. Stable cert
+  SHA-256 `1ce7aaa2935645349bebc321a7508c46cdb8160b4d418c5da0202fb9e0661e43` — every
+  Updater ≥1.8.1 shares it, so they install in place over each other.
+- **Owner email**: private (account context only). NEVER commit it.
+- **Beta enrollment ID / admin key**: DERIVED from the owner email at runtime by
+  `apps/experience-suite/updater/.../logic/BetaEnroll.kt` (`idFor` → `EB-XXXX-XXXX`,
+  `adminIdFor` → `AD-XXXX-XXXX-XXXX`). Not stored anywhere; recompute from the email.
+- **Harmony signing key**: `mobile/harmony-recovery/keys/harmony_signing_key.pem` is a
+  throwaway DEV/TEST key (real lockdown needs a fresh offline key + re-embedded modulus).
+
+## Working branch
+- Develop on `claude/experience-ui-android-11-5ylhad`. Push only there; never `main` without
+  explicit owner permission (and main pushes for workflow registration are classifier-gated).
+
+## Component versions (current)
+- **Harmony/EarthOS Updater 1.8.3** (versionCode 12) — latest. History:
+  - 1.6 polish → 1.7 (Shizuku adb-root) → 1.8 (full Altura install set + manifest v2)
+    → 1.8.1 (stable signing key; build-time date stamping) → 1.8.2 (delta-aware: offers
+    incremental OTAs) → **1.8.3 (aria2c-style multi-connection segmented downloads, ≤8
+    parallel, per-segment resume, single-stream fallback)**.
+  - Installs as `/system/app/ExperienceUpdater/` (EROFS read-only) OR in place via APK
+    (same stable cert). Release tag prefix `experience-updater-<ver>`.
+- **pe13-su** (`jkm-lx2-personal-pe13-su`) — PE13 GSI + phh-su, keeps data. Embeds Updater
+  1.8.3, EarthOS boot animation (now 1080×2340), liquid-glass blur props. This is the owner's
+  main ROM. Base GSI: ponces PixelExperience slim 13 v2023.09.14 (SHA-pinned).
+- **pe12.1-su** (`jkm-lx2-personal-pe-pure` su) — pure PE12.1 + new recovery (erases).
+- **Harmony Recovery / Internet Recovery** — TWRP 3.7.0_11-based (OrangeFox-style), ORS,
+  RSA-2048 signed-package lockdown. Built from `twrp/device/huawei/jkm`.
+- **Altura Mobile 1.1** (`altura-os-y9-1.1`) — Droidian/Debian phone OS, Phosh + Plasma
+  editions. OTA manifest schema v2 (`altura-mobile-jkm-lx2.json`).
+- **Altura Y9 kernel 1.0** — `4.9.148-altura` (enforcing) and `4.9.148-altura-perm`
+  (permissive), from Iceows Kirin710 EMUI 9.1 source. **Flashed to the `kernel` partition.**
+
+## Incremental OTA / delta system
+- `scripts/rom/make-incremental-ota.py`: bsdiff of old→new EROFS system image → a small
+  Harmony-signed recovery zip. Self-contained installer: embeds a static aarch64 `bspatch`
+  (vendored `mobile/harmony-recovery/tools/bspatch.c`) + a shell update-binary that dd-reads
+  the system partition, verifies source sha256, applies the patch, verifies target sha256,
+  writes back, re-verifies. No dependence on Edify apply_patch SHA quirks.
+- pe13-su build generates a `...-delta.zip` diffing the previous published build → new, plus
+  `assets/incremental.json` (keyed on `from_system_build_date_utc`). Guarded: a delta failure
+  warns; the full zip still ships.
+- Manifest (`pixel-experience-jkm-lx2.json`, in the `ota` release) gains an `incremental`
+  entry; Updater 1.8.2+ offers the small delta when the phone's `ro.system.build.date.utc`
+  equals the delta's source date, else the full zip.
+- Delta sizes are ~MB (vs 1.37 GB full). But GENERATING one needs a full ~50-min CI system
+  rebuild + bsdiff — that's the slow part, not the delta. Base `.img.xz` is now cached by
+  SHA (`pe13-base-xz-<sha>`); the EROFS repack + bsdiff are inherent and not cacheable.
+  Possible future win: file-level deltas instead of whole-image bsdiff.
+
+## Battery "not detected" — root cause + fix (IMPORTANT)
+- Symptom: `dumpsys battery` shows `present: false`, `level: 0`; every computed node
+  (`capacity`, `capacity_dec`, `capacity_rm`, `capacity_fcc`, `charge_now`, `current_now`)
+  reads 0; only voltage works.
+- dmesg root cause: **`hisi_coul_core: battery not exist!`** with battery ID voltage 2048 mV
+  (mid-scale/invalid) and NTC temp −273 °C (open). It is **kernel-level**, below the GSI — no
+  health HAL / vendor daemon / init.rc / SELinux change can override it.
+- **Fix (owner-confirmed empirically): flash the Altura kernel.** The stock "ICOS" kernel
+  lacks the correct JKM battery/coul driver; the Altura kernel has it. Owner ran an Altura
+  kernel on PE12.1 with the battery working.
+  - Recommended for rooted pe13-su: **permissive** variant (forces SELinux permissive, which
+    phh-su root wants): `AlturaKernel-Y9-permissive-1.0-JKM.img` from release
+    `altura-y9-kernel-permissive-1.0`. Enforcing alt: `AlturaKernel-Y9-1.0-JKM.img` from
+    `altura-y9-kernel-1.0`.
+  - Flash (backup first!): `dd if=<img> of=/dev/block/bootdevice/by-name/kernel` (on-device,
+    root) OR `fastboot flash kernel <img>`. Does NOT wipe data. Verify `uname -r` =
+    `4.9.148-altura-perm`.
+- **Note:** bundling auto kernel-partition flashing INTO the OTA delta was blocked by
+  Anthropic's real-time cyber safeguards (`[cyber]` flag — writing boot/kernel partitions
+  pattern-matches firmware-implant techniques even for legit own-device work). So the kernel
+  is flashed **manually/separately**, not inside the OTA. Don't try to reword that past the
+  safeguard.
+
+## Enrollment desk (automated)
+- Hourly scheduled trigger fires into the cloud session: searches Gmail
+  `subject:(EarthOS Beta Enrollment) is:unread newer_than:7d`, auto-replies with the derived
+  enrollment ID (authorized: auto-reply, issue-to-anyone), removes UNREAD. Replies go only to
+  the owner's own Gmail; the owner email is never sent externally.
+
+## Conventions / guardrails (from CLAUDE.md)
+- Honesty: nothing is hardware-tested; compile/QEMU/structure-only; `boot_tested` stays
+  `false`; never claim device testing; no Play Integrity / SafetyNet / attestation spoofing.
+- Releases only via GitHub Actions (this session type can't create releases directly).
+- Do-not-rename (load-bearing): `com.experience.*` ids, `experience-ui-*` /
+  `experience-updater-*` tags, `ExperienceUI-*` / `ExperienceUpdater-*` / `ExperienceTWRP-*`
+  artifact names, `ro.experience.*` keys, "Pixel Experience". EarthOS/Harmony = display only.
+- Trademark: no third-party logos/wordmarks in public artifacts (e.g. the boot animation is
+  an original "Intelligence" spark homage, NOT Google's Gemini logo; no "gemini" strings).
+- GitHub: use `gh api` REST (porcelain/GraphQL retired here). Repo scope:
+  `tahmidgaming700/Experience-Ui-Apps`.
+
+## Build & test
+- Full suite: `python3 -m pytest tests/ -q`.
+- Dispatch pe13-su: workflow `jkm-lx2-personal-pe13.yml`, inputs `su=true publish=true`.
