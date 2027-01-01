@@ -492,12 +492,18 @@ jobs:
           # manifest: any GitHub error other than a confirmed 404 of the ota release fails here.
           bash scripts/ci/pe-manifest-base.sh "$OTA_MANIFEST" live
           base=(--base-manifest "live/$OTA_MANIFEST")
+          # Link this build's incremental delta into the manifest entry when it was produced
+          # (assets/incremental.json exists only when the delta step succeeded). make-pe-manifest.py
+          # validates the delta's to-date matches this build and adds the "incremental" field, so the
+          # Updater offers the small delta to phones on the source build and the full zip otherwise.
+          inc=()
+          [ -f assets/incremental.json ] && inc=(--incremental-json assets/incremental.json)
           # boot_tested stays false: make-pe-manifest.py writes true only with --boot-tested.
           python3 -I scripts/rom/make-pe-manifest.py --file "$zip" --url "$url" --channels "$channels" \
             --version "$MANIFEST_VERSION" --android-version 13 --sdk 33 --build-number "$bn" \
             --changelog "$(cat changelog.txt)" --data keep --from-sdk 32,33 --not-from-experience-ui --build-prop assets/system-build.prop \
             --extra-flash "The zip does not restart the phone: when the recovery says Done, tap Reboot system now. If Android 13 then keeps restarting: recovery > Factory data reset (erases the phone) > Reboot system now." \
-            "${base[@]}" --out "$OTA_MANIFEST"
+            "${inc[@]}" "${base[@]}" --out "$OTA_MANIFEST"
           # Only the chosen channels changed: the other channel, and every build of another Android
           # version in the chosen ones, are kept as they were.
           python3 -I - "live/$OTA_MANIFEST" "$OTA_MANIFEST" "$bn" "$channels" <<'PY'

@@ -1,0 +1,91 @@
+# Link an already-published Pixel Experience incremental delta into pixel-experience-jkm-lx2.json
+# (the "ota" release asset the Experience Updater reads). It downloads the live manifest and the
+# delta's incremental.json from the su release, adds the "incremental" field (from_system_build_
+# date_utc, url, size, sha256) to every manifest entry whose system_build_date_utc equals the
+# delta's to-date, and re-uploads the manifest (add-only --clobber of that one asset).
+#
+# Use when a build published a delta + incremental.json but its manifest step did not link it.
+# Runs on a push that changes this file, and on workflow_dispatch (su_tag input). Idempotent: if
+# the entry is already present (or no build matches) it does not re-upload. Uses the
+# ota-pixel-experience-jkm-lx2 concurrency group so it never races a ROM publish. Not boot-tested.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/link-pe-delta.yml"
+  workflow_dispatch:
+    inputs:
+      su_tag:
+        description: "su release tag holding incremental.json + the -delta.zip"
+        type: string
+        default: jkm-lx2-personal-pe13-su
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ota-pixel-experience-jkm-lx2
+  cancel-in-progress: false
+
+jobs:
+  link:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SU_TAG: ${{ inputs.su_tag || 'jkm-lx2-personal-pe13-su' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Add the incremental entry and re-upload the manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download"
+          curl -fsSL "$base/ota/pixel-experience-jkm-lx2.json" -o man.json
+          curl -fsSL "$base/$SU_TAG/incremental.json" -o inc.json
+          changed=$(python3 - <<'PY'
+          import json
+          man = json.load(open("man.json"))
+          inc = json.load(open("inc.json"))
+          assert str(inc["delta_url"]).startswith("https://") and str(inc["delta_url"]).endswith("-delta.zip"), inc["delta_url"]
+          entry = {
+              "from_system_build_date_utc": int(inc["from_system_build_date_utc"]),
+              "url": inc["delta_url"],
+              "size": int(inc["delta_size"]),
+              "sha256": inc["delta_sha256"],
+          }
+          to_date = int(inc["to_system_build_date_utc"])
+          changed = 0
+          for builds in man.get("channels", {}).values():
+              for e in builds:
+                  if e.get("system_build_date_utc") == to_date and e.get("incremental") != entry:
+                      e["incremental"] = entry
+                      changed += 1
+          if changed:
+              json.dump(man, open("pixel-experience-jkm-lx2.json", "w"), indent=2)
+          print(changed)
+          PY
+          )
+          echo "entries linked to the delta: $changed"
+          if [ "$changed" -gt 0 ]; then
+            python3 -c "import json;d=json.load(open('pixel-experience-jkm-lx2.json'));assert d.get('schema_version');assert any(e.get('incremental') for c in d['channels'].values() for e in c)"
+            gh release upload ota pixel-experience-jkm-lx2.json --clobber -R "$GITHUB_REPOSITORY"
+            echo "re-uploaded pixel-experience-jkm-lx2.json with the incremental entry"
+          else
+            echo "nothing to link (already present or no matching build date); manifest unchanged"
+          fi
+
+      - name: Verify the live manifest offers the delta
+        run: |
+          set -euo pipefail
+          # releases/download is CDN-cached; retry until it reflects the new incremental entry.
+          for i in $(seq 1 12); do
+            curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/ota/pixel-experience-jkm-lx2.json?cb=$i$RANDOM" -o live.json || { sleep 10; continue; }
+            if python3 -c "import json;d=json.load(open('live.json'));assert any(str(e.get('incremental',{}).get('url','')).endswith('-delta.zip') for c in d['channels'].values() for e in c)"; then
+              python3 -c "import json;d=json.load(open('live.json'));[print('delta linked:',e.get('version'),'from',e['incremental']['from_system_build_date_utc'],e['incremental']['size'],'bytes') for c in d['channels'].values() for e in c if e.get('incremental')]"
+              echo "delta link confirmed live"; exit 0
+            fi
+            echo "attempt $i: still cached, waiting..."; sleep 10
+          done
+          echo "::error::the live manifest still has no incremental entry after retries"; exit 1
