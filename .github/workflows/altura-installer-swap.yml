@@ -68,19 +68,11 @@ jobs:
           PSHA="$(sha256sum "work/$PLASMA_ZIP" | cut -d' ' -f1)"
           echo "install sha256 = $ISHA"
           echo "plasma  sha256 = $PSHA"
-          # Refresh SHA256SUMS assets so the OTA manifest (which reads hashes from them) matches.
+          # Refresh SHA256SUMS assets (sed-replace the install-zip lines) so the OTA manifest matches.
           for SF in SHA256SUMS SHA256SUMS-plasma; do
             if gh release download "$TAG" -p "$SF" -O "work/$SF" -R "$GITHUB_REPOSITORY" 2>/dev/null; then
-              python3 -c "
-import sys
-p, ish, psh = sys.argv[1], sys.argv[2], sys.argv[3]
-m = {'$INSTALL_ZIP': ish, '$PLASMA_ZIP': psh}
-out = []
-for line in open(p).read().splitlines():
-    parts = line.split()
-    out.append(m[parts[1]] + '  ' + parts[1] if len(parts) == 2 and parts[1] in m else line)
-open(p, 'w').write(chr(10).join(out) + chr(10))
-" "work/$SF" "$ISHA" "$PSHA"
+              sed -i "s#^[0-9a-f]\{64\}  ${INSTALL_ZIP}\$#${ISHA}  ${INSTALL_ZIP}#" "work/$SF"
+              sed -i "s#^[0-9a-f]\{64\}  ${PLASMA_ZIP}\$#${PSHA}  ${PLASMA_ZIP}#" "work/$SF"
               gh release upload "$TAG" "work/$SF" --clobber -R "$GITHUB_REPOSITORY"
               echo "refreshed $SF"
             fi
