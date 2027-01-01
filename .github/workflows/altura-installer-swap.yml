@@ -1,13 +1,14 @@
 # Surgically replace the update-binary inside the published Altura OS Mobile INSTALL zips (Phosh +
 # Plasma) in release altura-os-y9-1.1 with the repo's fixed update-binary (the one that dropped the
-# hard "install Internet Recovery first" gate), then re-upload the zips (add-only --clobber). The
-# install zips are unsigned and the update-binary is added verbatim (no build-time placeholders), so
-# swapping just that one entry is safe and avoids a full rootfs rebuild. Everything else in each zip
-# (kernel.img, home.img pieces, to-android.zip, VERSION, build.json) is untouched.
+# hard "install Internet Recovery first" gate), re-upload the zips (add-only --clobber), AND refresh
+# the release's SHA256SUMS / SHA256SUMS-plasma so the OTA manifest (which reads hashes from them)
+# matches. The install zips are unsigned and the update-binary is added verbatim (no build-time
+# placeholders), so swapping just that one entry is safe and avoids a full rootfs rebuild. Everything
+# else in each zip (kernel.img, home.img pieces, to-android.zip, VERSION, build.json) is untouched.
 #
-# Runs on a push that changes this file, and on workflow_dispatch. After it runs, refresh the Altura
-# OTA manifest so the installer sha256 matches (dispatch altura-ota-manifest.yml). Nothing is
-# boot-tested.
+# Idempotent: re-running skips a zip that already has no gate but still refreshes SHA256SUMS from the
+# current zips. After it runs, dispatch altura-ota-manifest.yml so the manifest picks up the hashes.
+# Nothing is boot-tested.
 
 on:
   push:
@@ -33,40 +34,55 @@ jobs:
     timeout-minutes: 25
     env:
       TAG: ${{ inputs.tag || 'altura-os-y9-1.1' }}
+      INSTALL_ZIP: AlturaOS-Mobile-Y9-1.1-install.zip
+      PLASMA_ZIP: AlturaOS-Mobile-Y9-1.1-plasma-install.zip
     steps:
       - uses: actions/checkout@v5
 
-      - name: Swap the fixed update-binary into both install zips and re-upload
+      - name: Swap the fixed update-binary into both install zips and refresh SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           UB=mobile/y9-os/installer/update-binary
-          # Guard: the repo copy must be the FIXED installer (proceeds, no hard Internet Recovery abort).
           grep -q 'Internet Recovery is NOT required' "$UB" || { echo "::error::repo update-binary is not the fixed version"; exit 1; }
           if grep -q 'abort "Your eRecovery is not Internet Recovery' "$UB"; then echo "::error::repo update-binary still hard-aborts"; exit 1; fi
           ENTRY=META-INF/com/google/android/update-binary
-          for Z in AlturaOS-Mobile-Y9-1.1-install.zip AlturaOS-Mobile-Y9-1.1-plasma-install.zip; do
+          rm -rf work && mkdir work
+          for Z in "$INSTALL_ZIP" "$PLASMA_ZIP"; do
             echo "== $Z =="
-            rm -rf work && mkdir work
             gh release download "$TAG" -p "$Z" -O "work/$Z" -R "$GITHUB_REPOSITORY"
-            before=$(stat -c%s "work/$Z")
-            # Only touch zips that actually carry the old gate.
-            if ! unzip -p "work/$Z" "$ENTRY" 2>/dev/null | grep -q 'EREC" != internet-recovery'; then
-              echo "   no gate in $Z (already fixed?) - skipping"; continue
+            if unzip -p "work/$Z" "$ENTRY" 2>/dev/null | grep -q 'EREC" != internet-recovery'; then
+              ( cd work && mkdir -p "$(dirname "$ENTRY")" && install -m 0755 "../$UB" "$ENTRY" && zip -X "$Z" "$ENTRY" >/dev/null )
+              unzip -t "work/$Z" >/dev/null
+              unzip -p "work/$Z" "$ENTRY" | grep -q 'Internet Recovery is NOT required'
+              if unzip -p "work/$Z" "$ENTRY" | grep -q 'abort "Your eRecovery is not Internet Recovery'; then echo "::error::gate still present in $Z"; exit 1; fi
+              unzip -l "work/$Z" | grep -q 'altura/kernel.img'
+              gh release upload "$TAG" "work/$Z" --clobber -R "$GITHUB_REPOSITORY"
+              echo "   swapped + re-uploaded $Z"
+            else
+              echo "   no gate in $Z - leaving the published zip as is"
             fi
-            ( cd work
-              mkdir -p "$(dirname "$ENTRY")"
-              install -m 0755 "../$UB" "$ENTRY"
-              zip -X "$Z" "$ENTRY" >/dev/null          # replace just that entry, keep the rest
-              unzip -t "$Z" >/dev/null                 # still a valid archive
-              unzip -p "$Z" "$ENTRY" | grep -q 'Internet Recovery is NOT required'
-              if unzip -p "$Z" "$ENTRY" | grep -q 'abort "Your eRecovery is not Internet Recovery'; then echo "::error::gate still present in $Z"; exit 1; fi
-              unzip -l "$Z" | grep -q 'altura/kernel.img'   # big payloads intact
-            )
-            after=$(stat -c%s "work/$Z")
-            echo "   size $before -> $after; new sha256: $(sha256sum "work/$Z" | cut -d' ' -f1)"
-            gh release upload "$TAG" "work/$Z" --clobber -R "$GITHUB_REPOSITORY"
-            echo "   re-uploaded $Z"
           done
-          echo "Done. Now refresh the Altura OTA manifest (altura-ota-manifest.yml) so the installer sha256 matches."
+          ISHA="$(sha256sum "work/$INSTALL_ZIP" | cut -d' ' -f1)"
+          PSHA="$(sha256sum "work/$PLASMA_ZIP" | cut -d' ' -f1)"
+          echo "install sha256 = $ISHA"
+          echo "plasma  sha256 = $PSHA"
+          # Refresh SHA256SUMS assets so the OTA manifest (which reads hashes from them) matches.
+          for SF in SHA256SUMS SHA256SUMS-plasma; do
+            if gh release download "$TAG" -p "$SF" -O "work/$SF" -R "$GITHUB_REPOSITORY" 2>/dev/null; then
+              python3 -c "
+import sys
+p, ish, psh = sys.argv[1], sys.argv[2], sys.argv[3]
+m = {'$INSTALL_ZIP': ish, '$PLASMA_ZIP': psh}
+out = []
+for line in open(p).read().splitlines():
+    parts = line.split()
+    out.append(m[parts[1]] + '  ' + parts[1] if len(parts) == 2 and parts[1] in m else line)
+open(p, 'w').write(chr(10).join(out) + chr(10))
+" "work/$SF" "$ISHA" "$PSHA"
+              gh release upload "$TAG" "work/$SF" --clobber -R "$GITHUB_REPOSITORY"
+              echo "refreshed $SF"
+            fi
+          done
+          echo "Done. Now dispatch altura-ota-manifest.yml to regenerate the manifest with these hashes."
