@@ -16,8 +16,8 @@ enum class AlturaEdition(val key: String, val display: String) {
 
 /**
  * One flashable part of an Altura install (a rootfs part, the installer, or a switch zip): the
- * signed artifact that Harmony Internet Recovery fetches over the network. [label] is the human
- * name ("Rootfs part 1"); [size] is 0 when the manifest didn't give one.
+ * signed artifact the updater downloads to the microSD card and the normal Harmony Recovery
+ * flashes. [label] is the human name ("Rootfs part 1"); [size] is 0 when the manifest didn't give one.
  */
 data class AlturaArtifact(
     val label: String,
@@ -36,26 +36,55 @@ data class AlturaKernel(
 
 /**
  * One published Altura Mobile build for an edition. Altura is a full Linux (Droidian/Debian)
- * phone OS that REPLACES Android; the heavy rootfs is fetched and flashed by Harmony Internet
- * Recovery, so this is a guided flash, not a silent OTA. [installerUrl] is the small installer
- * zip on the release (the recovery recipe), when published.
+ * phone OS that REPLACES Android; the updater downloads the heavy rootfs to the microSD card and
+ * the NORMAL Harmony Recovery flashes it, so this is a guided flash, not a silent OTA.
  *
- * Schema 2 adds the full flashable set: [rootfs] (one or more parts), the [toAlturaUrl] /
- * [toAndroidUrl] switch zips, and the shared [kernel]. These are empty/null on a schema-1
- * manifest (installer only), so an old manifest still reads without error.
+ * Schema 2 carries the full flashable set: the [installer] zip, [rootfs] (one or more parts), the
+ * [toAltura] / [toAndroid] switch zips, and the shared [kernel]. On a schema-1 manifest only the
+ * installer is present (the switch zips and rootfs are empty/null), so an old manifest still reads.
  */
 data class AlturaBuild(
     val edition: AlturaEdition,
     val version: String,
     val date: String,
-    val installerUrl: String,
-    val installerSize: Long,
-    val installerSha256: String?,
+    val installer: AlturaArtifact,
     val rootfs: List<AlturaArtifact> = emptyList(),
-    val toAlturaUrl: String? = null,
-    val toAndroidUrl: String? = null,
+    val toAltura: AlturaArtifact? = null,
+    val toAndroid: AlturaArtifact? = null,
     val kernel: AlturaKernel? = null,
-)
+) {
+    // Back-compat accessors for the UI / older call sites (url/size/sha of the installer & switches).
+    val installerUrl: String get() = installer.url
+    val installerSize: Long get() = installer.size
+    val installerSha256: String? get() = installer.sha256
+    val toAlturaUrl: String? get() = toAltura?.url
+    val toAndroidUrl: String? get() = toAndroid?.url
+
+    /** The shared kernel image as a downloadable artifact (label names its release), or null. */
+    fun kernelArtifact(): AlturaArtifact? = kernel?.let {
+        AlturaArtifact(label = "Kernel ${it.release}".trim(), url = it.url, size = it.size, sha256 = it.sha256)
+    }
+
+    /**
+     * Everything "Install all" downloads to the card, in order: the installer, every rootfs part,
+     * the kernel image, then the Switch-to-Altura zip (when published). The kernel rides along but
+     * is NOT in [flashZips]: the recovery's zip install can't flash a raw .img, so the installer /
+     * to-altura zip writes it to the kernel partition.
+     */
+    fun downloadSet(): List<AlturaArtifact> = buildList {
+        add(installer)
+        addAll(rootfs)
+        kernelArtifact()?.let { add(it) }
+        toAltura?.let { add(it) }
+    }
+
+    /** The zips flashed, in order, via the normal recovery's `install` OpenRecoveryScript (no raw .img). */
+    fun flashZips(): List<AlturaArtifact> = buildList {
+        add(installer)
+        addAll(rootfs)
+        toAltura?.let { add(it) }
+    }
+}
 
 /** What the Altura lane knows right now. */
 sealed interface AlturaState {
@@ -140,19 +169,20 @@ object AlturaReleases {
             // Installer: the schema-2 "installer" object if present, else the legacy top-level
             // url/size/sha256 (which schema 1 has, and schema 2 keeps for back-compat).
             val installerObj = o.optJSONObject("installer")
-            val installerUrl = (installerObj?.optString("url") ?: o.optString("url", "")).trim()
-            val installerSize = installerObj?.optLong("size", 0L) ?: o.optLong("size", 0L)
-            val installerSha = shaOf(installerObj ?: o, "${ed.display} installer")
+            val installer = AlturaArtifact(
+                label = "Installer",
+                url = (installerObj?.optString("url") ?: o.optString("url", "")).trim(),
+                size = installerObj?.optLong("size", 0L) ?: o.optLong("size", 0L),
+                sha256 = shaOf(installerObj ?: o, "${ed.display} installer"),
+            )
             out[ed] = AlturaBuild(
                 edition = ed,
                 version = version,
                 date = o.optString("date", "").trim(),
-                installerUrl = installerUrl,
-                installerSize = installerSize,
-                installerSha256 = installerSha,
+                installer = installer,
                 rootfs = parseRootfs(ed, o.optJSONArray("rootfs")),
-                toAlturaUrl = switchUrl(o.optJSONObject("to_altura")),
-                toAndroidUrl = switchUrl(o.optJSONObject("to_android")),
+                toAltura = switchArtifact(ed, o.optJSONObject("to_altura"), "Switch to Altura", "to_altura"),
+                toAndroid = switchArtifact(ed, o.optJSONObject("to_android"), "Switch to Android", "to_android"),
                 kernel = kernel,
             )
         }
@@ -177,7 +207,17 @@ object AlturaReleases {
         return out
     }
 
-    /** The url of a to_altura / to_android switch zip object, or null when absent/blank. */
-    private fun switchUrl(o: JSONObject?): String? =
-        o?.optString("url", "")?.trim()?.takeIf { it.isNotEmpty() }
+    /**
+     * A to_altura / to_android switch zip object as a downloadable artifact (url/size/sha256), or
+     * null when absent/blank. [who] names it in the manifest (for the sha error), [label] is shown.
+     */
+    private fun switchArtifact(ed: AlturaEdition, o: JSONObject?, label: String, who: String): AlturaArtifact? {
+        val url = o?.optString("url", "")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return AlturaArtifact(
+            label = label,
+            url = url,
+            size = o.optLong("size", 0L),
+            sha256 = shaOf(o, "${ed.display} $who"),
+        )
+    }
 }

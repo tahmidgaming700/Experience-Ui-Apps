@@ -161,11 +161,11 @@ class UiActions(
     val onSetAlturaEdition: (AlturaEdition) -> Unit = {},
     /** (Re)load the Altura OTA manifest. */
     val onLoadAltura: () -> Unit = {},
-    /** Install the whole Altura set (installer + rootfs + kernel) via Harmony Internet Recovery. */
+    /** Download the whole Altura set (installer + rootfs + kernel) and flash it via Harmony Recovery. */
     val onInstallAltura: (AlturaBuild) -> Unit = {},
-    /** Flash the edition's Switch-to-Altura zip via Harmony Internet Recovery. */
+    /** Download the edition's Switch-to-Altura zip and flash it via Harmony Recovery. */
     val onSwitchToAltura: (AlturaBuild) -> Unit = {},
-    /** Flash the edition's Switch-to-Android (revert) zip via Harmony Internet Recovery. */
+    /** Download the edition's Switch-to-Android (revert) zip and flash it via Harmony Recovery. */
     val onSwitchToAndroid: (AlturaBuild) -> Unit = {},
     /** Force the app to use a specific su/phh-su path; blank/trimmed-empty clears to auto-detect. */
     val onSetSuPath: (String) -> Unit = {},
@@ -558,7 +558,7 @@ private fun AlturaLane(state: UiState, actions: UiActions, padding: PaddingValue
         Spacer(Modifier.height(16.dp))
         Notice(
             Icons.Outlined.WarningAmber, "Replaces Android (erases the phone)",
-            "Altura OS Mobile is a full Linux OS. Installing it ERASES Android and your data, and it is flashed from Harmony Internet Recovery — a guided install, not a silent over-the-air update. Nothing here is boot-tested.",
+            "Altura OS Mobile is a full Linux OS. Installing it ERASES Android and your data. The updater downloads the signed set here, then Harmony Recovery flashes it — a guided install, not a silent over-the-air update. Internet Recovery is not used. Nothing here is boot-tested.",
             error = true,
         )
         Spacer(Modifier.height(16.dp))
@@ -634,7 +634,8 @@ private fun FlashItemRow(label: String, size: Long) {
 /**
  * The Altura install actions: "Install all" (the whole set), and the explicit "Switch to Altura" /
  * "Switch to Android" (revert) zips — all gated on privileged access exactly like EarthOS installs,
- * and all triggering the guided Harmony Internet Recovery fetch-and-flash (this app flashes nothing).
+ * each downloading the signed set to the card, then triggering a guided flash by the normal
+ * Harmony Recovery (this app downloads and triggers only; it flashes nothing itself).
  */
 @Composable
 private fun AlturaActions(build: AlturaBuild, state: UiState, actions: UiActions) {
@@ -645,7 +646,7 @@ private fun AlturaActions(build: AlturaBuild, state: UiState, actions: UiActions
             HarmonyTextAction("OK", onClick = actions.onDismissInstall)
         }
         is InstallState.Queued -> {
-            Notice(Icons.Outlined.WarningAmber, "Queued in Internet Recovery", inst.message, error = true)
+            Notice(Icons.Outlined.WarningAmber, "Queued in the recovery", inst.message, error = true)
             HarmonyTextAction("OK", onClick = actions.onDismissInstall)
         }
         is InstallState.Info -> {
@@ -654,9 +655,9 @@ private fun AlturaActions(build: AlturaBuild, state: UiState, actions: UiActions
         }
         InstallState.Idle -> if (state.privileged) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                HarmonyPill("Install all", onClick = { actions.onInstallAltura(build) })
+                HarmonyPill("Download and install", onClick = { actions.onInstallAltura(build) })
                 Text(
-                    "Reboots into Harmony Internet Recovery, which fetches and flashes the whole signed set (installer, all rootfs parts and the kernel). This app flashes nothing itself; nothing here is boot-tested.",
+                    "Downloads the whole signed set to the microSD card (installer, all rootfs parts and the kernel), then reboots into Harmony Recovery to flash the zips — not Internet Recovery. The kernel image is written by the installer zip. This app flashes nothing itself; nothing here is boot-tested.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                 )
                 if (build.toAlturaUrl != null || build.toAndroidUrl != null) {
@@ -673,7 +674,7 @@ private fun AlturaActions(build: AlturaBuild, state: UiState, actions: UiActions
             }
         } else {
             Text(
-                "No privileged access (su or Shizuku) detected — flash Harmony Internet Recovery and follow How to install below.",
+                "No privileged access (su or Shizuku) detected — flash Harmony Recovery and follow How to install below.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             )
         }
@@ -756,16 +757,18 @@ private fun AlturaDetailsScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Notice(
                 Icons.Outlined.Info, "Not over the air",
-                "Altura replaces Android with Linux. It is installed from recovery, not pushed here.",
+                "Altura replaces Android with Linux. The updater downloads the signed set here, then the normal Harmony Recovery flashes it — Internet Recovery is not used.",
             )
             Spacer(Modifier.height(16.dp))
             SectionHeader("Install steps")
             GlassCard {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
-                        "Flash Harmony Internet Recovery (signature-gated).",
-                        "Choose Altura OS Mobile, then Phosh or Plasma Mobile.",
-                        "It fetches the signed image and installs it, replacing Android.",
+                        "Insert a microSD card (the set is downloaded there, where the recovery can read it).",
+                        "Pick Phosh or Plasma Mobile, then Download and install.",
+                        "The updater downloads and verifies the signed set (installer, rootfs parts, kernel, Switch-to-Altura), then reboots into Harmony Recovery — the normal recovery, not Internet Recovery.",
+                        "Harmony Recovery flashes the zips in order (the installer zip writes the kernel), replacing Android.",
+                        "No root? Flash Harmony Recovery and install the downloaded zips by hand from the card.",
                         "Nothing here is boot-tested; keep a stable EarthOS build to return to.",
                     ).forEachIndexed { i, step ->
                         Row { Text("${i + 1}.", modifier = Modifier.width(24.dp), fontWeight = FontWeight.SemiBold); Text(step, style = MaterialTheme.typography.bodyMedium) }

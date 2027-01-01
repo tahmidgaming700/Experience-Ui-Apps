@@ -5,6 +5,7 @@ import android.util.Log
 import com.experience.updater.Prefs
 import com.experience.updater.logic.OsBuild
 import com.experience.updater.logic.toHex
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
@@ -387,5 +388,127 @@ object Downloader {
         Storage.restore(context, saved.id)?.delete()
         val prefs = Prefs(context)
         if (prefs.download?.optString("id") == saved.id) prefs.download = null
+    }
+
+    // ── Altura set: download several files to the card, keeping each ───────────────────────
+    // The Altura install needs its whole signed set on the card at once (installer, rootfs parts,
+    // kernel, to-altura), so these do NOT use the single [Prefs.download] slot [download] reuses
+    // (that keeps one update zip at a time). Each part is a fresh, verified file under its own name.
+
+    /** Pure: a safe file name on the card for an artifact fetched from [url] (its last path segment). */
+    fun artifactFileName(url: String): String {
+        val safe = Regex("[^A-Za-z0-9._-]")
+        val raw = url.substringBefore('?').substringAfterLast('/')
+        return raw.replace(safe, "_").trim('.', '_').ifEmpty { "altura-part" }
+    }
+
+    /**
+     * Downloads ONE artifact ([url], [size], [sha256]) to a fresh file [fileName] on the card and
+     * returns it, verified. Unlike [download] this keeps every other file on the card (the Altura
+     * set needs several at once) and never touches the single [Prefs.download] slot, so it does not
+     * resume across app restarts — a guided install re-fetches on retry. The same multi-connection
+     * (segmented) path as [download] is used when the server serves byte ranges, else a single
+     * stream. [sha256] is null only when the manifest gave none (then only the size is checked).
+     */
+    suspend fun downloadArtifact(
+        context: Context,
+        url: String,
+        size: Long,
+        sha256: String?,
+        fileName: String,
+        progress: (Long, Long, Int) -> Unit,
+        verifying: () -> Unit,
+    ): Saved {
+        val target = Storage.create(context, fileName)
+        target.reset()
+        var segmented = false
+        if (size > 0 && Segmenter.shouldSegment(size, MAX_SEGMENTS)) {
+            segmented = try {
+                fetchArtifactSegmented(url, size, target, progress)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                Log.w(TAG, "segmented fetch of $fileName failed (${e.message}); single stream")
+                false
+            }
+            if (!segmented) target.reset()
+        }
+        if (!segmented) streamArtifact(url, size, target, progress)
+        verifying()
+        return verifyArtifact(target, size, sha256)
+    }
+
+    /** Multi-connection fetch of [url] into [target]; true on success, false if ranges aren't served. */
+    private suspend fun fetchArtifactSegmented(url: String, size: Long, target: SaveTarget, progress: (Long, Long, Int) -> Unit): Boolean {
+        val probe = probeRanges(url)
+        if (!probe.acceptsRanges) return false
+        if (probe.total > 0 && probe.total != size) return false
+        val segments = Segmenter.plan(size, MAX_SEGMENTS)
+        if (segments.size <= 1) return false
+        val sink = target.openRandomAccess() ?: return false
+        val done = LongArray(segments.size)
+        try {
+            Segmenter.fetch(
+                segments,
+                fetcher = { start, end -> openRange(url, start, end) },
+                sink = sink,
+                done = done,
+                onProgress = { total -> progress(total, size, segments.size) },
+            )
+        } finally {
+            runCatching { sink.close() }
+        }
+        return true
+    }
+
+    /** Single-stream fetch of [url] appended into [target]. */
+    private suspend fun streamArtifact(url: String, size: Long, target: SaveTarget, progress: (Long, Long, Int) -> Unit) {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000; readTimeout = 60_000; instanceFollowRedirects = true
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw IOException("HTTP $code")
+            val total = if (size > 0) size else conn.contentLengthLong.coerceAtLeast(0)
+            var done = 0L
+            progress(done, total, 1)
+            conn.inputStream.use { input ->
+                target.openAppend().use { out ->
+                    val buf = ByteArray(256 * 1024)
+                    var lastEmit = 0L
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        if (size > 0 && done > size) throw VerificationException("The server sent more data than the manifest's size.")
+                        if (done - lastEmit >= 1L shl 20) { lastEmit = done; progress(done, total, 1) }
+                    }
+                    out.flush()
+                    (out as? FileOutputStream)?.fd?.sync()
+                }
+            }
+            progress(done, total, 1)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Verifies [target] against [size] and [sha256] (read back from the card) and publishes it. */
+    private suspend fun verifyArtifact(target: SaveTarget, size: Long, sha256: String?): Saved {
+        val length = target.length()
+        if (size > 0 && length != size) {
+            target.delete()
+            throw VerificationException("The download has $length bytes, the manifest says $size. It was deleted; try again.")
+        }
+        if (sha256 != null) {
+            val stored = target.openRead().use { hashStream(it) }
+            if (stored != sha256) {
+                target.delete()
+                throw VerificationException("Checksum mismatch: the download is corrupt or was tampered with, so it was deleted. Try again.")
+            }
+        }
+        return target.finish()
     }
 }

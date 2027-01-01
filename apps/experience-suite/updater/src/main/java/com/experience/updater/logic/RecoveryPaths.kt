@@ -144,55 +144,65 @@ object RecoveryPaths {
         appendLine("echo HR_CANCELLED")
     }
 
-    // ── Harmony Internet Recovery (network fetch + flash) ──────────────────
-    // Harmony Internet Recovery is the network-enabled, signature-locked variant of Harmony
-    // Recovery: TWRP-based (OrangeFox-style), OpenRecoveryScript on, ORS patches 0003/0004. It
-    // reads an OpenRecoveryScript whose directives name what to fetch over the network; the
-    // recovery itself does the download, the Harmony signature check and the flash. This app only
-    // writes that script (/cache/recovery/openrecoveryscript) and reboots — it never fetches or
-    // flashes anything, and nothing here is boot-tested.
+    // ── Multi-zip install (the Altura set, flashed by the NORMAL recovery) ──────
+    // The Altura install flashes SEVERAL signed zips in order through the same recovery the
+    // PE/EarthOS install uses — the installer, every rootfs part, then the Switch-to-Altura zip —
+    // never Internet Recovery. The app downloads and verifies each zip to the microSD card first
+    // (Downloader), then queues one install command listing them in order; the recovery checks
+    // each Harmony signature and installs them in turn. No wipe, no reboot loop. The Altura kernel
+    // .img rides along on the card but is NOT in this list: the recovery's zip install can't flash
+    // a raw .img, so the installer / to-altura zip writes it to the kernel partition. Nothing here
+    // is boot-tested.
 
-    private fun requireNetUrl(url: String) {
-        require(url.startsWith("https://") && url.none { it == '\n' || it == '\r' || it == ' ' }) { "bad url" }
+    /** OpenRecoveryScript (TWRP / Harmony Recovery) that installs several zips in order. */
+    fun scriptMulti(zipRecoveryPaths: List<String>): String {
+        require(zipRecoveryPaths.isNotEmpty()) { "no zips to install" }
+        return buildString { for (p in zipRecoveryPaths) append(script(p)) }
     }
 
-    /** ORS directive: fetch, verify (Harmony signature) and install ONE signed zip over the network. */
-    fun internetFetchOrs(url: String): String {
-        requireNetUrl(url)
-        return "harmonyfetch $url\n"
-    }
-
-    /**
-     * ORS directive: install an edition's FULL set — the installer, every rootfs part and the
-     * kernel the Altura OTA manifest at [manifestUrl] lists for [edition]. The recovery reads the
-     * manifest and fetches, verifies and flashes each signed part itself.
-     */
-    fun internetInstallAllOrs(manifestUrl: String, edition: String): String {
-        requireNetUrl(manifestUrl)
-        require(edition.isNotEmpty() && edition.all { it.isLetterOrDigit() }) { "bad edition" }
-        return "harmonyset $manifestUrl $edition\n"
+    /** Harmony /cache/recovery/command that installs several zips in order (one directive each). */
+    fun harmonyCommandMulti(zipRecoveryPaths: List<String>): String {
+        require(zipRecoveryPaths.isNotEmpty()) { "no zips to install" }
+        return buildString { for (p in zipRecoveryPaths) append(harmonyCommand(p)) }
     }
 
     /**
-     * Root shell script that queues [ors] as the OpenRecoveryScript for Harmony Internet Recovery
-     * (no local zip to check — the recovery fetches over the network), relabels the misc partition
-     * and reboots to recovery. Same queue file and ORS_OK / ORS_ERR markers as [rootScript].
+     * Root shell script for [kind]: checks that each zip exists at its Android path, writes the
+     * queue file (the TWRP OpenRecoveryScript or the Harmony command) listing every zip in order,
+     * relabels the misc partition and reboots to recovery. Same queue files and ORS_OK/ORS_ERR
+     * (or HR_OK/HR_ERR) markers as the single-zip [rootScriptFor], so [cancelScriptFor] /
+     * [okMarker] / [cancelledMarker] apply unchanged. [zipRecoveryPaths] and [zipAndroidPaths]
+     * are parallel lists in install order.
      */
-    fun internetRootScript(ors: String, reboot: Boolean = true): String {
-        require(ors.isNotBlank() && ors.endsWith("\n")) { "bad ors" }
+    fun rootScriptMultiFor(
+        kind: Kind,
+        zipRecoveryPaths: List<String>,
+        zipAndroidPaths: List<String>,
+        reboot: Boolean = true,
+    ): String {
+        require(zipRecoveryPaths.isNotEmpty() && zipRecoveryPaths.size == zipAndroidPaths.size) { "mismatched zip lists" }
+        val harmony = kind == Kind.HARMONY
+        val queue = if (harmony) "command" else "openrecoveryscript"
+        val content = if (harmony) harmonyCommandMulti(zipRecoveryPaths) else scriptMulti(zipRecoveryPaths)
+        val err = if (harmony) "HR_ERR" else "ORS_ERR"
+        val ok = okMarker(kind)
         return buildString {
+            for (p in zipAndroidPaths) {
+                val q = shellQuote(p)
+                appendLine("[ -f $q ] || { echo '$err zip not found at '$q; exit 3; }")
+            }
             appendLine("if grep -q ' /cache ' /proc/mounts; then d=/cache/recovery; else d=/data/cache/recovery; fi")
-            appendLine("mkdir -p \"\$d\" || { echo \"ORS_ERR mkdir \$d\"; exit 4; }")
-            appendLine("printf '%s' ${shellQuote(ors)} > \"\$d/openrecoveryscript\" || { echo \"ORS_ERR write \$d\"; exit 5; }")
-            appendLine("chmod 0644 \"\$d/openrecoveryscript\"")
-            appendLine("echo \"ORS_OK \$d/openrecoveryscript\"")
+            appendLine("mkdir -p \"\$d\" || { echo \"$err mkdir \$d\"; exit 4; }")
+            appendLine("printf '%s' ${shellQuote(content)} > \"\$d/$queue\" || { echo \"$err write \$d\"; exit 5; }")
+            appendLine("chmod 0644 \"\$d/$queue\"")
+            appendLine("echo \"$ok \$d/$queue\"")
             appendLine("sync")
             if (reboot) {
                 appendLine("m=\$(readlink -f /dev/block/by-name/misc 2>/dev/null)")
                 appendLine("[ -b \"\$m\" ] && chcon u:object_r:misc_block_device:s0 \"\$m\" 2>/dev/null")
                 appendLine("svc power reboot recovery 2>/dev/null || reboot recovery")
                 appendLine("sleep 20")
-                appendLine("echo 'ORS_ERR the system refused to reboot to recovery'")
+                appendLine("echo '$err the system refused to reboot to recovery'")
                 appendLine("exit 6")
             }
         }

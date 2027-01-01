@@ -6,10 +6,11 @@ import android.util.Log
 import com.experience.updater.download.DownloadController
 import com.experience.updater.download.DownloadState
 import com.experience.updater.download.Downloader
+import com.experience.updater.download.NoSdCardException
 import com.experience.updater.download.Saved
 import com.experience.updater.download.Storage
+import com.experience.updater.logic.AlturaArtifact
 import com.experience.updater.logic.AlturaBuild
-import com.experience.updater.logic.AlturaEdition
 import com.experience.updater.logic.AlturaReleases
 import com.experience.updater.logic.AlturaState
 import com.experience.updater.logic.CheckResult
@@ -385,45 +386,81 @@ object UpdaterModel {
     }
 
     /**
-     * "Install all" (root only): queue the full Altura set for the chosen edition. Writes the
-     * Harmony Internet Recovery OpenRecoveryScript (`harmonyset <manifest> <edition>`) and reboots
-     * to recovery; the recovery fetches, verifies and flashes the installer + every rootfs part +
-     * the kernel itself. This app does not fetch or flash — it triggers the guided install.
+     * "Install all": download the whole Altura set for the chosen edition to the microSD card
+     * (installer, every rootfs part, the kernel image and the Switch-to-Altura zip), each verified
+     * against its sha256, then flash the zips through the NORMAL Harmony Recovery's `install`
+     * OpenRecoveryScript, in order, and reboot — the same recovery path the PE/EarthOS install
+     * uses, never Internet Recovery. The kernel .img rides along on the card; the installer /
+     * to-altura zip writes it to the kernel partition (the recovery's zip install can't flash a raw
+     * .img). This app downloads and triggers only; the recovery checks each Harmony signature and
+     * flashes. Nothing here is boot-tested.
      */
-    fun installAltura(context: Context, build: AlturaBuild) {
-        val ors = RecoveryPaths.internetInstallAllOrs(AlturaReleases.url(), build.edition.key)
-        queueInternetInstall(context, ors, "Altura OS Mobile ${build.version} · ${build.edition.display}")
-    }
+    fun installAltura(context: Context, build: AlturaBuild) =
+        downloadThenFlash(context, build.downloadSet(), build.flashZips(), "Altura OS Mobile ${build.version} · ${build.edition.display}")
 
-    /** "Switch to Altura" (root only): flash the edition's to_altura zip via Internet Recovery. */
+    /** "Switch to Altura": download the edition's to_altura zip and flash it via Harmony Recovery. */
     fun switchToAltura(context: Context, build: AlturaBuild) {
-        val url = build.toAlturaUrl
-        if (url == null) { _install.value = InstallState.Failed("This Altura build publishes no Switch-to-Altura zip."); return }
-        queueInternetInstall(context, RecoveryPaths.internetFetchOrs(url), "Switch to Altura (${build.edition.display})")
+        val a = build.toAltura
+        if (a == null) { _install.value = InstallState.Failed("This Altura build publishes no Switch-to-Altura zip."); return }
+        downloadThenFlash(context, listOf(a), listOf(a), "Switch to Altura (${build.edition.display})")
     }
 
-    /** "Switch to Android" (root only): flash the edition's to_android (revert) zip via Internet Recovery. */
+    /** "Switch to Android" (revert): download the edition's to_android zip and flash it via Harmony Recovery. */
     fun switchToAndroid(context: Context, build: AlturaBuild) {
-        val url = build.toAndroidUrl
-        if (url == null) { _install.value = InstallState.Failed("This Altura build publishes no Switch-to-Android (revert) zip."); return }
-        queueInternetInstall(context, RecoveryPaths.internetFetchOrs(url), "Switch to Android (revert)")
+        val a = build.toAndroid
+        if (a == null) { _install.value = InstallState.Failed("This Altura build publishes no Switch-to-Android (revert) zip."); return }
+        downloadThenFlash(context, listOf(a), listOf(a), "Switch to Android (revert)")
     }
 
     /**
-     * Shared tail for the Altura actions: gate on privileged access exactly like [installWithRoot],
-     * write the Internet Recovery OpenRecoveryScript [ors] and reboot to recovery. Nothing is
-     * fetched or flashed here; the guided, signature-gated install runs inside Internet Recovery.
+     * Shared Altura flow: download every artifact in [downloadSet] to the card (sha256-verified,
+     * multi-connection), then queue [flashZips] for the NORMAL recovery with one `install`
+     * OpenRecoveryScript and reboot — exactly the recovery path the PE/EarthOS install uses, never
+     * Internet Recovery. Root is needed only to write the recovery command and reboot, not to
+     * download; the recovery checks each Harmony signature and flashes. Nothing here is boot-tested.
      */
-    private fun queueInternetInstall(context: Context, ors: String, label: String) {
+    private fun downloadThenFlash(context: Context, downloadSet: List<AlturaArtifact>, flashZips: List<AlturaArtifact>, label: String) {
         if (installJob?.isActive == true) return
         if (DeviceInfo.desktop != null) return
         val app = context.applicationContext
         Root.customPath = Prefs(app).customSuPath
         val pref = preferredMethod(app)
         installJob = scope.launch {
+            if (!Storage.hasSdCard(app)) {
+                _install.value = InstallState.Failed(NoSdCardException.NO_SD_CARD)
+                return@launch
+            }
+            // 1) Download every part to the card, verifying each against its sha256. Other parts stay.
+            val savedByUrl = HashMap<String, Saved>()
+            for ((i, art) in downloadSet.withIndex()) {
+                val human = "${art.label} (${i + 1}/${downloadSet.size})"
+                _install.value = InstallState.Working("Downloading $human…")
+                val saved = try {
+                    Downloader.downloadArtifact(
+                        app, art.url, art.size, art.sha256, Downloader.artifactFileName(art.url),
+                        progress = { done, total, conns ->
+                            val pct = if (total > 0) (done * 100 / total).toInt() else 0
+                            val c = if (conns > 1) " · $conns connections" else ""
+                            _install.value = InstallState.Working("Downloading $human — $pct%$c")
+                        },
+                        verifying = { _install.value = InstallState.Working("Verifying $human…") },
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IOException) {
+                    _install.value = InstallState.Failed("Couldn't download ${art.label}: ${e.message ?: e.javaClass.simpleName}. Check the connection and the microSD card, then try again.")
+                    return@launch
+                }
+                if (!RecoveryPaths.readableByRecovery(saved.androidPath)) {
+                    _install.value = InstallState.Failed("${art.label} didn't land on the microSD card, so the recovery can't read it.")
+                    return@launch
+                }
+                savedByUrl[art.url] = saved
+            }
+            // 2) Gate privileged access, write the normal recovery's multi-install ORS and reboot.
             val method = PrivilegedShell.available(pref)
             if (method == PrivilegedShell.Method.NONE) {
-                _install.value = InstallState.Failed("No privileged access (no su, and Shizuku isn't running/granted), so the updater can't start the install. Flash Harmony Internet Recovery and use How to install. Writing the recovery command needs ROOT (so Shizuku must be root-started).")
+                _install.value = InstallState.Failed("The set is on the microSD card, but there's no privileged access (no su, and Shizuku isn't running/granted) to start the install. Flash Harmony Recovery and use How to install, or grant root / a root-started Shizuku, then try again.")
                 return@launch
             }
             _install.value = InstallState.Working("Asking for privileged access…")
@@ -431,18 +468,26 @@ object UpdaterModel {
                 _install.value = InstallState.Failed("Privileged access was denied or not answered. Allow EarthOS Updater in your root app / Shizuku, or use How to install.")
                 return@launch
             }
-            _install.value = InstallState.Working("Writing the Internet Recovery install command and restarting into recovery…")
-            val r = PrivilegedShell.runScript(RecoveryPaths.internetRootScript(ors), method = method)
-            Log.i(TAG, "altura internet queue ($label) exit ${r.exitCode}: ${r.output}")
+            val flashSaved = flashZips.mapNotNull { savedByUrl[it.url] }
+            if (flashSaved.size != flashZips.size) {
+                _install.value = InstallState.Failed("A zip to flash is missing after the download, so the install wasn't queued. Try again.")
+                return@launch
+            }
+            _install.value = InstallState.Working("Writing the install command and restarting into recovery…")
+            val kind = DeviceInfo.recoveryKind()
+            val ok = RecoveryPaths.okMarker(kind)
+            val script = RecoveryPaths.rootScriptMultiFor(kind, flashSaved.map { it.recoveryPath }, flashSaved.map { it.androidPath })
+            val r = PrivilegedShell.runScript(script, method = method)
+            Log.i(TAG, "altura recovery queue ($label) exit ${r.exitCode}: ${r.output}")
             _install.value = when {
-                r.exitCode == 6 && r.output.contains("ORS_OK") -> InstallState.Queued(
-                    "$label is queued for Harmony Internet Recovery, but the system refused to restart into recovery. Turn the phone off, then hold Power + Volume Up: the recovery fetches and flashes the signed set by itself. Nothing here is boot-tested.",
+                r.exitCode == 6 && r.output.contains(ok) -> InstallState.Queued(
+                    "$label is downloaded and queued for Harmony Recovery, but the system refused to restart into recovery. Turn the phone off, then hold Power + Volume Up: the recovery installs the signed set by itself. Until then ANY start of the recovery installs it. Nothing here is boot-tested.",
                     "",
                 )
-                !r.ok || !r.output.contains("ORS_OK") -> InstallState.Failed(
-                    "Couldn't prepare Harmony Internet Recovery (exit ${r.exitCode}): ${r.output.lines().lastOrNull { it.isNotBlank() } ?: "no output"}",
+                !r.ok || !r.output.contains(ok) -> InstallState.Failed(
+                    "Couldn't prepare the recovery (exit ${r.exitCode}): ${r.output.lines().lastOrNull { it.isNotBlank() } ?: "no output"}",
                 )
-                else -> InstallState.Working("Restarting into Harmony Internet Recovery…")
+                else -> InstallState.Working("Restarting into recovery…")
             }
         }
     }

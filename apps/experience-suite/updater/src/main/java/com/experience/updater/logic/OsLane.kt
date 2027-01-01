@@ -5,8 +5,9 @@ package com.experience.updater.logic
  *
  * [EarthOS] is the Android ROM update lane (the updater's normal behaviour: manifests,
  * TWRP zips, recovery install). [AlturaMobile] is a full Linux (Droidian/Debian) phone OS
- * that replaces Android; it is not an over-the-air update, so that lane only shows an
- * honest guide (install it from Harmony Internet Recovery), never a fake OTA offer.
+ * that replaces Android; it is not an over-the-air update, so that lane downloads the signed
+ * set to the card and shows an honest guide (the normal Harmony Recovery flashes it), never a
+ * fake OTA offer.
  */
 enum class OsLane(val key: String, val display: String) {
     EarthOS("earthos", "EarthOS"),

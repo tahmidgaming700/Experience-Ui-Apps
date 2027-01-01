@@ -366,6 +366,61 @@ class DeviceAndPathsTest {
         assertEquals("ORS_CANCELLED", RecoveryPaths.cancelledMarker(RecoveryPaths.Kind.TWRP))
     }
 
+    // ── Multi-zip install (the Altura set, flashed by the normal recovery) ──────
+
+    @Test fun multiZipOrsInstallsEachInOrder() {
+        assertEquals(
+            "install /external_sd/a.zip\ninstall /external_sd/b.zip\n",
+            RecoveryPaths.scriptMulti(listOf("/external_sd/a.zip", "/external_sd/b.zip")),
+        )
+        assertEquals(
+            "--update_package=/external_sd/a.zip\n--update_package=/external_sd/b.zip\n",
+            RecoveryPaths.harmonyCommandMulti(listOf("/external_sd/a.zip", "/external_sd/b.zip")),
+        )
+        // A bad path (newline) is still rejected per-zip.
+        try { RecoveryPaths.scriptMulti(listOf("/external_sd/a.zip\nwipe data")); fail() } catch (_: IllegalArgumentException) {}
+        try { RecoveryPaths.scriptMulti(emptyList()); fail() } catch (_: IllegalArgumentException) {}
+    }
+
+    @Test fun multiRootScriptChecksEveryZipAndReboots() {
+        val twrp = RecoveryPaths.rootScriptMultiFor(
+            RecoveryPaths.Kind.TWRP,
+            listOf("/external_sd/a.zip", "/external_sd/b.zip"),
+            listOf("/storage/6471-1425/a.zip", "/storage/6471-1425/b.zip"),
+        )
+        assertTrue(twrp.contains("[ -f '/storage/6471-1425/a.zip' ]"))
+        assertTrue(twrp.contains("[ -f '/storage/6471-1425/b.zip' ]"))
+        assertTrue(twrp.contains("install /external_sd/a.zip") && twrp.contains("install /external_sd/b.zip"))
+        assertTrue(twrp.contains("openrecoveryscript"))
+        assertTrue(twrp.contains("ORS_OK"))
+        assertTrue(twrp.contains("reboot recovery"))
+        assertFalse(twrp.contains("wipe"))
+        // Harmony kind writes the command file with one --update_package per zip, HR markers.
+        val harmony = RecoveryPaths.rootScriptMultiFor(
+            RecoveryPaths.Kind.HARMONY,
+            listOf("/external_sd/a.zip", "/external_sd/b.zip"),
+            listOf("/storage/x/a.zip", "/storage/x/b.zip"),
+        )
+        assertTrue(harmony.contains("--update_package=/external_sd/a.zip"))
+        assertTrue(harmony.contains("--update_package=/external_sd/b.zip"))
+        assertTrue(harmony.contains("\"\$d/command\""))
+        assertTrue(harmony.contains("HR_OK"))
+        assertFalse(harmony.contains("openrecoveryscript"))
+        // reboot = false stops before the reboot; mismatched lists are rejected.
+        assertFalse(RecoveryPaths.rootScriptMultiFor(RecoveryPaths.Kind.TWRP, listOf("/external_sd/a.zip"), listOf("/x/a.zip"), reboot = false).contains("reboot recovery"))
+        try { RecoveryPaths.rootScriptMultiFor(RecoveryPaths.Kind.TWRP, listOf("/external_sd/a.zip"), listOf("/x/a.zip", "/x/b.zip")); fail() } catch (_: IllegalArgumentException) {}
+        // The single-zip cancel clears the same queue files (no new cancel needed).
+        assertTrue(RecoveryPaths.cancelScriptFor(RecoveryPaths.Kind.TWRP).contains("openrecoveryscript"))
+        assertTrue(RecoveryPaths.cancelScriptFor(RecoveryPaths.Kind.HARMONY).contains("/cache/recovery/command"))
+    }
+
+    @Test fun artifactFileNamesComeFromTheUrl() {
+        assertEquals("AlturaOS-Mobile-Y9-1.1-rootfs-part1.zip", Downloader.artifactFileName("https://x/y/AlturaOS-Mobile-Y9-1.1-rootfs-part1.zip"))
+        assertEquals("k.img", Downloader.artifactFileName("https://x/k.img?token=abc"))
+        assertEquals("a_b.zip", Downloader.artifactFileName("https://x/a b.zip"))
+        assertEquals("altura-part", Downloader.artifactFileName("https://x/"))
+    }
+
     @Test fun recoveryKindDetectsHarmonyOnEarthos() {
         assertEquals(RecoveryPaths.Kind.HARMONY, DeviceInfo.recoveryKindFor("Harmony", ""))
         assertEquals(RecoveryPaths.Kind.HARMONY, DeviceInfo.recoveryKindFor("", "1"))
