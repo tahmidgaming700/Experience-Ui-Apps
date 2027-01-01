@@ -46,8 +46,12 @@ class PeSuWiring(unittest.TestCase):
         # so plain builds never add su, and the EROFS build receives "${add[@]}".
         for name, path in self.cases.items():
             src = read(path)
-            self.assertIn('add=(--add-manifest scripts/gsi/phh-su/manifest.json --add-manifest "$WORK/updater/updater-add.json" --add-manifest "$WORK/bootanim/bootanim-add.json" --system-date-utc-plus 1)', src,
+            self.assertIn('add=(--add-manifest scripts/gsi/phh-su/manifest.json --add-manifest "$WORK/updater/updater-add.json" --add-manifest "$WORK/bootanim/bootanim-add.json" --system-date-utc-plus "$SYS_PLUS")', src,
                           f"{name}: no phh-su + updater --add-manifest in the EROFS build")
+            # The su build stamps ro.system.build.date.utc to the actual build time (base date +
+            # (now - base)), so every re-roll of the same GSI is genuinely newer and the Updater offers it.
+            self.assertIn("SYS_PLUS=$(( $(date -u +%s) - BASE ))", src, f"{name}: build time not computed for the date bump")
+            self.assertIn("sed -n 's/^ro\\.system\\.build\\.date\\.utc=//p'", src, f"{name}: base date not read from the GSI build.prop")
             self.assertIn('if [[ "$SU" == true ]]; then', src, f"{name}: su add not gated on $SU")
             self.assertIn('"${excl[@]}" "${add[@]}" --partition-bytes', src,
                           f"{name}: the EROFS build does not receive the su additions")

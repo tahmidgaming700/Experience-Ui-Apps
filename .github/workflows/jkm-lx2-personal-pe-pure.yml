@@ -132,7 +132,8 @@ jobs:
           add=()
           if [[ "$SU" == true ]]; then
             # phh su exactly as pinned in scripts/gsi/phh-su. PE 12.1 (SDK 32) is phh v416's own
-            # target. ro.system.build.date.utc + 1 so Experience Updater tells the su build apart.
+            # target. ro.system.build.date.utc is stamped to the actual build time (computed below) so
+            # Experience Updater tells the su build apart AND offers every re-roll of the same GSI as newer.
             # The su build ALSO preinstalls the Harmony/EarthOS Updater (a normal /system/app). Its
             # APK is one-off signed, so fetch it now and compute the SHA-256 (not pinned in the repo).
             mkdir -p "$WORK/updater"
@@ -146,7 +147,15 @@ jobs:
             mkdir -p "$WORK/bootanim"
             python3 -I scripts/gsi/make-earthos-bootanimation.py --out "$WORK/bootanim/bootanimation.zip" --size 1080
             python3 -I scripts/gsi/earthos-extras/make-bootanim-manifest.py --zip "$WORK/bootanim/bootanimation.zip" --out-dir "$WORK/bootanim"
-            add=(--add-manifest scripts/gsi/phh-su/manifest.json --add-manifest "$WORK/updater/updater-add.json" --add-manifest "$WORK/bootanim/bootanim-add.json" --system-date-utc-plus 1)
+            # Stamp ro.system.build.date.utc to the actual BUILD TIME so a re-roll of the same PE 12.1
+            # GSI is genuinely newer than the installed build (the Updater compares that date). make-erofs
+            # raises the date only by a relative offset, so offset = now - the base GSI's own date. Read
+            # the base date from the downloaded GSI's /system/build.prop (debugfs, read-only, no mount).
+            BASE="$(debugfs -R 'cat /system/build.prop' "$WORK/pe.img" 2>/dev/null | sed -n 's/^ro\.system\.build\.date\.utc=//p' | tr -cd '0-9')" || BASE=""
+            [[ "$BASE" =~ ^[0-9]+$ ]] || { echo "::error::cannot read ro.system.build.date.utc from the base GSI"; exit 1; }
+            SYS_PLUS=$(( $(date -u +%s) - BASE ))
+            (( SYS_PLUS >= 1 )) || SYS_PLUS=1
+            add=(--add-manifest scripts/gsi/phh-su/manifest.json --add-manifest "$WORK/updater/updater-add.json" --add-manifest "$WORK/bootanim/bootanim-add.json" --system-date-utc-plus "$SYS_PLUS")
           fi
           echo "ADD=${add[*]}" >> "$GITHUB_ENV"
           python3 -I scripts/gsi/pe-pure-base-manifest.py --profile pe12-pure --image "$WORK/pe.img" \
