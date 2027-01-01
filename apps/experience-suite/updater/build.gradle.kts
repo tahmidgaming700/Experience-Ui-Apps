@@ -23,8 +23,8 @@ android {
     defaultConfig {
         applicationId = "com.experience.updater"
         minSdk = 30
-        versionCode = 8
-        versionName = "1.7"
+        versionCode = 9
+        versionName = "1.8"
     }
 }
 

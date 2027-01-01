@@ -160,6 +160,12 @@ class UiActions(
     val onSetAlturaEdition: (AlturaEdition) -> Unit = {},
     /** (Re)load the Altura OTA manifest. */
     val onLoadAltura: () -> Unit = {},
+    /** Install the whole Altura set (installer + rootfs + kernel) via Harmony Internet Recovery. */
+    val onInstallAltura: (AlturaBuild) -> Unit = {},
+    /** Flash the edition's Switch-to-Altura zip via Harmony Internet Recovery. */
+    val onSwitchToAltura: (AlturaBuild) -> Unit = {},
+    /** Flash the edition's Switch-to-Android (revert) zip via Harmony Internet Recovery. */
+    val onSwitchToAndroid: (AlturaBuild) -> Unit = {},
     /** Force the app to use a specific su/phh-su path; blank/trimmed-empty clears to auto-detect. */
     val onSetSuPath: (String) -> Unit = {},
     /** Ask the Shizuku app for permission (shows the Shizuku grant prompt). */
@@ -551,15 +557,24 @@ private fun AlturaLane(state: UiState, actions: UiActions, padding: PaddingValue
         Spacer(Modifier.height(16.dp))
         if (build != null) {
             GlassCard {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Altura OS Mobile ${build.version} · ${edition.display}", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        (if (build.date.isNotBlank()) "${build.date} · " else "") +
-                            (if (build.installerSize > 0) "${DownloadService.formatSize(build.installerSize)} installer" else "guided install"),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (build.date.isNotBlank()) {
+                        Text(build.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text("What gets flashed", style = MaterialTheme.typography.labelLarge, color = HarmonyBlue)
+                    // Installer + every rootfs part (part 2 is present for Plasma) + the kernel.
+                    val items = buildList {
+                        add("Installer" to build.installerSize)
+                        build.rootfs.forEach { add(it.label to it.size) }
+                        build.kernel?.let { add("Kernel ${it.release}" to it.size) }
+                    }
+                    items.forEach { (label, size) -> FlashItemRow(label, size) }
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            AlturaActions(build, state, actions)
             Spacer(Modifier.height(12.dp))
         } else if (state.altura is AlturaState.Error) {
             Notice(Icons.Outlined.Info, "Couldn't check for Altura builds", (state.altura as AlturaState.Error).message)
@@ -593,6 +608,67 @@ private fun EditionToggle(current: AlturaEdition, onSet: (AlturaEdition) -> Unit
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
+        }
+    }
+}
+
+/** One "what gets flashed" line: a label on the left, its human size on the right. */
+@Composable
+private fun FlashItemRow(label: String, size: Long) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(
+            if (size > 0) DownloadService.formatSize(size) else "—",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * The Altura install actions: "Install all" (the whole set), and the explicit "Switch to Altura" /
+ * "Switch to Android" (revert) zips — all gated on privileged access exactly like EarthOS installs,
+ * and all triggering the guided Harmony Internet Recovery fetch-and-flash (this app flashes nothing).
+ */
+@Composable
+private fun AlturaActions(build: AlturaBuild, state: UiState, actions: UiActions) {
+    when (val inst = state.install) {
+        is InstallState.Working -> Text(inst.step, style = MaterialTheme.typography.bodyMedium)
+        is InstallState.Failed -> {
+            Notice(Icons.Outlined.WarningAmber, "Install didn't start", inst.message, error = true)
+            HarmonyTextAction("OK", onClick = actions.onDismissInstall)
+        }
+        is InstallState.Queued -> {
+            Notice(Icons.Outlined.WarningAmber, "Queued in Internet Recovery", inst.message, error = true)
+            HarmonyTextAction("OK", onClick = actions.onDismissInstall)
+        }
+        is InstallState.Info -> {
+            Notice(Icons.Outlined.Info, "Done", inst.message)
+            HarmonyTextAction("OK", onClick = actions.onDismissInstall)
+        }
+        InstallState.Idle -> if (state.privileged) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                HarmonyPill("Install all", onClick = { actions.onInstallAltura(build) })
+                Text(
+                    "Reboots into Harmony Internet Recovery, which fetches and flashes the whole signed set (installer, all rootfs parts and the kernel). This app flashes nothing itself; nothing here is boot-tested.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                )
+                if (build.toAlturaUrl != null || build.toAndroidUrl != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (build.toAlturaUrl != null) HarmonyTextAction("Switch to Altura", onClick = { actions.onSwitchToAltura(build) })
+                        if (build.toAndroidUrl != null) HarmonyTextAction("Switch to Android", onClick = { actions.onSwitchToAndroid(build) })
+                    }
+                } else {
+                    Text(
+                        "This build publishes no separate Switch zips; use Install all.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        } else {
+            Text(
+                "No privileged access (su or Shizuku) detected — flash Harmony Internet Recovery and follow How to install below.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            )
         }
     }
 }

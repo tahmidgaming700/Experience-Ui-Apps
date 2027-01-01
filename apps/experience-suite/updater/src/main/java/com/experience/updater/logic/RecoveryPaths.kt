@@ -144,6 +144,60 @@ object RecoveryPaths {
         appendLine("echo HR_CANCELLED")
     }
 
+    // ── Harmony Internet Recovery (network fetch + flash) ──────────────────
+    // Harmony Internet Recovery is the network-enabled, signature-locked variant of Harmony
+    // Recovery: TWRP-based (OrangeFox-style), OpenRecoveryScript on, ORS patches 0003/0004. It
+    // reads an OpenRecoveryScript whose directives name what to fetch over the network; the
+    // recovery itself does the download, the Harmony signature check and the flash. This app only
+    // writes that script (/cache/recovery/openrecoveryscript) and reboots — it never fetches or
+    // flashes anything, and nothing here is boot-tested.
+
+    private fun requireNetUrl(url: String) {
+        require(url.startsWith("https://") && url.none { it == '\n' || it == '\r' || it == ' ' }) { "bad url" }
+    }
+
+    /** ORS directive: fetch, verify (Harmony signature) and install ONE signed zip over the network. */
+    fun internetFetchOrs(url: String): String {
+        requireNetUrl(url)
+        return "harmonyfetch $url\n"
+    }
+
+    /**
+     * ORS directive: install an edition's FULL set — the installer, every rootfs part and the
+     * kernel the Altura OTA manifest at [manifestUrl] lists for [edition]. The recovery reads the
+     * manifest and fetches, verifies and flashes each signed part itself.
+     */
+    fun internetInstallAllOrs(manifestUrl: String, edition: String): String {
+        requireNetUrl(manifestUrl)
+        require(edition.isNotEmpty() && edition.all { it.isLetterOrDigit() }) { "bad edition" }
+        return "harmonyset $manifestUrl $edition\n"
+    }
+
+    /**
+     * Root shell script that queues [ors] as the OpenRecoveryScript for Harmony Internet Recovery
+     * (no local zip to check — the recovery fetches over the network), relabels the misc partition
+     * and reboots to recovery. Same queue file and ORS_OK / ORS_ERR markers as [rootScript].
+     */
+    fun internetRootScript(ors: String, reboot: Boolean = true): String {
+        require(ors.isNotBlank() && ors.endsWith("\n")) { "bad ors" }
+        return buildString {
+            appendLine("if grep -q ' /cache ' /proc/mounts; then d=/cache/recovery; else d=/data/cache/recovery; fi")
+            appendLine("mkdir -p \"\$d\" || { echo \"ORS_ERR mkdir \$d\"; exit 4; }")
+            appendLine("printf '%s' ${shellQuote(ors)} > \"\$d/openrecoveryscript\" || { echo \"ORS_ERR write \$d\"; exit 5; }")
+            appendLine("chmod 0644 \"\$d/openrecoveryscript\"")
+            appendLine("echo \"ORS_OK \$d/openrecoveryscript\"")
+            appendLine("sync")
+            if (reboot) {
+                appendLine("m=\$(readlink -f /dev/block/by-name/misc 2>/dev/null)")
+                appendLine("[ -b \"\$m\" ] && chcon u:object_r:misc_block_device:s0 \"\$m\" 2>/dev/null")
+                appendLine("svc power reboot recovery 2>/dev/null || reboot recovery")
+                appendLine("sleep 20")
+                appendLine("echo 'ORS_ERR the system refused to reboot to recovery'")
+                appendLine("exit 6")
+            }
+        }
+    }
+
     // ── Kind-dispatched helpers so the caller stays recovery-agnostic ──────
 
     fun rootScriptFor(kind: Kind, zipRecoveryPath: String, zipAndroidPath: String, reboot: Boolean = true): String =

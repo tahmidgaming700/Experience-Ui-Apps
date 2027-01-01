@@ -1,8 +1,13 @@
 # Publishes the Altura OS Mobile OTA manifest (altura-mobile-jkm-lx2.json) to the permanent `ota`
 # release, so the Updater's "Switch to Altura OS Mobile" lane shows the published Phosh and Plasma
-# builds (read from the altura-os-y9-1.1 release). The per-edition install zips already exist in
-# altura-os-y9-1.1; this only (re)writes the small manifest asset, add-only (--clobber that one
-# asset), never touching the other OTA manifests.
+# builds (read from the altura-os-y9-1.1 release). schema_version 2: the manifest lists the FULL
+# flashable set per edition (installer + rootfs part(s) + to-altura + to-android) plus a shared
+# kernel block, and keeps the legacy url/size/sha256 (= installer) so older Updaters still work.
+# This is a manifest only -- the Updater reboots to Internet Recovery to actually flash; nothing
+# here is hardware-tested. The flashable zips already exist in altura-os-y9-1.1; this only
+# (re)writes the small manifest asset, add-only (--clobber that one asset), never touching the
+# other OTA manifests. Sizes come from the release metadata (no multi-GB download) and SHA-256s
+# from the small SHA256SUMS / SHA256SUMS-plasma checksum assets.
 #
 # Push only registers the workflow and refreshes the manifest; it also runs on dispatch.
 name: Altura OTA manifest (jkm-lx2)
@@ -17,11 +22,11 @@ on:
       source_tag:
         description: "Release holding the Altura Mobile edition zips"
         type: string
-        default: altura-mobile-2.0
+        default: altura-os-y9-1.1
       date:
         description: "Build date shown in the manifest (YYYY-MM-DD)"
         type: string
-        default: "2026-12-30"
+        default: "2027-01-01"
 
 permissions:
   contents: write
@@ -40,24 +45,68 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Generate the Altura OTA manifest (real size + SHA-256 of each edition's installer)
+      - name: Generate the Altura OTA manifest (schema v2, full flashable set)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$SRC_TAG"
           mkdir -p work
-          # altura-os-y9-1.1 naming: Phosh is the default edition (no -phosh- suffix); Plasma carries it.
-          phosh_zip="AlturaOS-Mobile-Y9-1.1-install.zip"
-          plasma_zip="AlturaOS-Mobile-Y9-1.1-plasma-install.zip"
-          curl -fL --retry 3 --retry-delay 5 -o work/phosh.zip  "$base/$phosh_zip"
-          [[ -s work/phosh.zip  ]] || { echo "::error::could not fetch $phosh_zip from $SRC_TAG"; exit 1; }
-          curl -fL --retry 3 --retry-delay 5 -o work/plasma.zip "$base/$plasma_zip"
-          [[ -s work/plasma.zip ]] || { echo "::error::could not fetch $plasma_zip from $SRC_TAG"; exit 1; }
+          # Sizes: from the release metadata (JSON array of {name,size}), so we never download the
+          # multi-GB rootfs zips -- only the small checksum/kernel-metadata assets below.
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$SRC_TAG" \
+            --jq '[.assets[] | {name: .name, size: .size}]' > work/assets.json
+          # SHA-256: from the small checksum assets (phosh rows in SHA256SUMS, plasma rows in
+          # SHA256SUMS-plasma), looked up by filename.
+          curl -fL --retry 3 --retry-delay 5 -o work/SHA256SUMS        "$base/SHA256SUMS"
+          curl -fL --retry 3 --retry-delay 5 -o work/SHA256SUMS-plasma "$base/SHA256SUMS-plasma"
+          # Kernel release string: from the small kernel-build.json asset.
+          curl -fL --retry 3 --retry-delay 5 -o work/kernel-build.json "$base/kernel-build.json"
+          BASE="$base" BUILD_DATE="$BUILD_DATE" python3 -I - <<'PY' > work/v2-input.json
+          import json, os, re
+          base = os.environ["BASE"]; date = os.environ["BUILD_DATE"]
+          prefix = "AlturaOS-Mobile-Y9-1.1"
+          sizes = {a["name"]: int(a["size"]) for a in json.load(open("work/assets.json"))}
+          shas = {}
+          for f in ("work/SHA256SUMS", "work/SHA256SUMS-plasma"):
+              for line in open(f):
+                  line = line.strip()
+                  if not line:
+                      continue
+                  sha, _, name = line.partition("  ")
+                  shas[name.strip()] = sha.strip()
+          def art(name):
+              """{url,size,sha256} for an asset, or None when the release has no such file."""
+              if name not in sizes:
+                  return None
+              return {"url": f"{base}/{name}", "size": sizes[name], "sha256": shas.get(name, "")}
+          # Phosh is the default edition (no infix); plasma carries a -plasma- infix.
+          editions = {}
+          for key, infix in (("phosh", ""), ("plasma", "-plasma")):
+              stem = f"{prefix}{infix}"
+              rootfs = []
+              for name in sorted(n for n in sizes
+                                 if re.fullmatch(re.escape(stem) + r"-rootfs-part\d+\.zip", n)):
+                  m = re.search(r"-rootfs-(part\d+)\.zip$", name)
+                  rootfs.append({"name": m.group(1), **art(name)})
+              editions[key] = {
+                  "version": "1.1", "date": date,
+                  "installer": art(f"{stem}-install.zip"),
+                  "rootfs": rootfs,
+                  "to_altura": art(f"{stem}-to-altura.zip") or art(f"{prefix}-to-altura.zip"),
+                  "to_android": art(f"{stem}-to-android.zip") or art(f"{prefix}-to-android.zip"),
+              }
+          kbuild = json.load(open("work/kernel-build.json"))
+          kname = f"{prefix}-kernel.img"
+          kernel = {
+              "release": kbuild.get("kernel_release", ""),
+              **({"url": f"{base}/{kname}", "size": sizes.get(kname, 0), "sha256": shas.get(kname, "")}
+                 if kname in sizes else {"url": "", "size": 0}),
+          }
+          print(json.dumps({"editions": editions, "kernel": kernel}))
+          PY
           python3 scripts/altura/make-altura-ota-manifest.py \
-            --out altura-mobile-jkm-lx2.json --date "$BUILD_DATE" \
-            --phosh-version 1.1  --phosh-url  "$base/$phosh_zip"  --phosh-file  work/phosh.zip \
-            --plasma-version 1.1 --plasma-url "$base/$plasma_zip" --plasma-file work/plasma.zip
+            --out altura-mobile-jkm-lx2.json --date "$BUILD_DATE" --v2-json work/v2-input.json
           echo "--- manifest ---"; cat altura-mobile-jkm-lx2.json
 
       - name: Publish to the ota release (add-only; leaves the other OTA manifests alone)
@@ -74,13 +123,30 @@ jobs:
           set -euo pipefail
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/ota/altura-mobile-jkm-lx2.json"
           curl -fsSL "$url" -o live.json
-          python3 - <<'PY'
-          import json
+          python3 -I - <<'PY'
+          import json, re
+          HEX = re.compile(r"\A[0-9a-f]{64}\Z")
+          def ok_art(a):
+              assert isinstance(a, dict) and a.get("url"), a
+              assert int(a.get("size") or 0) > 0, a
+              assert HEX.match(a.get("sha256") or ""), a
           d = json.load(open("live.json"))
+          assert d["schema_version"] == 2, d.get("schema_version")
+          k = d["kernel"]
+          assert k.get("release"), k
+          assert int(k.get("size") or 0) > 0 and HEX.match(k.get("sha256") or ""), k
           eds = d["editions"]
-          assert set(eds) == {"phosh", "plasma"}, eds
-          for k, e in eds.items():
+          assert set(eds) == {"phosh", "plasma"}, list(eds)
+          for key, e in eds.items():
+              ok_art(e["installer"])
+              assert e.get("rootfs"), (key, "empty rootfs")
+              for part in e["rootfs"]:
+                  ok_art(part)
+              ok_art(e["to_altura"])
+              ok_art(e["to_android"])
+              # Legacy fields (= the installer) so older Updaters keep working.
               assert e["url"].endswith("install.zip"), e
-              assert int(e.get("size") or 0) > 0 and len(e.get("sha256") or "") == 64, (k, e)
-          print("altura OTA manifest live:", {k: (e["version"], e["size"]) for k, e in eds.items()})
+              assert int(e.get("size") or 0) > 0 and HEX.match(e.get("sha256") or ""), (key, e)
+          print("altura OTA manifest live (schema 2): kernel", k["release"],
+                {key: (e["version"], len(e["rootfs"])) for key, e in eds.items()})
           PY

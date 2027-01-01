@@ -8,6 +8,7 @@ import com.experience.updater.download.DownloadState
 import com.experience.updater.download.Downloader
 import com.experience.updater.download.Saved
 import com.experience.updater.download.Storage
+import com.experience.updater.logic.AlturaBuild
 import com.experience.updater.logic.AlturaEdition
 import com.experience.updater.logic.AlturaReleases
 import com.experience.updater.logic.AlturaState
@@ -368,6 +369,69 @@ object UpdaterModel {
                 else AlturaState.Error(e.message ?: "Couldn't reach the Altura manifest.")
             } catch (e: Exception) {
                 AlturaState.Error(e.message ?: "Couldn't read the Altura manifest.")
+            }
+        }
+    }
+
+    /**
+     * "Install all" (root only): queue the full Altura set for the chosen edition. Writes the
+     * Harmony Internet Recovery OpenRecoveryScript (`harmonyset <manifest> <edition>`) and reboots
+     * to recovery; the recovery fetches, verifies and flashes the installer + every rootfs part +
+     * the kernel itself. This app does not fetch or flash — it triggers the guided install.
+     */
+    fun installAltura(context: Context, build: AlturaBuild) {
+        val ors = RecoveryPaths.internetInstallAllOrs(AlturaReleases.url(), build.edition.key)
+        queueInternetInstall(context, ors, "Altura OS Mobile ${build.version} · ${build.edition.display}")
+    }
+
+    /** "Switch to Altura" (root only): flash the edition's to_altura zip via Internet Recovery. */
+    fun switchToAltura(context: Context, build: AlturaBuild) {
+        val url = build.toAlturaUrl
+        if (url == null) { _install.value = InstallState.Failed("This Altura build publishes no Switch-to-Altura zip."); return }
+        queueInternetInstall(context, RecoveryPaths.internetFetchOrs(url), "Switch to Altura (${build.edition.display})")
+    }
+
+    /** "Switch to Android" (root only): flash the edition's to_android (revert) zip via Internet Recovery. */
+    fun switchToAndroid(context: Context, build: AlturaBuild) {
+        val url = build.toAndroidUrl
+        if (url == null) { _install.value = InstallState.Failed("This Altura build publishes no Switch-to-Android (revert) zip."); return }
+        queueInternetInstall(context, RecoveryPaths.internetFetchOrs(url), "Switch to Android (revert)")
+    }
+
+    /**
+     * Shared tail for the Altura actions: gate on privileged access exactly like [installWithRoot],
+     * write the Internet Recovery OpenRecoveryScript [ors] and reboot to recovery. Nothing is
+     * fetched or flashed here; the guided, signature-gated install runs inside Internet Recovery.
+     */
+    private fun queueInternetInstall(context: Context, ors: String, label: String) {
+        if (installJob?.isActive == true) return
+        if (DeviceInfo.desktop != null) return
+        val app = context.applicationContext
+        Root.customPath = Prefs(app).customSuPath
+        val pref = preferredMethod(app)
+        installJob = scope.launch {
+            val method = PrivilegedShell.available(pref)
+            if (method == PrivilegedShell.Method.NONE) {
+                _install.value = InstallState.Failed("No privileged access (no su, and Shizuku isn't running/granted), so the updater can't start the install. Flash Harmony Internet Recovery and use How to install. Writing the recovery command needs ROOT (so Shizuku must be root-started).")
+                return@launch
+            }
+            _install.value = InstallState.Working("Asking for privileged access…")
+            if (!PrivilegedShell.isGranted(method)) {
+                _install.value = InstallState.Failed("Privileged access was denied or not answered. Allow EarthOS Updater in your root app / Shizuku, or use How to install.")
+                return@launch
+            }
+            _install.value = InstallState.Working("Writing the Internet Recovery install command and restarting into recovery…")
+            val r = PrivilegedShell.runScript(RecoveryPaths.internetRootScript(ors), method = method)
+            Log.i(TAG, "altura internet queue ($label) exit ${r.exitCode}: ${r.output}")
+            _install.value = when {
+                r.exitCode == 6 && r.output.contains("ORS_OK") -> InstallState.Queued(
+                    "$label is queued for Harmony Internet Recovery, but the system refused to restart into recovery. Turn the phone off, then hold Power + Volume Up: the recovery fetches and flashes the signed set by itself. Nothing here is boot-tested.",
+                    "",
+                )
+                !r.ok || !r.output.contains("ORS_OK") -> InstallState.Failed(
+                    "Couldn't prepare Harmony Internet Recovery (exit ${r.exitCode}): ${r.output.lines().lastOrNull { it.isNotBlank() } ?: "no output"}",
+                )
+                else -> InstallState.Working("Restarting into Harmony Internet Recovery…")
             }
         }
     }

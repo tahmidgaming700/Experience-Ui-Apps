@@ -198,6 +198,9 @@ class MainActivity : ExperienceActivity() {
                 onRebootRecovery = { UpdaterModel.rebootToRecovery(context) },
                 onSetAlturaEdition = { alturaEdition = it; prefs.alturaEdition = it },
                 onLoadAltura = { UpdaterModel.loadAltura() },
+                onInstallAltura = { build -> UpdaterModel.installAltura(context, build) },
+                onSwitchToAltura = { build -> UpdaterModel.switchToAltura(context, build) },
+                onSwitchToAndroid = { build -> UpdaterModel.switchToAndroid(context, build) },
                 onSetSuPath = { path ->
                     val v = path.trim().ifBlank { null }
                     prefs.customSuPath = v
