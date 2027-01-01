@@ -86,7 +86,7 @@ env:
   OTA_MANIFEST: pixel-experience-jkm-lx2.json
   # The su build also preinstalls the Harmony/EarthOS Updater from this published release (its APK
   # is one-off signed, so the SHA-256 is computed at build time, not pinned). Bump with the updater.
-  UPDATER_TAG: experience-updater-1.8.1
+  UPDATER_TAG: experience-updater-1.8.3
   WORK: /mnt/jkm-pe13
 
 jobs:

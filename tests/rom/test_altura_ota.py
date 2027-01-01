@@ -160,10 +160,10 @@ class UpdaterWiring(unittest.TestCase):
         self.assertIn("altura-mobile-jkm-lx2.json", altura)
         self.assertIn("Plasma Mobile", altura)
 
-    def test_su_builds_embed_updater_1_5(self):
+    def test_su_builds_embed_updater(self):
         for wf in ("jkm-lx2-personal-pe-pure.yml", "jkm-lx2-personal-pe13.yml"):
             w = self._read(os.path.join(".github", "workflows", wf))
-            self.assertIn("UPDATER_TAG: experience-updater-1.8.1", w)
+            self.assertIn("UPDATER_TAG: experience-updater-1.8.3", w)
             self.assertNotIn("experience-updater-1.4", w)
 
 
