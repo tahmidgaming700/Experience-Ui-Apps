@@ -73,8 +73,10 @@ not a barrier against a determined attacker running as root.
 
 ## Before you start
 
-- Internet Recovery must be in eRecovery (any released build of `jkm-lx2-internet-recovery`).
-  The installer refuses otherwise and says how to install it.
+- Install from the normal Harmony Recovery (ExperienceTWRP, release `twrp-jkm-lx2`) or any TWRP.
+  **Internet Recovery is not required and is not a dependency**: the installer backs up your whole
+  Android kernel to `/data/altura/backup` (and the microSD card) before it writes anything, and any
+  recovery or a computer with fastboot can restore that backup if a kernel ever fails to boot.
 - Battery at 50 % or more; an unlocked bootloader; TWRP.
 - Copy the kernel backup to your PC before the first boot (mandatory).
 - Never repartition or resize `kernel`; never flash any other partition; never use

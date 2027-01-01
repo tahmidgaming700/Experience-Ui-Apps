@@ -19,7 +19,7 @@ Contents:
 1. [What you need](#what-you-need)
 2. [Never do this](#never-do-this)
 3. [Step 0: facts](#step-0-facts)
-4. [Internet Recovery first](#internet-recovery-first)
+4. [Internet Recovery (optional)](#internet-recovery-optional)
 5. [Back up the kernel and copy the backup to your PC](#back-up-the-kernel-and-copy-the-backup-to-your-pc)
 6. [Known-good kernels](#known-good-kernels)
 7. [Check the download](#check-the-download)
@@ -34,9 +34,10 @@ Contents:
 - A Huawei Y9 2019 (JKM, for example JKM-LX2) on EMUI 9.1 firmware (vendor), with an
   unlocked bootloader. Android 13/14 GSIs (for example our EarthOS builds) are fine:
   Altura does not touch the system partition, whatever size it has.
-- ExperienceTWRP (release `twrp-jkm-lx2`) in `recovery_ramdisk`, or another TWRP.
-- **Internet Recovery in eRecovery** (release `jkm-lx2-internet-recovery`). The installer
-  refuses without it; see [Internet Recovery first](#internet-recovery-first).
+- ExperienceTWRP (release `twrp-jkm-lx2`) in `recovery_ramdisk`, or another TWRP. You install
+  from this normal Harmony Recovery.
+- **Internet Recovery is not required.** The installer does not depend on it and does not refuse
+  without it; see [Internet Recovery (optional)](#internet-recovery-optional).
 - Battery at **50 % or more**. The installer refuses below 50 %.
 - Free space on `/data`: 6 GiB for the system image, 2 GiB for the home image (only when there
   is none yet) and 4 GiB spare.
@@ -48,9 +49,10 @@ Contents:
 
 - Never flash, erase or write these partitions: xloader, fastboot, dts, dto, oeminfo, nvme,
   modemnvm* (any partition starting with modemnvm), modem* (any partition starting with modem), secure_storage, vbmeta*, system,
-  vendor, odm, product, cust, cache, recovery_ramdisk, recovery_vendor, erecovery_* (except
-  the one Internet Recovery step below, which is that project's own instruction), and never
-  write userdata as a block device. They can brick the phone, lose your IMEI or wipe your data.
+  vendor, odm, product, cust, cache, recovery_ramdisk, recovery_vendor, erecovery_* (installing
+  Altura OS never writes eRecovery; flash an erecovery_ image only if you deliberately choose to
+  add the optional Internet Recovery, which is that project's own instruction), and never write
+  userdata as a block device. They can brick the phone, lose your IMEI or wipe your data.
 - Never use `fastboot erase`, `fastboot format`, `fastboot oem` or `fastboot flashing`.
 - Never repartition or resize `kernel`. The image fits as it is (it is at most
   25,165,824 bytes, the size of the `kernel` partition).
@@ -75,53 +77,36 @@ first 32 printable bytes of `misc`, and the vendor fstab. Send it as described i
 
 What to do with the result:
 
-- **eRecovery is not Internet Recovery** (for example `stock` or `unknown`): install Internet
-  Recovery first (next section). Do not go on before that.
+- **eRecovery is not Internet Recovery** (for example `stock` or `unknown`): that is fine.
+  Internet Recovery is not required; you install from the normal Harmony Recovery. The installer
+  prints a note and continues. See [Internet Recovery (optional)](#internet-recovery-optional).
 - **A pending wipe in misc** (`boot-recovery` with `--wipe_data`): **stop.** Do not enter
   recovery and do not install. Report it; see [A pending recovery wipe](#a-pending-recovery-wipe).
 - **The kernel kind is `unknown`**: your current kernel is not in the
   [known-good list](#known-good-kernels). That is allowed, but the backup is then the only way
   back, so the PC copy matters even more.
 
-## Internet Recovery first
+## Internet Recovery (optional)
 
-The installer reads the first bytes of `erecovery_ramdisk` (read only) and refuses unless they
-are one of the released Internet Recovery images. Stock eRecovery offers "download latest
-version" and "wipe data", and the kernel's boot-failure policies include data deletion, so
-Altura needs Internet Recovery as the safety net (its TWRP can run
-`/data/altura/to-android.zip`).
+**Internet Recovery is optional. The installer does not depend on it.** It reads the first bytes
+of `erecovery_ramdisk` (read only) only to name what is there; whatever it finds, the install goes
+ahead. When eRecovery is not Internet Recovery the installer prints a short note and continues — it
+does not refuse. You can install Altura OS from the normal Harmony Recovery (ExperienceTWRP) or any
+TWRP.
 
-Every released Internet Recovery image is accepted. They are the six builds that were published
-under the release tag `jkm-lx2-internet-recovery` (sha256 of the first N bytes of
-`erecovery_ramdisk`, N = the image size):
+Internet Recovery used to be required as a safety net (its networked TWRP can fetch and re-flash a
+good kernel, and it can run `/data/altura/to-android.zip`). That requirement is removed: the
+installer backs up your **whole** `kernel` partition first (next section), to `/data/altura/backup`
+and, when a microSD card is mounted, to the card. If a new kernel ever fails to boot, you restore
+that backup from **any** recovery (TWRP: Install `/data/altura/to-android.zip` or the backup image)
+or from a computer with fastboot (`fastboot flash kernel <backup>.img`). None of that needs Internet
+Recovery.
 
-| published (UTC) | N (bytes) | sha256 |
-|---|---|---|
-| 2026-12-16 16:34 | 24,168,448 | d3dba9e9cd88e27e360dd8b2f8560976c36722a79b305fa9fdab54e72e500647 |
-| 2026-12-18 16:01 | 24,172,544 | f719868ab63a08103b3c8f74a2500758eb27519003660df7f74b6ef5c4df2551 |
-| 2026-12-18 16:48 | 24,393,728 | 07b7c660f3d72003383c77b148e226ab6c542c299afd4418d86fedab415040ad |
-| 2026-12-18 19:15 | 24,399,872 | 4c83d6348983b3da95a9da76f3fc840f9c4e66bfe2c92d28b63630f0f6cb43e6 |
-| 2026-12-18 20:37 | 24,408,064 | 89342ac79736bc846eeb524b6a99f52b203b440e40a91787afacd691446342f9 |
-| 2026-12-20 19:37 | 24,436,736 | c57b8214ece1094e881b149a37edbc201c962429ca50be34999348188e5567b2 (the current download) |
-
-An image you re-made yourself (for example with a different logo) has another sha256 and is not
-recognised: flash the released image instead.
-
-**How to install Internet Recovery** (from its own release notes,
-[docs/releases/jkm-lx2-internet-recovery.md](../releases/jkm-lx2-internet-recovery.md),
-sections 1 and 2; read them first):
-
-1. Download `InternetRecovery-jkm-lx2.img` and `SHA256SUMS` from the pre-release
-   `jkm-lx2-internet-recovery` of this repository. Check them on the PC:
-   `sha256sum -c SHA256SUMS` (the image line must say OK).
-2. Back up your current `erecovery_ramdisk` (in ExperienceTWRP: Backup > Micro SD card > tick
-   eRecovery Ramdisk > swipe) and copy the backup to your PC.
-3. Start fastboot mode: power off, hold Volume Down and plug in USB (or `adb reboot bootloader`).
-4. Flash only that partition, only with that file:
-
-       fastboot flash erecovery_ramdisk InternetRecovery-jkm-lx2.img
-
-5. `fastboot reboot`. Then run `facts` again: it must name eRecovery `internet-recovery`.
+If you still want Internet Recovery as an extra, separate safety net, install it by following its
+own release notes
+([docs/releases/jkm-lx2-internet-recovery.md](../releases/jkm-lx2-internet-recovery.md)). That is a
+standalone, optional step and is not part of installing Altura OS. The installer recognises every
+released Internet Recovery image for naming purposes only.
 
 ## Back up the kernel and copy the backup to your PC
 
@@ -180,8 +165,8 @@ zip and **all** `AlturaOS-Mobile-Y9-1.1-rootfs-partK.zip` files, in the same fol
 Do these steps in order. You decide after each step whether to go on. Report each step
 ([REPORTING.md](REPORTING.md)).
 
-0. **Facts.** Run `altura-y9-pc.sh facts` from Android or TWRP and send the redacted file. If it
-   shows stock eRecovery, install Internet Recovery first. If it shows a pending wipe in misc,
+0. **Facts.** Run `altura-y9-pc.sh facts` from Android or TWRP and send the redacted file. Stock
+   eRecovery is fine (Internet Recovery is not required). If it shows a pending wipe in misc,
    stop and report.
 1. **Kernel-only test, no install, userdata untouched.**
    - Create a folder `altura` on the microSD card (any of exFAT, FAT32, ext4). Leave it empty.

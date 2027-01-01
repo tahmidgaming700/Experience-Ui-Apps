@@ -338,22 +338,24 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("both kernel and kernel_a", out)
 
-    def test_erecovery_must_be_internet_recovery(self):
-        ph = self.phone(ir=b"S" * 300000)  # not in the table: stock or anything else
-        before, dbefore = ph.digests(), ph.outside_store()
-        rc, out, _ = self.install(ph)
-        self.assertEqual(rc, 1)
-        self.assertIn("Your eRecovery is not Internet Recovery. Install Internet Recovery first (see its "
-                      "release notes). If a stock eRecovery screen ever appears, choose nothing; hold Power "
-                      "to turn off, then Volume Down + USB for fastboot.", out.replace("\n", " "))
-        self.assertIn("fastboot flash erecovery_ramdisk InternetRecovery-jkm-lx2.img", out)
-        self.assertIn("jkm-lx2-internet-recovery", out)
-        self.assert_nothing_written(ph, before, dbefore)
-        # the test-only skip
-        rc, out, _ = self.install(ph, {"EXP_TEST_SKIP_ERECOVERY_CHECK": "1"})
+    def test_erecovery_not_internet_recovery_proceeds_with_note(self):
+        # Internet Recovery is NOT required. When eRecovery is not Internet Recovery the install
+        # proceeds (from the normal Harmony Recovery) after a note, not an abort; the kernel is
+        # still backed up first, so the real safety net is kept.
+        ph = self.phone(ir=b"S" * 300000)  # not in the table: identifies as unknown
+        rc, out, calls = self.install(ph)
         self.assertEqual(rc, 0, out)
+        self.assertIn("Internet Recovery is NOT required", out)
+        self.assertNotIn("Install Internet Recovery first", out)
+        self.assertNotIn("fastboot flash erecovery_ramdisk", out)
+        self.assert_safe_calls(calls)
+        # the whole Android kernel was backed up and the Altura OS kernel written
+        self.assertEqual(ph.read("kernel")[:len(self.kernel)], self.kernel)
+        self.assertTrue(os.path.isdir(os.path.join(ph.store, "backup")))
+        self.assertTrue(any(n.endswith(".img") for n in os.listdir(os.path.join(ph.store, "backup"))))
         with open(os.path.join(ph.store, "manifest.json")) as f:
-            self.assertEqual(json.load(f)["erecovery"], "unchecked-test")
+            self.assertEqual(json.load(f)["erecovery"], "unknown")
+        self.assertIn("tap Reboot system now", out)
 
     def test_recovery_table_holds_every_published_image(self):
         with open(UB) as f:
@@ -364,9 +366,12 @@ class InstallerTest(unittest.TestCase):
         with open(os.path.join(FIX, "recovery-images.json")) as f:
             want = [[i["name"], str(i["bytes"]), i["sha256"]] for i in json.load(f)["images"]]
         self.assertEqual(rows, want)
-        self.assertEqual(sum(1 for r in rows if r[0] == "internet-recovery"), 6)
+        self.assertEqual(sum(1 for r in rows if r[0] == "internet-recovery"), 7)
         self.assertIn(["internet-recovery", "24436736",
                        "c57b8214ece1094e881b149a37edbc201c962429ca50be34999348188e5567b2"], rows)
+        # the current Internet Recovery image is in the table too (identification only)
+        self.assertIn(["internet-recovery", "24293376",
+                       "44a92a18fa343523e9a8f402e201159d69b958fec4518151a11dab9a96457590"], rows)
 
     def test_missing_or_corrupt_piece_aborts(self):
         # missing part zip
@@ -943,7 +948,7 @@ class PcScriptTest(unittest.TestCase):
             f.write(b"\0" * 832)
         # install through TWRP: PC backup first, then the update-binary
         before = ph.digests()
-        env_extra = {"EXP_TEST_SKIP_ERECOVERY_CHECK": "1"}
+        env_extra = {}
         with open(os.path.join(ph.bin, "adb"), "w") as f:
             f.write(FAKE_ADB)
         os.chmod(os.path.join(ph.bin, "adb"), 0o755)

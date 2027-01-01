@@ -129,14 +129,16 @@ altura-1.0 13094912 3dca29b2d7c08d68c70c5943b52afd80613dec4fd09c598128f55188e192
 EOF
 }
 
-# Known recovery images: name, bytes hashed from the start of the partition, sha256. Every
-# Internet Recovery image ever published in the release jkm-lx2-internet-recovery (the asset
-# was replaced six times between 2026-12-16 and 2026-12-20; the sizes and sha256 are those the
-# publishing runs printed), the two published ExperienceTWRP images (release twrp-jkm-lx2), the
+# Known recovery images (identification only; none of them is required to install): name, bytes
+# hashed from the start of the partition, sha256. Every Internet Recovery image ever published in
+# the release jkm-lx2-internet-recovery (the asset was replaced seven times between 2026-12-16 and
+# the current build; the sizes and sha256 are those the publishing runs printed; the 24,293,376-byte
+# image is the current download), the two published ExperienceTWRP images (release twrp-jkm-lx2), the
 # ExperienceRecovery of jkm-lx2-personal-pe12.1, and the stock images of JKM 9.1.0.373.
 recovery_table() {
     if [ -n "${EXP_TEST_RECOVERY_TABLE:-}" ]; then cat "$EXP_TEST_RECOVERY_TABLE"; return 0; fi
     cat <<'EOF'
+internet-recovery 24293376 44a92a18fa343523e9a8f402e201159d69b958fec4518151a11dab9a96457590
 internet-recovery 24436736 c57b8214ece1094e881b149a37edbc201c962429ca50be34999348188e5567b2
 internet-recovery 24408064 89342ac79736bc846eeb524b6a99f52b203b440e40a91787afacd691446342f9
 internet-recovery 24399872 4c83d6348983b3da95a9da76f3fc840f9c4e66bfe2c92d28b63630f0f6cb43e6
@@ -165,25 +167,6 @@ recovery_name() {
         if [ "$(sha_of "$rn_p" "$rn_n")" = "$rn_sha" ]; then rn_found="$rn_name"; break; fi
     done < "$TMP_DIR/altura-recovery-table"
     echo "$rn_found"
-}
-
-# Shown when eRecovery is not Internet Recovery.
-ir_install_help() {
-    ui_print " "
-    ui_print "How to install Internet Recovery first:"
-    ui_print " 1. On a computer, open the release"
-    ui_print "    jkm-lx2-internet-recovery of"
-    ui_print "    github.com/tahmidgaming700/Experience-Ui-Apps"
-    ui_print "    and download InternetRecovery-jkm-lx2.img"
-    ui_print "    and SHA256SUMS. Check: sha256sum -c SHA256SUMS"
-    ui_print " 2. Save your current eRecovery first: in TWRP,"
-    ui_print "    Backup, tick eRecovery ramdisk, to the microSD."
-    ui_print " 3. Phone off; hold Volume Down and plug in USB"
-    ui_print "    (fastboot mode). On the computer run exactly:"
-    ui_print "    fastboot flash erecovery_ramdisk InternetRecovery-jkm-lx2.img"
-    ui_print "    fastboot reboot"
-    ui_print " 4. Its release notes have the full steps and"
-    ui_print "    how to go back. Then run this zip again."
 }
 
 # The kernel partition: named exactly kernel (or kernel_a), exactly 25,165,824 bytes, holding a
@@ -657,14 +640,22 @@ EREC="$(recovery_name erecovery_ramdisk)"
 REC="$(recovery_name recovery_ramdisk)"
 RVEND="$(recovery_name recovery_vendor)"
 ui_print "eRecovery: $EREC; recovery: $REC; recovery_vendor: $RVEND"
+# Internet Recovery is NOT required to install. It was once a safety net (its TWRP can auto-repair a
+# bad kernel flash over the network), but this installer already backs up the whole Android kernel to
+# /data/altura/backup and, when a microSD card is mounted, to the card, before it writes anything;
+# any recovery or a computer with fastboot can restore that backup. So when eRecovery is not Internet
+# Recovery the install proceeds with a note instead of stopping.
 if [ "$EREC" != internet-recovery ]; then
-    if [ "${EXP_TEST_SKIP_ERECOVERY_CHECK:-0}" = 1 ]; then
-        ui_print "(test run: eRecovery check skipped)"
-        EREC=unchecked-test
-    else
-        ir_install_help
-        abort "Your eRecovery is not Internet Recovery. Install Internet Recovery first (see its release notes). If a stock eRecovery screen ever appears, choose nothing; hold Power to turn off, then Volume Down + USB for fastboot."
-    fi
+    ui_print " "
+    ui_print "NOTE: eRecovery is not Internet Recovery. That is fine;"
+    ui_print "Internet Recovery is NOT required to install Altura OS."
+    ui_print "This installer first backs up your whole Android kernel"
+    ui_print "to /data/altura/backup (and the microSD card if one is"
+    ui_print "mounted). If the new kernel ever fails to boot, restore"
+    ui_print "that backup from ANY recovery (TWRP: Install the backup,"
+    ui_print "or /data/altura/to-android.zip) or a computer with"
+    ui_print "fastboot: fastboot flash kernel <backup>.img"
+    ui_print " "
 fi
 case "$REC" in experience-twrp|experience-recovery-pe12.1|stock|internet-recovery) ;; *) REC=unknown ;; esac
 

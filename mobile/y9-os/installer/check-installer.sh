@@ -21,8 +21,8 @@
 #       * rm -rf only on "$INCOMING" or "$STORE/<name>" (absolute /data/altura paths on the phone);
 #       * no never-touch partition name (design D10 rule 3) in a write position; partitions are
 #         looked up only as kernel, kernel_a, vendor and the three recovery names (read only);
-#       * in install mode the eRecovery check comes before the backup, the backup before the
-#         writes in /data/altura, and the kernel write last;
+#       * in install mode the eRecovery note comes before the backup, the backup before the
+#         writes in /data/altura, and the kernel write last (Internet Recovery is not required);
 #   - build.json matches the zip entries: kernel.img, to-android.zip (= the to-android zip),
 #     RESTORE.txt, every home.img and rootfs.img piece (in the zip build.json names) and the
 #     sha256 of the whole images.
@@ -163,10 +163,12 @@ for v in ("DATA_DIR", "STORE", "INCOMING", "SD_DIR", "BK_DIR", "k1", "k2"):
         fail(f"{v} is assigned {len(defs)} times")
 if cl[-1] != "exit 0":
     fail("does not end with exit 0")
-if "Your eRecovery is not Internet Recovery. Install Internet Recovery first (see its release notes). If a stock eRecovery screen ever appears, choose nothing; hold Power to turn off, then Volume Down + USB for fastboot." not in ub:
-    fail("the eRecovery refusal text is not the one of design 5.5")
-if "fastboot flash erecovery_ramdisk InternetRecovery-jkm-lx2.img" not in ub:
-    fail("no Internet Recovery install step in the refusal")
+if "Internet Recovery is NOT required to install Altura OS." not in ub:
+    fail("the non-fatal eRecovery note (Internet Recovery not required) is missing")
+if 'abort "Your eRecovery is not Internet Recovery' in ub:
+    fail("the installer still hard-aborts when eRecovery is not Internet Recovery")
+if "fastboot flash erecovery_ramdisk" in ub:
+    fail("the installer still tells the user to flash erecovery_ramdisk (Internet Recovery dependence)")
 for need in ("c57b8214ece1094e881b149a37edbc201c962429ca50be34999348188e5567b2",
              "67af454fe8402a9bed93adde38a8e60cdfda3020170cb2121655e8449f55bac7",
              "tr -dc 'a-km-z2-9' < /dev/urandom", "( umask 077;", 'chmod 600 "$INCOMING/initial-password"'):

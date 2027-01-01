@@ -6,9 +6,10 @@ Not tested on a phone. Nobody has run this on a phone yet. Read all of this firs
 What it does (in TWRP: Install > this zip):
   - Checks first, and writes nothing if one fails: the phone is a JKM with the stock EMUI 9.1
     vendor (VNDK 28); the partition named "kernel" is exactly 25,165,824 bytes and holds a boot
-    image; eRecovery holds Internet Recovery; the battery is at 50 % or more; /data is mounted
-    (f2fs or ext4) and has room for rootfs.img, home.img (if new) and 4 GiB to spare; every
-    rootfs-part zip is next to this zip with the right pieces.
+    image; the battery is at 50 % or more; /data is mounted (f2fs or ext4) and has room for
+    rootfs.img, home.img (if new) and 4 GiB to spare; every rootfs-part zip is next to this zip
+    with the right pieces. (Internet Recovery is NOT required: it only prints a note if eRecovery
+    is not Internet Recovery, then installs anyway.)
   - Saves the WHOLE kernel partition to /data/altura/backup/ and /data/altura/kernels/android.img
     (and to Download/ExperienceUpdates/ on a microSD card if one is mounted), and reads each copy
     back. Backups are never written over.
@@ -30,8 +31,11 @@ Put these files in one folder on the microSD card:
   AlturaOS-Mobile-Y9-1.1-install.zip
   AlturaOS-Mobile-Y9-1.1-rootfs-part1.zip, -part2.zip, ... (all of them)
 
-If the install refuses because eRecovery is not Internet Recovery: install Internet Recovery
-first, using its own release notes (release jkm-lx2-internet-recovery), then run this zip again.
+Internet Recovery is NOT required. You install from the normal Harmony Recovery (ExperienceTWRP)
+or any TWRP. If eRecovery is not Internet Recovery the installer prints a short note and continues;
+it does not refuse. If the new kernel ever fails to boot, restore the kernel backup the installer
+made in /data/altura/backup (or the microSD copy) from any recovery (TWRP: Install to-android.zip)
+or a computer (fastboot flash kernel <backup>.img) - see RESTORE.txt.
 
 If a stock eRecovery screen appears, choose nothing. Hold Power to turn the phone off, then hold
 Volume Down and plug in USB for fastboot mode.

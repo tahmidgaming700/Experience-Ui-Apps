@@ -109,16 +109,20 @@ class Install(unittest.TestCase):
 
     def test_step0_facts(self):
         self.assertIn("altura-y9-pc.sh facts", self.text)
-        self.assertRegex(self.flat, r"stock.*install Internet Recovery first")
+        self.assertRegex(self.flat, r"stock.*Internet Recovery is not required")
         self.assertRegex(self.flat, r"pending wipe in misc.*stop")
 
-    def test_internet_recovery_first_every_release(self):
-        self.assertIn("Internet Recovery first", self.text)
-        for size, sha in INTERNET_RECOVERY:
-            self.assertIn(sha, self.text)
-            self.assertIn(f"{size:,}", self.text)
-        self.assertIn("fastboot flash erecovery_ramdisk InternetRecovery-jkm-lx2.img", self.text)
-        self.assertIn("jkm-lx2-internet-recovery", self.text)
+    def test_internet_recovery_optional(self):
+        # Internet Recovery is no longer required: the install works from the normal Harmony
+        # Recovery, and the page must say so instead of demanding Internet Recovery / an
+        # erecovery_ramdisk flash.
+        self.assertIn("Internet Recovery (optional)", self.text)
+        self.assertIn("Internet Recovery is not required", self.flat)
+        self.assertIn("install from the normal Harmony Recovery", self.flat)
+        self.assertIn("jkm-lx2-internet-recovery", self.text)  # still named as the optional route
+        self.assertNotIn("Internet Recovery first", self.text)
+        self.assertNotIn("fastboot flash erecovery_ramdisk", self.text)
+        self.assertNotRegex(self.flat, r"installer.{0,40}refuses unless")
 
     def test_kernel_backup_to_pc_mandatory(self):
         self.assertRegex(self.flat, r"(?i)mandatory[^.]*: copy the kernel backup to your PC")

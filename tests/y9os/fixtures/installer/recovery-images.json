@@ -1,6 +1,7 @@
 {
- "_comment": "Every published recovery image the installer names (sha256 of the first N bytes of the partition). Internet Recovery: the six images published in release jkm-lx2-internet-recovery (the asset was replaced by each publishing run, 2026-12-16 .. 2026-12-20; sizes and sha256 as the runs printed them). ExperienceTWRP: the two images published in release twrp-jkm-lx2. Stock: JKM 9.1.0.373.",
+ "_comment": "Every published recovery image the installer names (sha256 of the first N bytes of the partition; identification only, none is required to install). Internet Recovery: the seven images published in release jkm-lx2-internet-recovery (the asset was replaced by each publishing run, 2026-12-16 .. the current build; sizes and sha256 as the runs printed them; the 24,293,376-byte image is the current download). ExperienceTWRP: the two images published in release twrp-jkm-lx2. Stock: JKM 9.1.0.373.",
  "images": [
+  {"name": "internet-recovery", "bytes": 24293376, "sha256": "44a92a18fa343523e9a8f402e201159d69b958fec4518151a11dab9a96457590", "published": "current"},
   {"name": "internet-recovery", "bytes": 24436736, "sha256": "c57b8214ece1094e881b149a37edbc201c962429ca50be34999348188e5567b2", "published": "2026-12-20"},
   {"name": "internet-recovery", "bytes": 24408064, "sha256": "89342ac79736bc846eeb524b6a99f52b203b440e40a91787afacd691446342f9", "published": "2026-12-18"},
   {"name": "internet-recovery", "bytes": 24399872, "sha256": "4c83d6348983b3da95a9da76f3fc840f9c4e66bfe2c92d28b63630f0f6cb43e6", "published": "2026-12-18"},
