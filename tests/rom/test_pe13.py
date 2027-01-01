@@ -702,7 +702,10 @@ class WorkflowAndDocTest(unittest.TestCase):
         self.assertIn(f"PE_SHA256: {PE_SHA256}", self.text)
         self.assertIn('PE_BYTES: "1055338332"', self.text)
         self.assertIn("/v2023.09.14/PixelExperience_arm64-ab-slim-13.0-20230914-UNOFFICIAL.img.xz", self.text)
-        self.assertIn('echo "$PE_SHA256  $PE_FILE" | sha256sum -c -', self.text)
+        # The base .img.xz is cached by its pinned SHA (skips the re-download); the SHA/size verify
+        # and decompress still run every build against the cached file.
+        self.assertIn("pe13-base-xz-${{ env.PE_SHA256 }}", self.text)
+        self.assertIn('echo "$PE_SHA256  $CACHE/$PE_FILE" | sha256sum -c -', self.text)
         for want in ("pe-pure-base-manifest.py --profile pe13-pure", "remove-pe13.txt", "make-erofs-system.py build",
                      '--partition-bytes "$PARTITION_BYTES" --min-free-mb "$MIN_FREE_MB"',
                      "make-erofs-system.py compare", "--expect-release 13 --expect-sdk 33",

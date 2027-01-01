@@ -347,10 +347,13 @@ jobs:
 
             # 5. Build the Harmony-signed delta FROM the previous image TO this one. The bsdiff CLI
             #    (installed above) makes the patch; make-incremental-ota.py proves the round-trip,
-            #    embeds bin/bspatch and signs with the Harmony key.
+            #    embeds bin/bspatch and JAR-signs the zip with the SAME AOSP test key as the full
+            #    zip (testkey.p12, built above) so the recovery installs it through the proven path
+            #    - NOT the HARMSIG1 trailer, which the recovery rejected as "updater script corrupt".
             python3 -I scripts/rom/make-incremental-ota.py \
               --from-img "$WORK/prev/system.prev.img" --to-img "$WORK/out/system.img" \
               --bspatch-bin "$WORK/bspatch" --partition "$SYS_PART" \
+              --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
               --name "ExperienceIncrementalUpdate-jkm-lx2-pe13-su" \
               --out "assets/$NAME-delta.zip" > "$WORK/delta.json"
             cat "$WORK/delta.json"

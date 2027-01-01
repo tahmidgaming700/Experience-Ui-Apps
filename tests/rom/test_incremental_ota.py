@@ -3,8 +3,22 @@
 The core guarantee is round-trip correctness: the bsdiff patch in the delta zip,
 applied independently to the "from" system image bytes, must reproduce the "to"
 system image bytes exactly. These tests also check the recovery-flashable zip
-structure, the Edify updater-script, the Harmony RSA-2048 signature, and that the
-delta is far smaller than a full image.
+structure, the self-contained shell update-binary, and — crucially — the signing.
+
+SIGNING (why this file was rewritten)
+-------------------------------------
+The delta used to be signed with the Harmony ``HARMSIG1`` trailer, which appends
+272 bytes (sig(256) + magic(8) + len(8)) AFTER the zip's end-of-central-directory.
+The owner's recovery rejected that as "updater script corrupt", while the FULL zip
+— JAR-signed (v1) with the AOSP test key, signature inside META-INF, clean archive
+— installs fine. So make-incremental-ota.py now JAR-signs the delta with the SAME
+AOSP test key, leaving a clean archive with no trailing bytes. These tests prove:
+  (a) assert_clean_zip passes — NO bytes after the EOCD;
+  (b) the zip carries META-INF/<alias>.RSA + <alias>.SF (v1 jar signature) plus
+      META-INF/com/google/android/update-binary;
+  (c) ``jarsigner -verify`` succeeds on the output;
+  (d) the bsdiff round-trip still holds (bspatch(from, patch) == to);
+  (e) bin/bspatch and patch/system.p are present.
 
 No phone is needed: everything here is host-side. Where mkfs.erofs is available the
 two images are REAL EROFS filesystems differing by one file (simulating a one-app /
@@ -33,8 +47,17 @@ except ModuleNotFoundError:
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "rom" / "make-incremental-ota.py"
-PUBKEY = ROOT / "mobile" / "harmony-recovery" / "keys" / "harmony_pubkey.pem"
-KEY = ROOT / "mobile" / "harmony-recovery" / "keys" / "harmony_signing_key.pem"
+
+ALIAS = "testkey"
+STOREPASS = "android"
+
+# The delta is now always JAR-signed, so producing a delta zip needs jarsigner and a
+# way to mint a throwaway PKCS12 keystore (keytool, or openssl to build one). When
+# neither is present the delta-building tests are skipped; the pure round-trip / bsdiff
+# tests (which do not build a zip) always run.
+HAVE_JARSIGNER = shutil.which("jarsigner") is not None
+HAVE_KEYSTORE_TOOL = shutil.which("keytool") is not None or shutil.which("openssl") is not None
+CAN_BUILD_DELTA = HAVE_JARSIGNER and HAVE_KEYSTORE_TOOL
 
 
 def _load_module():
@@ -49,6 +72,35 @@ MOD = _load_module()
 
 def _sha256(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
+
+
+def _make_keystore(dirpath: pathlib.Path, alias: str = ALIAS,
+                   storepass: str = STOREPASS) -> pathlib.Path:
+    """Mint a throwaway self-signed PKCS12 keystore for jar-signing the test delta.
+    Prefers keytool; falls back to openssl (self-signed cert -> `pkcs12 -export`).
+    This key never leaves the test's temp dir."""
+    ks = dirpath / "testkey.p12"
+    if shutil.which("keytool"):
+        subprocess.run(
+            ["keytool", "-genkeypair", "-keystore", str(ks), "-storetype", "PKCS12",
+             "-storepass", storepass, "-keypass", storepass, "-alias", alias,
+             "-keyalg", "RSA", "-keysize", "2048", "-validity", "3650",
+             "-dname", "CN=Incremental OTA test key"],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return ks
+    # openssl fallback: self-signed cert, then export a PKCS12 keystore under <alias>.
+    key = dirpath / "k.pem"
+    crt = dirpath / "c.pem"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+         "-keyout", str(key), "-out", str(crt), "-days", "3650",
+         "-subj", "/CN=Incremental OTA test key"],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(
+        ["openssl", "pkcs12", "-export", "-inkey", str(key), "-in", str(crt),
+         "-name", alias, "-out", str(ks), "-passout", "pass:" + storepass],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return ks
 
 
 def _build_images(dirpath: pathlib.Path):
@@ -97,12 +149,16 @@ def _dummy_bspatch(dirpath: pathlib.Path) -> pathlib.Path:
     return p
 
 
-def _make_delta(workdir: pathlib.Path, from_img, to_img, partition=None, bspatch=None):
+def _make_delta(workdir: pathlib.Path, from_img, to_img, partition=None, bspatch=None,
+                keystore=None):
     out = workdir / "delta.zip"
     if bspatch is None:
         bspatch = _dummy_bspatch(workdir)
+    if keystore is None:
+        keystore = _make_keystore(workdir)
     cmd = ["python3", "-I", str(SCRIPT), "--from-img", str(from_img),
-           "--to-img", str(to_img), "--bspatch-bin", str(bspatch), "--out", str(out)]
+           "--to-img", str(to_img), "--bspatch-bin", str(bspatch), "--out", str(out),
+           "--keystore", str(keystore), "--storepass", STOREPASS, "--alias", ALIAS]
     if partition:
         cmd += ["--partition", partition]
     res = subprocess.run(cmd, check=True, capture_output=True, text=True)
@@ -113,6 +169,7 @@ def _make_delta(workdir: pathlib.Path, from_img, to_img, partition=None, bspatch
 class TestRoundTrip(unittest.TestCase):
     """The critical proof: independently bspatch(from, patch) == to."""
 
+    @unittest.skipUnless(CAN_BUILD_DELTA, "jarsigner/keystore tool unavailable")
     def test_patch_roundtrip_reproduces_target(self):
         with tempfile.TemporaryDirectory() as d:
             d = pathlib.Path(d)
@@ -145,13 +202,16 @@ class TestRoundTrip(unittest.TestCase):
         self.assertEqual(MOD.vendored_bspatch40(old, patch), new)
 
 
+@unittest.skipUnless(CAN_BUILD_DELTA, "jarsigner/keystore tool unavailable")
 class TestZipStructure(unittest.TestCase):
     def setUp(self):
         self._td = tempfile.TemporaryDirectory()
         d = pathlib.Path(self._td.name)
         self.partition = "/dev/block/bootdevice/by-name/system"
+        self.keystore = _make_keystore(d)
         self.from_img, self.to_img, self.is_erofs = _build_images(d)
-        self.out, self.info = _make_delta(d, self.from_img, self.to_img, self.partition)
+        self.out, self.info = _make_delta(d, self.from_img, self.to_img, self.partition,
+                                          keystore=self.keystore)
         self.from_sha = _sha256(self.from_img.read_bytes())
         self.to_sha = _sha256(self.to_img.read_bytes())
         self.from_bytes = self.from_img.stat().st_size
@@ -216,24 +276,54 @@ class TestZipStructure(unittest.TestCase):
         self.assertEqual(info["partition"], self.partition)
         self.assertFalse(info["boot_tested"])
         self.assertEqual(info["patch_format"], "BSDIFF40")
+        # The delta is JAR-signed with the AOSP test key (same as the full zip),
+        # not the old HARMSIG1 trailer.
+        self.assertIn("jarsigner", info["signed_with"].lower())
 
-    def test_harmony_signature_present_and_valid(self):
-        # Trailer magic present ...
+    def test_delta_is_jar_signed_clean_zip_no_trailing_bytes(self):
+        """The central fix: the signed delta is a CLEAN archive (v1 jar signature inside
+        META-INF, no bytes after the end-of-central-directory), unlike the old HARMSIG1
+        trailer the recovery rejected as 'updater script corrupt'."""
+        # (a) assert_clean_zip (the generator's own guard) accepts it.
+        MOD.assert_clean_zip(str(self.out))  # raises SystemExit on any trailing bytes
+
+        # (b) the file ends EXACTLY at the end-of-central-directory record: no trailing
+        #     bytes at all, and specifically no HARMSIG1 trailer.
         raw = self.out.read_bytes()
-        self.assertEqual(raw[-16:-8], b"HARMSIG1")
-        # ... and the RSA-2048 signature verifies against the Harmony public key
-        # (reuses the script's verifier, which mirrors src/verify.c).
-        self.assertTrue(MOD.harmony_verify(str(self.out), str(PUBKEY)))
-        # Tampering the payload breaks verification.
-        with tempfile.TemporaryDirectory() as d:
-            bad = pathlib.Path(d) / "bad.zip"
-            data = bytearray(raw)
-            data[20] ^= 0xFF
-            bad.write_bytes(data)
-            self.assertFalse(MOD.harmony_verify(str(bad), str(PUBKEY)))
+        eocd = raw.rfind(b"PK\x05\x06")
+        self.assertGreaterEqual(eocd, 0, "no end-of-central-directory record")
+        comment_len = int.from_bytes(raw[eocd + 20:eocd + 22], "little")
+        self.assertEqual(eocd + 22 + comment_len, len(raw),
+                         "there are trailing bytes after the zip's EOCD")
+        self.assertNotIn(b"HARMSIG1", raw[-512:],
+                         "delta must NOT carry the HARMSIG1 trailer any more")
+
+        # (c) the v1 JAR signature files are inside META-INF, plus the update-binary.
+        #     jarsigner derives the block/SF name from the alias, upper-cased (e.g.
+        #     alias "testkey" -> META-INF/TESTKEY.RSA), so match case-insensitively.
+        with zipfile.ZipFile(self.out) as z:
+            names = z.namelist()
+        upper = [n.upper() for n in names]
+        self.assertIn(f"META-INF/{ALIAS.upper()}.RSA", upper, "missing v1 jar signature block")
+        self.assertIn(f"META-INF/{ALIAS.upper()}.SF", upper, "missing v1 jar signature file")
+        self.assertIn("META-INF/MANIFEST.MF", upper)
+        self.assertIn("META-INF/com/google/android/update-binary", names)
+
+    @unittest.skipUnless(HAVE_JARSIGNER, "jarsigner unavailable")
+    def test_jarsigner_verify_succeeds(self):
+        """`jarsigner -verify` accepts the signed delta — the real tool agrees the v1
+        signature is valid over every entry."""
+        res = subprocess.run(
+            ["jarsigner", "-verify", "-keystore", str(self.keystore),
+             "-storetype", "PKCS12", "-storepass", STOREPASS, str(self.out)],
+            capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0,
+                         f"jarsigner -verify failed:\n{res.stdout}\n{res.stderr}")
+        self.assertIn("jar verified", res.stdout)
 
     def test_signed_zip_is_still_a_readable_zip(self):
-        # The HARMSIG1 trailer sits after the archive end, so unzip still reads it.
+        # A clean jar-signed archive: unzip/ZipFile read it with no warnings and every
+        # entry's CRC checks out.
         with zipfile.ZipFile(self.out) as z:
             self.assertIsNone(z.testzip())
 
@@ -252,11 +342,17 @@ class TestHonesty(unittest.TestCase):
         # It must say it was never flashed/booted on hardware, not claim testing.
         self.assertIn("never flashed or booted on a phone", body)
 
-    def test_uses_repo_harmony_key_not_a_new_one(self):
-        # The script must reuse the repo's Harmony key / signer, not invent a key.
+    def test_delta_jar_signed_with_aosp_test_key_no_new_key(self):
+        # The delta is JAR-signed (v1) with the SAME AOSP test key as the full zip,
+        # via jarsigner — NOT a freshly minted key, and NOT the old HARMSIG1 trailer
+        # that the owner's recovery rejected as "updater script corrupt".
         body = SCRIPT.read_text()
-        self.assertIn("harmony_signing_key.pem", body)
-        self.assertIn("sign-package.sh", body)
+        self.assertIn("jar_sign", body)
+        self.assertIn("jarsigner", body)
+        self.assertIn("assert_clean_zip", body)
+        self.assertIn("AOSP test key", body)
+        # The script receives the keystore (it does not generate its own key).
+        self.assertIn("--keystore", body)
 
 
 if __name__ == "__main__":

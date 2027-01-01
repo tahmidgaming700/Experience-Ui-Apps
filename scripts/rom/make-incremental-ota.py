@@ -472,6 +472,40 @@ def fill(template: str, subs: dict) -> str:
     return out
 
 
+def jar_sign(unsigned: str, out: str, keystore: str, storepass: str,
+             alias: str, jarsigner: str = "jarsigner") -> None:
+    """Jar-sign (v1/JAR) the delta zip with the AOSP test key, EXACTLY as the full flashable
+    zip is signed (scripts/gsi/make-flashable-zip.py). The signature lives inside META-INF
+    (<alias>.SF/<alias>.RSA), leaving a clean archive with no trailing bytes -- so the recovery
+    parses and installs the delta through the same path it already accepts for the full zip.
+    (The old HARMSIG1 trailer appended 272 bytes AFTER the zip's end, which the owner's recovery
+    rejected as "updater script corrupt".)"""
+    shutil.copyfile(unsigned, out)
+    subprocess.run([jarsigner, "-keystore", keystore, "-storetype", "PKCS12",
+                    "-storepass", storepass, "-sigalg", "SHA256withRSA", "-digestalg", "SHA-256",
+                    out, alias], check=True)
+    subprocess.run([jarsigner, "-verify", "-keystore", keystore, "-storetype", "PKCS12",
+                    "-storepass", storepass, out], check=True, stdout=subprocess.DEVNULL)
+
+
+def assert_clean_zip(path: str) -> None:
+    """The signed delta must be a clean archive: NO bytes after the end-of-central-directory
+    record (the HARMSIG1-trailer bug that broke installation) and a v1 jar signature present."""
+    data = open(path, "rb").read()
+    i = data.rfind(b"PK\x05\x06")
+    if i < 0:
+        raise SystemExit("FATAL: no end-of-central-directory -- not a valid zip")
+    comment_len = int.from_bytes(data[i + 20:i + 22], "little")
+    end = i + 22 + comment_len
+    if end != len(data):
+        raise SystemExit(f"FATAL: {len(data) - end} trailing bytes after the zip -- the recovery "
+                         "would reject this as 'updater script corrupt'")
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+    if not any(n.startswith("META-INF/") and n.endswith((".RSA", ".EC", ".DSA")) for n in names):
+        raise SystemExit("FATAL: no META-INF jar signature in the delta zip")
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -485,13 +519,17 @@ def main():
                     help="by-name block path for system on jkm-lx2 "
                          f"(default {DEFAULT_PARTITION})")
     ap.add_argument("--out", required=True, help="output signed delta zip")
-    ap.add_argument("--key", default=DEFAULT_KEY,
-                    help="Harmony signing key (default the repo dev/test key)")
+    ap.add_argument("--keystore", required=True,
+                    help="PKCS12 keystore for jar-signing -- the SAME AOSP test key the full zip "
+                         "uses, so the delta installs through the path the recovery already accepts")
+    ap.add_argument("--storepass", default="android", help="keystore password (default android)")
+    ap.add_argument("--alias", default="testkey", help="key alias (default testkey)")
+    ap.add_argument("--jarsigner", default="jarsigner", help="jarsigner binary (default jarsigner)")
     ap.add_argument("--name", default="ExperienceIncrementalUpdate",
                     help="base name used in ui_print / README")
     a = ap.parse_args()
 
-    for p in (a.from_img, a.to_img, a.key, a.bspatch_bin):
+    for p in (a.from_img, a.to_img, a.bspatch_bin, a.keystore):
         if not os.path.isfile(p):
             raise SystemExit(f"not found: {p}")
 
@@ -534,7 +572,7 @@ def main():
         "bsdiff_backend": backend,
         "applier": "bin/bspatch", "applier_arch": "aarch64-static",
         "applier_sha256": sha256_file(a.bspatch_bin),
-        "signed_with": "Harmony RSA-2048 PKCS#1v1.5+SHA-256 (HARMSIG1 trailer)",
+        "signed_with": "AOSP test key (jarsigner v1/JAR signature) -- same as the full zip",
         "boot_tested": False,
         "note": "round-trip bspatch(from,patch)==to verified on host; the bundled static "
                 "bin/bspatch applying it in Harmony Recovery on a phone is not boot-tested.",
@@ -557,10 +595,10 @@ def main():
                 z.writestr(bzi, bf.read())
             z.writestr("incremental-info.json", json.dumps(info, indent=2))
             z.writestr("experience-README.txt", readme)
-        harmony_sign(unsigned, a.out, a.key)
+        jar_sign(unsigned, a.out, a.keystore, a.storepass, a.alias, a.jarsigner)
 
-    if not harmony_verify(a.out):
-        raise SystemExit("FATAL: Harmony signature did not verify after signing")
+    # Structural guard: clean jar-signed zip, no trailing bytes (the HARMSIG1-trailer bug).
+    assert_clean_zip(a.out)
 
     out_json = {
         "from_sha": from_sha,
