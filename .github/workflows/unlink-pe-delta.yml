@@ -1,0 +1,73 @@
+# Remove the "incremental" (delta) field from pixel-experience-jkm-lx2.json entries so the
+# Experience Updater offers the FULL zip instead of the incremental delta. Use when a published
+# delta does not install (e.g. the self-contained installer is rejected by the recovery) and the
+# full update should be offered instead. Downloads the live manifest, strips every entry's
+# "incremental" field, and re-uploads (add-only --clobber of that one asset).
+#
+# Runs on a push that changes this file, and on workflow_dispatch. Idempotent: if no entry has an
+# incremental field it does not re-upload. Uses the ota-pixel-experience-jkm-lx2 concurrency group
+# so it never races a ROM publish. The full zips remain the offered update; nothing is boot-tested.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/unlink-pe-delta.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ota-pixel-experience-jkm-lx2
+  cancel-in-progress: false
+
+jobs:
+  unlink:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Strip the incremental field and re-upload the manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/ota"
+          curl -fsSL "$base/pixel-experience-jkm-lx2.json" -o man.json
+          removed=$(python3 - <<'PY'
+          import json
+          d = json.load(open("man.json"))
+          removed = 0
+          for builds in d.get("channels", {}).values():
+              for e in builds:
+                  if "incremental" in e:
+                      del e["incremental"]
+                      removed += 1
+          assert any(d.get("channels", {}).get(c) for c in ("stable", "beta")), "refusing to leave an empty manifest"
+          if removed:
+              json.dump(d, open("pixel-experience-jkm-lx2.json", "w"), indent=2)
+          print(removed)
+          PY
+          )
+          echo "incremental fields removed: $removed"
+          if [ "$removed" -gt 0 ]; then
+            python3 -c "import json;d=json.load(open('pixel-experience-jkm-lx2.json'));assert d.get('schema_version');assert not any('incremental' in e for c in d['channels'].values() for e in c)"
+            gh release upload ota pixel-experience-jkm-lx2.json --clobber -R "$GITHUB_REPOSITORY"
+            echo "re-uploaded pixel-experience-jkm-lx2.json (full zip offered, no delta)"
+          else
+            echo "no incremental field present; manifest unchanged"
+          fi
+
+      - name: Verify the live manifest offers the full zip, not a delta
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 12); do
+            curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/ota/pixel-experience-jkm-lx2.json?cb=$i$RANDOM" -o live.json || { sleep 10; continue; }
+            if python3 -c "import json;d=json.load(open('live.json'));assert not any('incremental' in e for c in d['channels'].values() for e in c)"; then
+              python3 -c "import json;d=json.load(open('live.json'));[print('offers FULL:',e.get('version'),e.get('url','').split('/')[-1],e.get('size')) for c in d['channels'].values() for e in c if e.get('sdk')==33]"
+              echo "delta unlinked; full zip offered"; exit 0
+            fi
+            echo "attempt $i: still cached, waiting..."; sleep 10
+          done
+          echo "::error::the live manifest still carries an incremental entry after retries"; exit 1
