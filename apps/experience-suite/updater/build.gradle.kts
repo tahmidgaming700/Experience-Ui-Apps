@@ -30,6 +30,11 @@ android {
 
 dependencies {
     implementation(project(":core-design"))
+    // The EarthOS OTA core: the reusable update logic (manifest parsing, build selection,
+    // RecoveryPaths/ORS reboot-to-recovery, BetaEnroll, AlturaReleases, the segmented download
+    // engine) the updater used to hold directly. Now shared with :settings via this library, so the
+    // logic lives in one place; the standalone updater app is unchanged (it just depends on it).
+    implementation(project(":updater-core"))
     // Shizuku: run privileged shell commands over binder (root- or ADB-started) when a real su
     // binary can't be exec'd by the app (e.g. phh-su in /data/local/tmp, blocked by SELinux).
     implementation("dev.rikka.shizuku:api:13.1.5")

@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -50,21 +51,17 @@ import androidx.compose.ui.unit.dp
 import com.experience.design.theme.ExperienceMotion
 import com.experience.design.theme.ExperienceShape
 import com.experience.setupwizard.Completion
+import com.experience.setupwizard.R
 import com.experience.setupwizard.SetupViewModel
 import com.experience.setupwizard.model.SetupFlow
 import com.experience.setupwizard.model.SetupPage
-import com.experience.setupwizard.ui.pages.AccessibilityPage
-import com.experience.setupwizard.ui.pages.AccountsPage
-import com.experience.setupwizard.ui.pages.CopyDataPage
-import com.experience.setupwizard.ui.pages.DateTimePage
-import com.experience.setupwizard.ui.pages.DonePage
-import com.experience.setupwizard.ui.pages.GoogleAccountPage
-import com.experience.setupwizard.ui.pages.LanguagePage
-import com.experience.setupwizard.ui.pages.NavigationPage
-import com.experience.setupwizard.ui.pages.PrivacyPage
-import com.experience.setupwizard.ui.pages.RegionPage
+import com.experience.setupwizard.ui.pages.FaceUnlockPage
+import com.experience.setupwizard.ui.pages.FinishPage
+import com.experience.setupwizard.ui.pages.IntelligencePage
+import com.experience.setupwizard.ui.pages.LanguageRegionPage
+import com.experience.setupwizard.ui.pages.NetworkPage
+import com.experience.setupwizard.ui.pages.SecurityPage
 import com.experience.setupwizard.ui.pages.WelcomePage
-import com.experience.setupwizard.ui.pages.WifiPage
 
 @Composable
 fun SetupScreen(vm: SetupViewModel, onFinished: () -> Unit) {
@@ -119,9 +116,9 @@ fun SetupScreen(vm: SetupViewModel, onFinished: () -> Unit) {
     if (c is Completion.Done && c.failures.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("Some settings weren't applied") },
-            text = { Text(c.failures.joinToString("\n") { "• $it" } + "\n\nYou can change them later in Settings.") },
-            confirmButton = { TextButton(onClick = onFinished) { Text("Continue") } },
+            title = { Text(stringResource(R.string.settings_failed_title)) },
+            text = { Text(c.failures.joinToString("\n") { "\u2022 $it" } + stringResource(R.string.settings_failed_suffix)) },
+            confirmButton = { TextButton(onClick = onFinished) { Text(stringResource(R.string.continue_label)) } },
         )
     }
 }
@@ -129,23 +126,19 @@ fun SetupScreen(vm: SetupViewModel, onFinished: () -> Unit) {
 @Composable
 private fun PageContent(page: SetupPage, vm: SetupViewModel) = when (page) {
     SetupPage.WELCOME -> WelcomePage(onStart = vm::next)
-    SetupPage.LANGUAGE -> LanguagePage(vm)
-    SetupPage.REGION -> RegionPage(vm)
-    SetupPage.ACCESSIBILITY -> AccessibilityPage(vm)
-    SetupPage.WIFI -> WifiPage(vm)
-    SetupPage.GOOGLE_ACCOUNT -> GoogleAccountPage(vm)
-    SetupPage.DATE_TIME -> DateTimePage(vm)
-    SetupPage.PRIVACY -> PrivacyPage(vm)
-    SetupPage.COPY_DATA -> CopyDataPage(vm)
-    SetupPage.ACCOUNTS -> AccountsPage(vm)
-    SetupPage.NAVIGATION -> NavigationPage(vm)
-    SetupPage.DONE -> DonePage(vm)
+    SetupPage.LANGUAGE -> LanguageRegionPage(vm)
+    SetupPage.NETWORK -> NetworkPage(vm)
+    SetupPage.SECURITY -> SecurityPage(vm)
+    SetupPage.FACE_UNLOCK -> FaceUnlockPage(vm)
+    SetupPage.INTELLIGENCE -> IntelligencePage(vm)
+    SetupPage.FINISH -> FinishPage(vm)
 }
 
 @Composable
 private fun ProgressHeader(flow: SetupFlow, page: SetupPage) {
     val progress = flow.progress(page)
-    val label = if (page == SetupPage.DONE) "Setup complete" else "Step ${flow.step(page)} of ${flow.stepCount}"
+    val label = if (page == SetupPage.FINISH) stringResource(R.string.setup_complete)
+    else stringResource(R.string.step_of, flow.step(page), flow.stepCount)
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).semantics(mergeDescendants = true) { contentDescription = label }) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.size(6.dp))
@@ -162,20 +155,21 @@ private fun BottomBar(page: SetupPage, vm: SetupViewModel, finishing: Boolean) {
         TextButton(onClick = vm::back, modifier = Modifier.heightIn(min = 48.dp), enabled = !finishing) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("Back")
+            Text(stringResource(R.string.back))
         }
         Spacer(Modifier.weight(1f))
         if (page.skippable) {
-            TextButton(onClick = vm::skip, modifier = Modifier.heightIn(min = 48.dp)) { Text("Skip") }
+            val skipLabel = if (page == SetupPage.INTELLIGENCE) R.string.set_up_later else R.string.skip
+            TextButton(onClick = vm::skip, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(skipLabel)) }
             Spacer(Modifier.width(8.dp))
         }
-        if (page == SetupPage.DONE) {
+        if (page == SetupPage.FINISH) {
             Button(onClick = vm::finish, enabled = !finishing, shape = ExperienceShape.pill, modifier = Modifier.heightIn(min = 56.dp)) {
-                if (finishing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Finish", style = MaterialTheme.typography.titleMedium)
+                if (finishing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.finish), style = MaterialTheme.typography.titleMedium)
             }
         } else {
             Button(onClick = vm::next, shape = ExperienceShape.pill, modifier = Modifier.heightIn(min = 56.dp)) {
-                Text("Next", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.next), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.width(8.dp))
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
             }

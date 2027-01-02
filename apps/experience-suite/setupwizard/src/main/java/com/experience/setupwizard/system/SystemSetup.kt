@@ -21,6 +21,13 @@ class SetupException(message: String, cause: Throwable? = null) : Exception(mess
 interface SystemSetup {
     fun isProvisioned(): Boolean
 
+    /**
+     * True when a secure lock screen (PIN, pattern or password) is set
+     * (KeyguardManager.isDeviceSecure). The Security step reflects this, and Face Unlock
+     * is offered only as a convenience on top of it — the credential stays required.
+     */
+    fun isDeviceSecure(): Boolean
+
     /** Applies the system locale list (LocalePicker.updateLocales). */
     fun applyLocale(locale: Locale): Result<Unit>
 

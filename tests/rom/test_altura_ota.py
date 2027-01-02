@@ -137,7 +137,9 @@ class UpdaterWiring(unittest.TestCase):
         return open(os.path.join(REPO, rel)).read()
 
     def test_reboot_to_recovery_uses_root_not_a_permission(self):
-        rp = self._read("apps/experience-suite/updater/src/main/java/com/experience/updater/logic/RecoveryPaths.kt")
+        # RecoveryPaths moved into the shared :updater-core library (folded into both the standalone
+        # updater and Settings); the standalone app still uses it via that dependency.
+        rp = self._read("apps/experience-suite/updater-core/src/main/java/com/experience/updater/logic/RecoveryPaths.kt")
         self.assertIn("rebootRecoveryScript", rp)
         self.assertIn("reboot recovery", rp)
         self.assertIn("sys.powerctl reboot,recovery", rp)
@@ -156,7 +158,8 @@ class UpdaterWiring(unittest.TestCase):
         self.assertIn("Local update", screen)
         self.assertIn("Reboot to recovery", screen)
         self.assertIn("AlturaEdition", screen)
-        altura = self._read("apps/experience-suite/updater/src/main/java/com/experience/updater/logic/AlturaReleases.kt")
+        # AlturaReleases moved into the shared :updater-core library.
+        altura = self._read("apps/experience-suite/updater-core/src/main/java/com/experience/updater/logic/AlturaReleases.kt")
         self.assertIn("altura-mobile-jkm-lx2.json", altura)
         self.assertIn("Plasma Mobile", altura)
 

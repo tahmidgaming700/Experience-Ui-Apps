@@ -7,6 +7,7 @@ import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.Keyboard
@@ -97,6 +98,7 @@ fun SystemPage(onBack: (() -> Unit)?, onOpen: (Page) -> Unit) {
         }
         Group("Software") {
             row { i, n -> GroupedRow("System updates", i, n, summary = "EarthOS updates", icon = Icons.Outlined.SystemUpdate, onClick = { onOpen(Page.UPDATES) }) }
+            row { i, n -> GroupedRow("EarthOS Update", i, n, summary = "Check, download and install updates", icon = Icons.Outlined.CloudDownload, onClick = { onOpen(Page.EARTHOS_UPDATE) }) }
             if (devEnabled.value) link(context, "Developer options", null, Icons.Outlined.Code, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
             link(context, "Reset options", "Reset network, app preferences, or erase all data", Icons.Outlined.RestartAlt,
                 Intent().setComponent(ComponentName("com.android.settings", "com.android.settings.Settings\$ResetDashboardActivity")),

@@ -56,3 +56,12 @@ experienceTvApps.filter { file(it).isDirectory }.forEach { include(":$it") }
 // boot_tested=false; convenience-grade, the PIN/pattern stays the real credential and fallback.
 val experienceStandaloneApps = listOf("updater", "desktopkit", "desktopos", "intelligence", "faceunlock")
 experienceStandaloneApps.filter { file(it).isDirectory }.forEach { include(":$it") }
+
+// Shared library modules (folded into whichever APK depends on them; never an app on their own, so
+// NOT in experienceApps / experienceStandaloneApps and never collected by collect-app-prebuilts.sh).
+// :updater-core is the EarthOS OTA core — the reusable update logic (manifest parsing, build
+// selection, RecoveryPaths/ORS reboot-to-recovery, BetaEnroll, AlturaReleases, the segmented
+// download engine) shared by the standalone :updater app AND :settings, so Settings can offer the
+// same "EarthOS Update" flow without duplicating the updater's logic.
+val experienceLibraries = listOf("updater-core")
+experienceLibraries.filter { file(it).isDirectory }.forEach { include(":$it") }

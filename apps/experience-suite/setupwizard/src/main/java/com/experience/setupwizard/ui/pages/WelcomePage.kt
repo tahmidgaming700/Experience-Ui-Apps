@@ -5,17 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.telecom.TelecomManager
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,21 +27,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.experience.design.system.SystemInfo
 import com.experience.design.theme.ExperienceShape
+import com.experience.setupwizard.R
+import com.experience.setupwizard.ui.EarthSpark
 import com.experience.setupwizard.ui.tryStart
 
 /**
@@ -67,11 +59,11 @@ fun emergencyDialerIntent(context: Context): Intent? {
         ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
 }
 
+/** First screen: the EarthOS Intelligence spark, the EarthOS wordmark and a Start button. */
 @Composable
 fun WelcomePage(onStart: () -> Unit) {
     val context = LocalContext.current
     val emergency = remember { emergencyDialerIntent(context) }
-    val version = if (SystemInfo.isExperienceUi) SystemInfo.experienceDisplayVersion else "Android ${SystemInfo.androidVersion}"
 
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -82,23 +74,30 @@ fun WelcomePage(onStart: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            // Branded welcome clip; falls back to the animated mark + title if it can't play.
-            WelcomeVideo(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 560.dp)
-                    .aspectRatio(16f / 9f),
-                fallback = { WelcomeHero(version) },
+            EarthSpark(size = 132.dp)
+            Spacer(Modifier.height(28.dp))
+            Text(stringResource(R.string.welcome_to), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                stringResource(R.string.brand_earthos),
+                style = MaterialTheme.typography.displaySmall.copy(fontSize = 44.sp, fontWeight = FontWeight.SemiBold),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() },
             )
-            Spacer(Modifier.height(20.dp))
-            Text(version, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(10.dp))
+            Text(
+                stringResource(R.string.welcome_tagline),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 360.dp),
+            )
+            Spacer(Modifier.height(36.dp))
             Button(
                 onClick = onStart,
                 shape = ExperienceShape.pill,
                 modifier = Modifier.widthIn(min = 200.dp).heightIn(min = 64.dp),
             ) {
-                Text("Start", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.start), style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.size(8.dp))
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
             }
@@ -107,34 +106,10 @@ fun WelcomePage(onStart: () -> Unit) {
                 OutlinedButton(onClick = { context.tryStart(emergency) }, shape = ExperienceShape.pill, modifier = Modifier.heightIn(min = 48.dp)) {
                     Icon(Icons.Filled.LocalHospital, contentDescription = null)
                     Spacer(Modifier.size(8.dp))
-                    Text("Emergency call")
+                    Text(stringResource(R.string.emergency_call))
                 }
             }
             Spacer(Modifier.fillMaxWidth().height(16.dp))
-        }
-    }
-}
-
-/** Fallback hero shown when the welcome video can't play: drifting tonal blobs + title. */
-@Composable
-private fun WelcomeHero(version: String) {
-    val primary = MaterialTheme.colorScheme.primaryContainer
-    val tertiary = MaterialTheme.colorScheme.tertiaryContainer
-    val transition = rememberInfiniteTransition(label = "welcome")
-    val drift by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(9000), RepeatMode.Reverse), label = "drift")
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawCircle(Brush.radialGradient(listOf(primary, primary.copy(alpha = 0f)), center = Offset(size.width * (0.2f + 0.2f * drift), size.height * 0.3f), radius = size.minDimension * 0.7f), radius = size.minDimension * 0.7f, center = Offset(size.width * (0.2f + 0.2f * drift), size.height * 0.3f))
-            drawCircle(Brush.radialGradient(listOf(tertiary, tertiary.copy(alpha = 0f)), center = Offset(size.width * (0.85f - 0.2f * drift), size.height * 0.7f), radius = size.minDimension * 0.6f), radius = size.minDimension * 0.6f, center = Offset(size.width * (0.85f - 0.2f * drift), size.height * 0.7f))
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Welcome to", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                "EarthOS",
-                style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp, fontWeight = FontWeight.SemiBold),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() },
-            )
         }
     }
 }

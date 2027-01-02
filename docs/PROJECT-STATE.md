@@ -117,6 +117,26 @@
   — custom splash, color scheme, restyled UI, OrangeFox-style presentation on the TWRP base,
   keeping ORS + the Harmony signed lockdown. No third-party trademarked assets.
 
+## EarthOS Update folded into Settings (shared `:updater-core`)
+- New **library** module `apps/experience-suite/updater-core` (namespace `com.experience.updater.core`)
+  holds the reusable OTA core: `logic/` (Manifests/Model/Selection/RecoveryPaths/BetaEnroll/
+  AlturaReleases/OsLane/InstallSteps/DeviceGate/InstallRecords) + `download/Segmenter.kt` (segmented
+  multi-connection engine), moved out of `:updater` (packages kept `com.experience.updater.logic` /
+  `.download`, so the app's imports/tests are unchanged). Both `:updater` and `:settings` depend on it.
+  It is a library, NOT in `experienceApps`/`experienceStandaloneApps` (separate `experienceLibraries`
+  include), so ROM app collection ignores it.
+- Settings now has **System › EarthOS Update** (`com.experience.settings.earthos.EarthOsUpdate` +
+  `ui/pages/EarthOsUpdatePage.kt`): same flow as the standalone updater — reads
+  `pixel-experience-jkm-lx2.json` via the shared core, segmented download + SHA-256 verify,
+  reboot-to-recovery via `RecoveryPaths` + Settings' phh-su `Root`. Offers the full zip (delta still
+  unlinked in the manifest). The old schema-1 GSI "System updates" page is kept alongside.
+- **Standalone updater untouched**: still an app (`com.experience.updater`, versionName 1.8.4,
+  versionCode 13), still in `experienceStandaloneApps`, still built by `experience-updater-release.yml`;
+  it only gained `implementation(project(":updater-core"))`. pe13/pe-pure `UPDATER_TAG` embedding is
+  unaffected. Removing the standalone app from the EarthOS image is a later ROM-build decision.
+- Docs: `docs/apps/earthos-settings-update.md`. Tests: `tests/androui/test_settings_earthos_update.py`
+  (structure); `tests/rom/test_altura_ota.py` updated to the new `:updater-core` paths. boot_tested=false.
+
 ## Build & test
 - Full suite: `python3 -m pytest tests/ -q`.
 - Dispatch pe13-su: workflow `jkm-lx2-personal-pe13.yml`, inputs `su=true publish=true`.

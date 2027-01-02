@@ -2,7 +2,8 @@
 """Add or replace one build in the Pixel Experience OTA manifest of the JKM-LX2 (schema 2).
 
 The manifest, pixel-experience-jkm-lx2.json on the permanent `ota` release, is read by the
-standalone Experience Updater app (apps/experience-suite/updater, Manifests.kt). Unlike the
+shared OTA core (apps/experience-suite/updater-core, logic/Manifests.kt), used by BOTH the
+standalone Experience Updater app and EarthOS Settings' EarthOS Update section. Unlike the
 Experience UI manifests (schema 1, one build per channel, make-ota-manifest.py) it lists a
 SEQUENCE of builds per channel, so one file can carry Pixel Experience 12.1, 13, ... and each
 build says which Android versions (API levels) it installs from:

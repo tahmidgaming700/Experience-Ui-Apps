@@ -28,6 +28,7 @@ fun PageContent(page: Page, onBack: (() -> Unit)?, onOpen: (Page) -> Unit) {
         Page.LOCATION -> LocationPage(onBack)
         Page.SYSTEM -> SystemPage(onBack, onOpen)
         Page.UPDATES -> UpdatesPage(onBack)
+        Page.EARTHOS_UPDATE -> EarthOsUpdatePage(onBack)
         Page.ABOUT -> AboutPage(onBack)
     }
 }

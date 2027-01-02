@@ -16,6 +16,9 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 SUITE = os.path.join(REPO, "apps", "experience-suite")
 APP = os.path.join(SUITE, "updater")
 SRC = os.path.join(APP, "src", "main", "java", "com", "experience", "updater")
+# The reusable OTA logic (logic/) moved into the shared :updater-core library; the standalone
+# updater app uses it via that dependency.
+CORE_SRC = os.path.join(SUITE, "updater-core", "src", "main", "java", "com", "experience", "updater")
 CONFIG = os.path.join(REPO, "desktop-os")
 sys.path.insert(0, os.path.join(REPO, "scripts", "desktopos"))
 import version as product_version  # noqa: E402
@@ -108,7 +111,7 @@ class UpdaterInDesktopOs(unittest.TestCase):
         self.assertIn("if (desktop != null) DesktopContent(desktop) else PhoneContent()", main)
         model = read(SRC, "UpdaterModel.kt")
         self.assertIn("if (DeviceInfo.desktop != null) return", model)
-        gate = read(SRC, "logic", "DeviceGate.kt")
+        gate = read(CORE_SRC, "logic", "DeviceGate.kt")
         self.assertIn("props[DESKTOP_VERSION_KEY]", gate)
 
     def test_boot_test_requires_the_updater(self):

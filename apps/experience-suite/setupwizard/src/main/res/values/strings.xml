@@ -1,5 +1,86 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">EarthOS Setup Wizard</string>
+    <string name="app_name">EarthOS Setup</string>
     <string name="setup_preview_label">Setup preview</string>
+
+    <!-- Branding -->
+    <string name="brand_earthos">EarthOS</string>
+    <string name="welcome_to">Welcome to</string>
+    <string name="welcome_tagline">Your phone, reimagined with EarthOS Intelligence.</string>
+
+    <!-- Navigation / chrome -->
+    <string name="start">Start</string>
+    <string name="back">Back</string>
+    <string name="next">Next</string>
+    <string name="skip">Skip</string>
+    <string name="finish">Finish</string>
+    <string name="set_up_later">Set up later</string>
+    <string name="emergency_call">Emergency call</string>
+    <string name="clear_search">Clear search</string>
+    <string name="step_of">Step %1$d of %2$d</string>
+    <string name="setup_complete">Setup complete</string>
+
+    <!-- Language &amp; region -->
+    <string name="language_title">Language &amp; region</string>
+    <string name="language_desc">EarthOS and your apps will use this language and these regional formats.</string>
+    <string name="search_languages">Search languages</string>
+    <string name="search_regions">Search regions</string>
+    <string name="show_all_regions">Show all regions</string>
+    <string name="region_section">Region</string>
+
+    <!-- Wi-Fi / network -->
+    <string name="network_title">Connect to Wi\u2011Fi</string>
+    <string name="network_desc">Join a network to finish setting up and to receive EarthOS updates.</string>
+    <string name="network_online">Connected</string>
+    <string name="network_no_internet">Connected, but no internet</string>
+    <string name="network_offline">Not connected</string>
+    <string name="open_wifi_settings">Open Wi\u2011Fi settings</string>
+    <string name="network_note">You can also connect later. Some steps work better online.</string>
+
+    <!-- Security -->
+    <string name="security_title">Protect your phone</string>
+    <string name="security_desc">Set a PIN, pattern or password. This is the real key to your phone — Face Unlock is only a convenience on top of it.</string>
+    <string name="security_set">Screen lock is set</string>
+    <string name="security_not_set">No screen lock yet</string>
+    <string name="set_screen_lock">Set screen lock</string>
+    <string name="change_screen_lock">Change screen lock</string>
+
+    <!-- Face Unlock -->
+    <string name="face_title">Face Unlock</string>
+    <string name="face_desc">Look at your phone to unlock it. EarthOS uses the front camera — the fingerprint sensor isn\'t available on this device.</string>
+    <string name="face_how_title">Look\u2011to\u2011unlock</string>
+    <string name="face_how_desc">When the screen turns on while your phone is locked, EarthOS glances through the front camera and unlocks if it recognises you.</string>
+    <string name="face_honest_note">Convenience\u2011grade: a photo can sometimes fool a camera, so your PIN or pattern stays required and is always the fallback. Matching happens on\u2011device; your face never leaves the phone.</string>
+    <string name="face_enroll">Set up Face Unlock</string>
+    <string name="face_enrolled_toast">Face Unlock enrolment opened. Finish it in the Face Unlock app.</string>
+    <string name="face_enrolled_status">Enrolment started in the Face Unlock app.</string>
+    <string name="face_unavailable">Face Unlock isn\'t installed. You can add it later in Settings.</string>
+
+    <!-- EarthOS Intelligence -->
+    <string name="intelligence_title">EarthOS Intelligence</string>
+    <string name="intelligence_desc">Your built\u2011in assistant, powered by Claude. Ask questions, draft messages and get things done in plain language.</string>
+    <string name="intelligence_point_private">Runs on your own Anthropic API key — no EarthOS account, no telemetry.</string>
+    <string name="intelligence_point_ready">Available across EarthOS once you add a key.</string>
+    <string name="intelligence_add_key">Add API key</string>
+    <string name="intelligence_opened_toast">EarthOS Intelligence onboarding opened.</string>
+    <string name="intelligence_opened_status">Onboarding started.</string>
+    <string name="intelligence_unavailable">EarthOS Intelligence isn\'t installed. You can add it later in Settings.</string>
+
+    <!-- Finish -->
+    <string name="finish_title">You\'re all set</string>
+    <string name="finish_desc">Everything below can be changed later in Settings.</string>
+    <string name="summary_language">Language</string>
+    <string name="summary_network">Network</string>
+    <string name="summary_screen_lock">Screen lock</string>
+    <string name="summary_face_unlock">Face Unlock</string>
+    <string name="summary_intelligence">EarthOS Intelligence</string>
+    <string name="value_set_up">Set up</string>
+    <string name="value_not_set">Not set</string>
+    <string name="value_skipped">Not set up</string>
+    <string name="finish_cta">Tap Finish to start using EarthOS.</string>
+
+    <!-- Completion errors -->
+    <string name="settings_failed_title">Some settings weren\'t applied</string>
+    <string name="settings_failed_suffix">\n\nYou can change them later in Settings.</string>
+    <string name="continue_label">Continue</string>
 </resources>

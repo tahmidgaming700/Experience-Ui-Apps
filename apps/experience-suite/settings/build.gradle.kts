@@ -11,6 +11,10 @@ android {
 
 dependencies {
     implementation(project(":core-design"))
+    // The EarthOS OTA core, shared with the standalone :updater app: Settings' "EarthOS Update"
+    // section (com.experience.settings.earthos) drives the same check / segmented download / verify
+    // / reboot-to-recovery flow through this library instead of duplicating the updater's logic.
+    implementation(project(":updater-core"))
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)

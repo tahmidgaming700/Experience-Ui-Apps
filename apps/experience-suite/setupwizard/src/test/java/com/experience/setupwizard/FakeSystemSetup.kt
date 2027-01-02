@@ -18,6 +18,7 @@ class FakeSystemSetup(
     var network: NetworkStatus = NetworkStatus.ONLINE,
     var visibleGoogleAccounts: List<String> = emptyList(),
     var gsfId: GsfId = GsfId.Unavailable,
+    var deviceSecure: Boolean = false,
 ) : SystemSetup {
     /** The pending Google sign-in callback, completed by the test. */
     var pendingSignIn: ((GoogleSignIn) -> Unit)? = null
@@ -31,6 +32,7 @@ class FakeSystemSetup(
     }
 
     override fun isProvisioned() = provisioned
+    override fun isDeviceSecure() = deviceSecure
     override fun applyLocale(locale: Locale) = op("locale") { appliedLocale = locale }
     override fun fontScale() = 1f
     override fun setFontScale(scale: Float) = op("font")

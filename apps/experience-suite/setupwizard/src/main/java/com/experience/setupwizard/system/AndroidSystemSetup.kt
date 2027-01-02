@@ -6,6 +6,7 @@ import android.accounts.OperationCanceledException
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlarmManager
+import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
@@ -64,6 +65,9 @@ class AndroidSystemSetup(context: Context) : SystemSetup {
     override fun isProvisioned(): Boolean =
         Settings.Global.getInt(cr, Settings.Global.DEVICE_PROVISIONED, 0) == 1 &&
             Settings.Secure.getInt(cr, USER_SETUP_COMPLETE, 0) == 1
+
+    override fun isDeviceSecure(): Boolean =
+        runCatching { context.getSystemService(KeyguardManager::class.java).isDeviceSecure }.getOrDefault(false)
 
     // --- Language -------------------------------------------------------------------
 

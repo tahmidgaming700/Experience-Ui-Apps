@@ -18,6 +18,7 @@ enum class Page(val title: String, val summary: String, val tvSummary: String? =
     LOCATION("Location", "Location access"),
     SYSTEM("System", "Languages, date & time, navigation, reset"),
     UPDATES("System updates", "Check for EarthOS updates"),
+    EARTHOS_UPDATE("EarthOS Update", "Download and install EarthOS updates, folded in from the updater"),
     ABOUT("About EarthOS", "Version, build, device");
 }
 
@@ -81,6 +82,7 @@ object SettingsSearch {
         e("Developer options", Page.SYSTEM, "adb", "usb debugging")
         e("Reset options", Page.SYSTEM, "factory reset", "erase")
         e("Check for update", Page.UPDATES, "ota", "upgrade", "firmware")
+        e("EarthOS Update", Page.EARTHOS_UPDATE, "pixel experience", "install update", "download update", "recovery", "flash")
         e("Build number", Page.ABOUT, "version")
         e("Android version", Page.ABOUT)
         e("Kernel version", Page.ABOUT)
