@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="experience_window_background">#FF121318</color>
+    <!-- Altura altitude neutrals: deep navy-black (never pure black). -->
+    <color name="experience_window_background">#FF0D1220</color>
     <bool name="experience_light_bars">false</bool>
 </resources>

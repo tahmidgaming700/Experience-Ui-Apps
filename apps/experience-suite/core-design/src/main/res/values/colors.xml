@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="experience_window_background">#FFFBF8FF</color>
+    <!-- Altura altitude neutrals (docs/design/altura-design.md): warm paper. -->
+    <color name="experience_window_background">#FFFBF7F0</color>
     <color name="experience_brand_seed">#FF4355B9</color>
+    <!-- Altura brand accents, matching the EarthOS 1.1 system-accent overlays. -->
+    <color name="altura_spark_orange">#FFFF6A00</color>
+    <color name="altura_deep_indigo">#FF7E56E8</color>
+    <color name="altura_teal">#FF2ACBBE</color>
     <bool name="experience_light_bars">true</bool>
 </resources>

@@ -3,10 +3,11 @@
 Structural checks (no root / no network / no image build), in the spirit of test_pe_su.py: the
 EarthOS workflow takes the SAME SHA-pinned Pixel Experience 13 slim GSI base at its LOWEST security
 patch (unchanged) and rebuilds it as EROFS with phh-su, the EarthOS Intelligence spark boot
-animation and the FOUR EarthOS app APKs (settings, setupwizard as priv-app, intelligence,
-faceunlock) added via make-erofs-system.py --add-manifest; it signs a flashable zip with the AOSP
-test key and offers the build as the Android-13 entry in pixel-experience-jkm-lx2.json. The heavy
-image build runs only in CI (it needs the upstream PE base). boot_tested stays false.
+animation and — since EarthOS 1.2 — the ENTIRE seventeen-app EarthOS suite added via
+make-erofs-system.py --add-manifest (priv-app only where an app's own manifest needs it); it signs
+a flashable zip with the AOSP test key and offers the build as the Android-13 entry in
+pixel-experience-jkm-lx2.json. The full-suite/placement/deep-layer specifics live in
+test_earthos_suite.py. boot_tested stays false.
 
 Run: python3 -m pytest tests/rom/test_earthos_rom.py -q
 """
@@ -37,13 +38,45 @@ def read(p):
 
 SRC = read(WF)
 
-# The four EarthOS apps and where each must land.
+# The seventeen EarthOS suite apps and where each must land (EarthOS 1.2; priv-app ONLY where the
+# app's own AndroidManifest requests privileged/signature permissions that need it).
 APPS = {
+    "launcher": ("com.experience.launcher", "ExperienceLauncher", "priv-app"),
     "settings": ("com.experience.settings", "ExperienceSettings", "app"),
     "setupwizard": ("com.experience.setupwizard", "ExperienceSetupWizard", "priv-app"),
+    "dialer": ("com.experience.dialer", "ExperienceDialer", "priv-app"),
+    "messages": ("com.experience.messages", "ExperienceMessages", "app"),
+    "contacts": ("com.experience.contacts", "ExperienceContacts", "app"),
+    "notes": ("com.experience.notes", "ExperienceNotes", "app"),
+    "clock": ("com.experience.clock", "ExperienceClock", "app"),
+    "calendar": ("com.experience.calendar", "ExperienceCalendar", "app"),
+    "calculator": ("com.experience.calculator", "ExperienceCalculator", "app"),
+    "files": ("com.experience.files", "ExperienceFiles", "app"),
+    "gallery": ("com.experience.gallery", "ExperienceGallery", "app"),
+    "camera": ("com.experience.camera", "ExperienceCamera", "app"),
+    "converter": ("com.experience.converter", "ExperienceConverter", "app"),
+    "desktop": ("com.experience.desktop", "ExperienceDesktop", "app"),
     "intelligence": ("com.experience.intelligence", "ExperienceIntelligence", "app"),
     "faceunlock": ("com.experience.faceunlock", "ExperienceFaceUnlock", "app"),
 }
+
+
+def workflow_app_table(src=None):
+    """Parse the APPTABLE heredoc of the staging step: {module: (app_id, soong, partition)}.
+    (In the raw YAML the heredoc body and its terminator carry the block indentation; the shell
+    sees them dedented, so match the terminator as a whitespace-only-prefixed line.)"""
+    import re as _re
+    src = src or SRC
+    start = src.index("<<'APPTABLE'") + len("<<'APPTABLE'")
+    m_end = _re.search(r"\n\s*APPTABLE\s*\n", src[start:])
+    block = src[start:start + m_end.start()]
+    table = {}
+    for line in block.strip().splitlines():
+        parts = line.split()
+        if len(parts) == 4:
+            mod, soong, app_id, part = parts
+            table[mod] = (app_id, soong, part)
+    return table
 
 
 class WorkflowExists(unittest.TestCase):
@@ -88,30 +121,34 @@ class SamePinnedBaseLowestPatch(unittest.TestCase):
 
 
 class EmbedsAppsPhhSuBootAnim(unittest.TestCase):
-    def test_four_apps_built_with_gradle_assemble_release(self):
+    def test_all_seventeen_apps_built_with_gradle_assemble_release(self):
         for m in APPS:
             self.assertIn(f":{m}:assembleRelease", SRC, f"{m}: not built with gradle assembleRelease")
 
-    def test_four_apps_signed_with_apksigner(self):
+    def test_apps_signed_with_apksigner(self):
         # Signed with the AOSP test key (zipalign + apksigner), the read-only /system app case.
         self.assertIn("apksigner", SRC, "apps not signed with apksigner")
         self.assertIn("zipalign", SRC, "apps not zipaligned before signing")
         self.assertIn("testkey.pk8", SRC, "AOSP test key not used to sign the apps")
 
     def test_each_app_added_via_make_add_manifest(self):
+        self.assertIn("scripts/gsi/updater-app/make-add-manifest.py", SRC,
+                      "make-add-manifest.py not used")
+        table = workflow_app_table()
         for m, (app_id, soong, partition) in APPS.items():
-            self.assertIn(f"--app-id {app_id}", SRC, f"{m}: add-manifest not invoked with its app id")
-            self.assertIn(f"{soong}.apk", SRC, f"{m}: signed APK {soong}.apk not embedded")
-            self.assertIn("scripts/gsi/updater-app/make-add-manifest.py", SRC,
-                          f"{m}: make-add-manifest.py not used")
+            self.assertIn(m, table, f"{m}: missing from the workflow's APPTABLE")
+            self.assertEqual(table[m], (app_id, soong, partition), m)
+        self.assertEqual(set(table), set(APPS), "APPTABLE lists an unexpected module")
+        # the add-manifest loop really consumes the table with --priv-app only for priv-app rows
+        self.assertIn('[[ "$part" == priv-app ]] && pa=(--priv-app)', SRC)
+        self.assertIn('--app-name "$soong" --app-id "$app_id" "${pa[@]}"', SRC)
 
-    def test_setupwizard_is_privileged(self):
-        # The setup wizard is a privileged app (/system/priv-app); the others are /system/app.
-        self.assertRegex(SRC, r"com\.experience\.setupwizard --priv-app",
-                         "setup wizard not placed in /system/priv-app")
-        self.assertNotIn("com.experience.settings --priv-app", SRC, "settings wrongly priv-app")
-        self.assertNotIn("com.experience.intelligence --priv-app", SRC, "intelligence wrongly priv-app")
-        self.assertNotIn("com.experience.faceunlock --priv-app", SRC, "faceunlock wrongly priv-app")
+    def test_priv_app_only_where_needed(self):
+        # priv-app ONLY for the apps whose own manifests request privileged/signature permissions
+        # (setupwizard: provisioning; launcher: MODIFY_QUIET_MODE; dialer: CALL_PRIVILEGED et al).
+        table = workflow_app_table()
+        priv = {m for m, (_, _, part) in table.items() if part == "priv-app"}
+        self.assertEqual(priv, {"setupwizard", "launcher", "dialer"}, priv)
 
     def test_phh_su_added(self):
         self.assertIn("--add-manifest scripts/gsi/phh-su/manifest.json", SRC, "phh-su not added")
@@ -214,7 +251,8 @@ HAS_PIL = importlib.util.find_spec("PIL") is not None
 
 
 class BrandingOverlaySources(unittest.TestCase):
-    """The two EarthOS static RROs: sources, targets, and the build script (EarthOS 1.1)."""
+    """The EarthOS static RROs: sources, targets, and the build script (the 1.2 SystemUI
+    overlay is covered by test_earthos_suite.py)."""
 
     def _manifest(self, name):
         import xml.etree.ElementTree as ET
@@ -269,13 +307,13 @@ class BrandingOverlaySources(unittest.TestCase):
                        "drawable-nodpi/default_wallpaper.png", "make-earthos-wallpaper.py",
                        "isStatic", "targetPackage"):
             self.assertIn(needle, sh, needle)
-        # minSdk/targetSdk = the Android 13 base; version = EarthOS 1.1
+        # minSdk/targetSdk = the Android 13 base; version = EarthOS 1.2
         self.assertIn("SDK=33", sh)
-        self.assertIn("VERSION_NAME=1.1", sh)
+        self.assertIn("VERSION_NAME=1.2", sh)
 
 
 class BrandingProps(unittest.TestCase):
-    """make-branding-props.py: the Harmony identity, and only safe keys (EarthOS 1.1)."""
+    """make-branding-props.py: the Harmony identity, and only safe keys (EarthOS 1.2)."""
 
     PROPS_PY = os.path.join(BRANDING, "make-branding-props.py")
 
@@ -303,11 +341,15 @@ class BrandingProps(unittest.TestCase):
         self.assertEqual(p["ro.product.system.model"], "EarthOS One")
         self.assertEqual(p["ro.product.system.name"], "earthos")
         self.assertEqual(p["ro.product.system.device"], "genesis")
-        self.assertEqual(p["ro.build.display.id"], "EarthOS 1.1 (EOS13.202701021234)")
+        self.assertEqual(p["ro.build.display.id"], "EarthOS 1.2 (EOS13.202701021234)")
         self.assertEqual(p["ro.build.flavor"], "earthos-user")
         # the load-bearing namespace (do-not-rename)
         self.assertEqual(p["ro.experience.os"], "EarthOS")
-        self.assertEqual(p["ro.experience.version"], "1.1")
+        self.assertEqual(p["ro.experience.version"], "1.2")
+        # the EarthOS 1.2 default sounds (filenames only, never paths)
+        self.assertEqual(p["ro.config.ringtone"], "Spark.ogg")
+        self.assertEqual(p["ro.config.notification_sound"], "Glint.ogg")
+        self.assertEqual(p["ro.config.alarm_alert"], "Dawnrise.ogg")
 
     def test_forbidden_fields_never_set(self):
         p = self._run("--build-id", "202701021234")
@@ -395,19 +437,19 @@ class WallpaperGenerator(unittest.TestCase):
 
 
 class WorkflowBranding(unittest.TestCase):
-    """EarthOS 1.1 in jkm-lx2-earthos.yml: overlays built and embedded, props set and verified,
+    """EarthOS 1.2 in jkm-lx2-earthos.yml: overlays built and embedded, props set and verified,
     wallpapers shipped, Google debloat deliberate and reported."""
 
     def test_apps_job_builds_the_overlays(self):
         self.assertIn("scripts/rom/earthos-branding/build-overlays.sh", SRC)
-        self.assertIn("--version-name 1.1 --version-code 11", SRC)
+        self.assertIn("--version-name 1.2 --version-code 12", SRC)
 
     def test_build_job_stages_branding(self):
         self.assertIn("make-branding-manifest.py", SRC)
         self.assertIn('--overlay "$APKS/treble-overlay-earthos-framework.apk"', SRC)
         self.assertIn('--overlay "$APKS/treble-overlay-earthos-settingsprovider.apk"', SRC)
         self.assertIn('make-branding-props.py --build-id "$BUILD_ID"', SRC)
-        self.assertIn("--version 1.1", SRC)
+        self.assertIn("--version 1.2", SRC)
         self.assertIn('--add-manifest "$WORK/branding/branding-add.json"', SRC)
 
     def test_props_fed_to_build_and_compare_from_the_same_file(self):
@@ -422,10 +464,10 @@ class WorkflowBranding(unittest.TestCase):
         # expectation: exactly the two declared keys, never loosened to "any".
         self.assertNotIn("unexpected Experience properties", SRC)
         self.assertIn("grep -qx 'ro.experience.os=EarthOS'", SRC)
-        self.assertIn("grep -qx 'ro.experience.version=1.1'", SRC)
+        self.assertIn("grep -qx 'ro.experience.version=1.2'", SRC)
         self.assertIn('[[ "$n" == 2 ]]', SRC)
         self.assertIn("grep -qx 'ro.product.system.manufacturer=Harmony'", SRC)
-        self.assertIn(r"ro\.build\.display\.id=EarthOS 1\.1 (EOS13\.", SRC)
+        self.assertIn(r"ro\.build\.display\.id=EarthOS 1\.2 (EOS13\.", SRC)
 
     def test_google_debloat_filtered_and_reported(self):
         self.assertIn("remove-google-earthos.txt", SRC)
@@ -438,8 +480,9 @@ class WorkflowBranding(unittest.TestCase):
         # the google excludes are added BEFORE EXCLUDES is exported, so compare sees them too
         self.assertLess(SRC.index("remove-google-earthos.txt"), SRC.index('echo "EXCLUDES=${excl[*]}"'))
 
-    def test_display_version_is_1_1_but_manifest_version_stays_earthos(self):
-        self.assertIn("EarthOS 1.1", SRC)
+    def test_display_version_is_1_2_but_manifest_version_stays_earthos(self):
+        self.assertIn("EarthOS 1.2", SRC)
+        self.assertNotIn("EarthOS 1.1 (", SRC, "a stale 1.1 display id survives in the workflow")
         self.assertIn("MANIFEST_VERSION: EarthOS\n", SRC)
 
 
@@ -494,16 +537,16 @@ class CompareAllowsOnlyDeclaredExperienceProps(unittest.TestCase):
 
     def test_declared_keys_allowed_and_verified(self):
         img = self.BASE.replace("brand=google", "brand=Harmony") + \
-            "ro.experience.os=EarthOS\nro.experience.version=1.1\n"
+            "ro.experience.os=EarthOS\nro.experience.version=1.2\n"
         checks = self._compare(self.BASE, img,
                                "--system-prop-add", "ro.product.system.brand=Harmony",
                                "--system-prop-add", "ro.experience.os=EarthOS",
-                               "--system-prop-add", "ro.experience.version=1.1")
+                               "--system-prop-add", "ro.experience.version=1.2")
         exp = next(c for c in checks if c["check"].startswith("no ro.experience.* properties"))
         self.assertTrue(exp["ok"], exp)
         self.assertIn("beyond the --system-prop-add keys", exp["check"])  # narrowed, not dropped
         for kv in ("ro.product.system.brand=Harmony", "ro.experience.os=EarthOS",
-                   "ro.experience.version=1.1"):
+                   "ro.experience.version=1.2"):
             self.assertTrue(next(c for c in checks if c["check"].startswith(kv))["ok"], kv)
         # and the whole build.prop is still byte-compared (base + exactly these lines)
         ident = next(c for c in checks if c["check"].startswith("every kept path identical"))

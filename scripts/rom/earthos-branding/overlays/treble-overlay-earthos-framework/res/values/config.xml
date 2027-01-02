@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- EarthOS 1.2 deep system layer: framework CONFIG resources (every name verified against
+     frameworks/base @ android-13 / lineage-20.0 core/res/res/values/config.xml).
+
+     * config_icon_mask — the system-wide adaptive-icon shape: the Altura design "horizon cut"
+       (our own design language, not Material 3) — asymmetric corners, big top-left/bottom-right
+       (r=34), small top-right/bottom-left (r=14); a 100x100 closed path, same viewport contract
+       as AOSP's default mask.
+     * config_globalActionsList — the power-menu actions and their order. Every item is one of
+       the A13 GlobalActions keys (power, restart, screenshot, lockdown, emergency are all valid
+       members of AOSP's own default list).
+     * config_headlineFontFamily / config_bodyFontFamily (+Medium) — the DeviceDefault text
+       appearances resolve these family names. They point at the NEW families "earthos-sans" /
+       "earthos-sans-medium" that /system/product/etc/fonts_customization.xml registers
+       (make-fonts-manifest.py; OFL Inter variable font in /system/product/fonts). If the
+       customization is ever absent, Typeface.create() falls back to the default font — a missing
+       family name degrades, it cannot crash the boot.
+-->
+<resources>
+    <string name="config_icon_mask" translatable="false">M0,34 A34,34 0 0 1 34,0 L86,0 A14,14 0 0 1 100,14 L100,66 A34,34 0 0 1 66,100 L14,100 A14,14 0 0 1 0,86 Z</string>
+    <string-array translatable="false" name="config_globalActionsList">
+        <item>power</item>
+        <item>restart</item>
+        <item>screenshot</item>
+        <item>lockdown</item>
+        <item>emergency</item>
+    </string-array>
+    <string name="config_headlineFontFamily" translatable="false">earthos-sans</string>
+    <string name="config_headlineFontFamilyMedium" translatable="false">earthos-sans-medium</string>
+    <string name="config_bodyFontFamily" translatable="false">earthos-sans</string>
+    <string name="config_bodyFontFamilyMedium" translatable="false">earthos-sans-medium</string>
+</resources>

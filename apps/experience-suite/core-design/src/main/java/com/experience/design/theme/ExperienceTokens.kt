@@ -15,23 +15,51 @@ import androidx.compose.ui.unit.sp
 import com.experience.design.R
 
 /**
- * One UI-inspired shape scale: large, soft radii; grouped lists read as one rounded
- * glass card with fine separators.
+ * The Altura design language (EarthOS's own — not Material 3): identity constants.
+ * See docs/design/altura-design.md for the full spec (principles, horizon cut,
+ * altitude palette, type ramp).
+ */
+object AlturaDesign {
+    /** User-visible name of the EarthOS design language / theme. */
+    const val NAME = "Altura"
+    /**
+     * The canonical horizon-cut icon-mask path (100x100 viewport): large 34 radius on
+     * the top-left and bottom-right corners, small 14 radius on the other two.
+     */
+    const val ICON_MASK_PATH =
+        "M0,34 A34,34 0 0 1 34,0 L86,0 A14,14 0 0 1 100,14 L100,66 A34,34 0 0 1 66,100 L14,100 A14,14 0 0 1 0,86 Z"
+}
+
+/**
+ * Altura's signature "horizon cut" silhouette: an asymmetric rounded rectangle with a
+ * LARGE radius top-left + bottom-right and a SMALL radius top-right + bottom-left — a
+ * horizon line cutting diagonally through the form.
+ */
+fun horizonCut(large: androidx.compose.ui.unit.Dp, small: androidx.compose.ui.unit.Dp) =
+    RoundedCornerShape(topStart = large, topEnd = small, bottomEnd = large, bottomStart = small)
+
+/**
+ * Altura shape scale: the horizon-cut family (docs/design/altura-design.md).
+ * Grouped lists below keep symmetric outer corners so segments tile as one pane.
  */
 val ExperienceShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(22.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(36.dp),
+    extraSmall = horizonCut(10.dp, 4.dp),
+    small = horizonCut(14.dp, 6.dp),
+    medium = horizonCut(22.dp, 8.dp),
+    large = horizonCut(28.dp, 10.dp),
+    extraLarge = horizonCut(32.dp, 12.dp),
 )
 
 object ExperienceShape {
     val pill = RoundedCornerShape(percent = 50)
-    val hero = RoundedCornerShape(32.dp)
+    val hero = horizonCut(32.dp, 12.dp)
     /** Floating glass bars (dock, bottom bars, drawer chrome). */
-    val bar = RoundedCornerShape(30.dp)
-    val card = RoundedCornerShape(26.dp)
+    val bar = horizonCut(30.dp, 12.dp)
+    val card = horizonCut(28.dp, 10.dp)
+    /** Buttons and medium controls (the Altura button cut). */
+    val button = horizonCut(22.dp, 8.dp)
+    /** Sheets and dialogs. */
+    val sheet = horizonCut(32.dp, 12.dp)
     /** Corner radius of grouped cards. */
     val GROUP_RADIUS = 26.dp
     // A group is one continuous card: only its outer corners are rounded.
@@ -50,9 +78,12 @@ object ExperienceShape {
 }
 
 /**
- * Type: Poppins (OFL; a geometric face in the spirit of One UI's SamsungOne) for
- * display, headline and title roles; the platform sans-serif for body and labels so
- * the system font chosen in EarthOS Settings still applies to running text.
+ * The Altura type ramp (docs/design/altura-design.md): Summit (display), Ridge
+ * (headline), Ledge (title), Plain (body), Marker (label). Poppins (OFL), Altura's
+ * geometric display face, carries Summit/Ridge/Ledge/Marker; Plain (body) uses the
+ * platform sans-serif so the system font chosen in EarthOS Settings still applies to
+ * running text. Body line heights are looser than usual — generous air is an Altura
+ * principle.
  */
 val ExperienceDisplayFamily = FontFamily(
     Font(R.font.poppins_regular, FontWeight.Normal),
@@ -72,9 +103,9 @@ val ExperienceTypography = Typography(
     titleLarge = TextStyle(fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp),
     titleMedium = TextStyle(fontFamily = Display, fontWeight = FontWeight.Medium, fontSize = 17.sp, lineHeight = 24.sp, letterSpacing = 0.1.sp),
     titleSmall = TextStyle(fontFamily = Display, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
-    bodyLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp),
-    bodyMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.2.sp),
-    bodySmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp),
+    bodyLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 26.sp, letterSpacing = 0.15.sp),
+    bodyMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 22.sp, letterSpacing = 0.2.sp),
+    bodySmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 18.sp, letterSpacing = 0.3.sp),
     labelLarge = TextStyle(fontFamily = Display, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
     labelMedium = TextStyle(fontFamily = Display, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp),
     labelSmall = TextStyle(fontFamily = Display, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
@@ -95,8 +126,11 @@ val ExperienceTvTypography = ExperienceTypography.copy(
     labelSmall = ExperienceTypography.labelSmall.copy(fontSize = 14.sp, lineHeight = 18.sp),
 )
 
+/** The Altura type ramp under its own name (same object as [ExperienceTypography]). */
+val AlturaTypography: Typography get() = ExperienceTypography
+
 /**
- * Expressive motion: spring-based physics for spatial (position/size) and effects
+ * Altura motion: spring-based physics for spatial (position/size) and effects
  * (colour/alpha) changes, in fast / default / slow speeds.
  */
 object ExperienceMotion {
@@ -108,7 +142,7 @@ object ExperienceMotion {
     fun <T> slowEffects(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)
 }
 
-/** Spacing scale (4dp grid). */
+/** Altura spacing scale (4dp grid; generous padding is an Altura principle). */
 object Spacing {
     val xs = 4.dp
     val s = 8.dp
@@ -116,6 +150,7 @@ object Spacing {
     val l = 16.dp
     val xl = 24.dp
     val xxl = 32.dp
+    val xxxl = 48.dp
     /** Minimum accessible touch target. */
     val touchTarget = 48.dp
 }

@@ -3,24 +3,44 @@ name: JKM-LX2 EarthOS build (keeps data)
 # EarthOS for the owner's Huawei Y9 2019 (JKM-LX2). Modelled on the su path of
 # jkm-lx2-personal-pe13.yml: the SAME SHA-pinned ponces' Pixel Experience 13 slim GSI base
 # (v2023.09.14) at its LOWEST security patch (unchanged - no patch bump), rebuilt as EROFS with
-# phh-su, the EarthOS Intelligence spark boot animation, and the four EarthOS app APKs added:
-#   * EarthOS Settings (com.experience.settings)        -> /system/app     (carries EarthOS Update)
-#   * EarthOS Setup Wizard (com.experience.setupwizard) -> /system/priv-app (privileged)
-#   * EarthOS Intelligence (com.experience.intelligence)-> /system/app
-#   * EarthOS Face Unlock (com.experience.faceunlock)   -> /system/app
+# phh-su, the EarthOS Intelligence spark boot animation, and — new in EarthOS 1.2 — the ENTIRE
+# first-party EarthOS app suite (seventeen apps, the way the old Experience UI ROMs shipped it):
+#   launcher, dialer, messages, contacts, notes, clock, calendar, calculator, files, gallery,
+#   camera, converter, desktop + the four 1.1 already embedded (settings, setupwizard,
+#   intelligence, faceunlock). Placement: /system/priv-app ONLY where the app's own manifest
+#   requests privileged/signature permissions that need it (setupwizard, launcher, dialer);
+#   everything else /system/app — the per-app rationale is commented at the add-manifest table.
+#   1.2 REMOVES NOTHING new from the base: the base dialer/SMS/camera stay as side-by-side
+#   fallbacks until the EarthOS ones are confirmed working on the device (a never-device-tested
+#   sole dialer would be a no-calls risk); stripping the duplicates is the 1.3 decision.
 # The standalone Experience Updater APK is NOT embedded (the update flow is folded into Settings).
 #
-# EarthOS 1.1 is a MANUFACTURER-LEVEL build, not just apps on stock Pixel/PE:
+# EarthOS 1.2 also ships the DEEP SYSTEM LAYER (Altura design — our own design language): a third
+# static RRO on com.android.systemui (big rounded 2-column quick-settings toggles; verified A13
+# config/dimen names only), the framework overlay grows the Altura "horizon cut" icon mask
+# (config_icon_mask), the power-menu list (config_globalActionsList: power, restart, screenshot,
+# lockdown, emergency), rounded screen corners and the EarthOS typography configs; the system
+# typeface is the OFL Inter variable font registered as NEW families via
+# /system/product/etc/fonts_customization.xml (make-fonts-manifest.py — the safe GSI method:
+# a missing family degrades to the default font, and the generated XML is re-validated against
+# the Android parser's fatal rules; a base customization file is merged, never discarded); and
+# ORIGINAL CI-synthesized default sounds (make-earthos-sounds.py + ffmpeg) in
+# /system/product/media/audio with their ro.config.* defaults set by make-branding-props.py.
+# SystemUI code/layouts are untouched — config-level restyle only (the honest GSI-repack limit).
+#
+# EarthOS 1.1 made it a MANUFACTURER-LEVEL build, not just apps on stock Pixel/PE:
 #   * IDENTITY: scripts/rom/earthos-branding/make-branding-props.py writes the Harmony identity
 #     props (manufacturer/brand Harmony, model "EarthOS One", name earthos, device genesis,
-#     ro.build.display.id "EarthOS 1.1 (EOS13.<stamp>)", ro.build.flavor earthos-user, and the
+#     ro.build.display.id "EarthOS 1.2 (EOS13.<stamp>)", ro.build.flavor earthos-user, and the
 #     load-bearing ro.experience.os/version keys) which go to make-erofs-system.py as
 #     --system-prop-add lines — to BUILD and COMPARE, so each is verified byte-level. The security
 #     patch, sdk/release and fingerprint fields are never touched (the script refuses them).
-#   * SKIN: two static RROs built by scripts/rom/earthos-branding/build-overlays.sh in the apps
-#     job — treble-overlay-earthos-framework.apk (the EarthOS palette over the Android 13
-#     monet-fallback/device-default accents + the spark default_wallpaper drawable) and
-#     treble-overlay-earthos-settingsprovider.apk (def_device_name "EarthOS One") — laid flat into
+#   * SKIN: three static RROs built by scripts/rom/earthos-branding/build-overlays.sh in the apps
+#     job — treble-overlay-earthos-framework.apk (the Altura "altitude" palette — the 1.1 accent
+#     trio, values unchanged — over the Android 13 monet-fallback/device-default accents + the
+#     altitude-horizon default_wallpaper drawable + the 1.2 deep-layer configs),
+#     treble-overlay-earthos-settingsprovider.apk (def_device_name "EarthOS One") and
+#     treble-overlay-earthos-systemui.apk (the 1.2 quick-settings restyle) — laid flat into
 #     /system/product/overlay via the branding add-manifest; wallpaper variants go to
 #     /system/product/media/earthos-wallpapers. A malformed static RRO can bootloop: boot_tested
 #     stays false and the release doc keeps the flash-back path.
@@ -33,7 +53,8 @@ name: JKM-LX2 EarthOS build (keeps data)
 # the image is rebuilt as EROFS (the stock EMUI 9.1 system filesystem) by make-erofs-system.py,
 # which the phone's 4.9 kernel reads. The same compare() that checks every kept path is identical
 # to the base also receives the additions, exclusions and properties, so the EarthOS apps, phh-su,
-# overlays, wallpapers, branding props and Google-app removals are verified, not hidden.
+# overlays, wallpapers, fonts, sounds, branding props and Google-app removals are verified, not
+# hidden.
 #
 # Published as a PRE-RELEASE (never "latest") under its own tag family jkm-lx2-earthos*. The offer
 # goes into pixel-experience-jkm-lx2.json (schema 2, asset of the permanent "ota" release) as the
@@ -56,7 +77,7 @@ on:
         type: boolean
         default: false
       tag:
-        description: "Release tag (a pre-release; jkm-lx2-earthos or jkm-lx2-earthos.<suffix> / -<suffix>, e.g. jkm-lx2-earthos-1.1)"
+        description: "Release tag (a pre-release; jkm-lx2-earthos or jkm-lx2-earthos.<suffix> / -<suffix>, e.g. jkm-lx2-earthos-1.2)"
         default: "jkm-lx2-earthos"
       channels:
         description: "Channels of pixel-experience-jkm-lx2.json that offer this build"
@@ -93,14 +114,16 @@ env:
   WORK: /mnt/jkm-earthos
 
 jobs:
-  # Build and sign the four EarthOS app APKs (gradle assembleRelease), then upload them for the
-  # image build job. Same toolchain as experience-updater-release.yml. Signed with the AOSP test
+  # Build and sign the seventeen EarthOS suite APKs (gradle assembleRelease), then upload them for
+  # the image build job. Same toolchain as experience-updater-release.yml. Signed with the AOSP test
   # key: these are read-only /system apps (not in-place user updates), so a stable cert is not
   # needed and the whole image shares the AOSP test cert (same key the flashable zip is signed with).
+  # 90 min (was 60 for four apps): one gradle invocation covers all seventeen modules; they share
+  # the configuration and most dependencies, so the wall time grows far less than 17/4.
   apps:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
 
@@ -130,12 +153,21 @@ jobs:
           }
           GRADLE
 
-      - name: Build the four EarthOS app APKs (release, unsigned)
+      - name: Build the seventeen EarthOS suite APKs (release, unsigned)
         working-directory: apps/experience-suite
         run: |
           set -euo pipefail
+          # The FULL first-party suite (EarthOS 1.2): every module of collect-app-prebuilts.sh's
+          # MODULES map plus the two standalone apps 1.1 already embedded (intelligence,
+          # faceunlock). NOT tvlauncher (TV only), NOT updater/desktopkit/desktopos (never phone
+          # ROM apps). One invocation, explicit targets — a bare assembleRelease would also build
+          # those excluded modules for nothing.
           ./gradlew --no-daemon --console=plain \
-            :settings:assembleRelease :setupwizard:assembleRelease \
+            :launcher:assembleRelease :settings:assembleRelease :setupwizard:assembleRelease \
+            :dialer:assembleRelease :messages:assembleRelease :contacts:assembleRelease \
+            :notes:assembleRelease :clock:assembleRelease :calendar:assembleRelease \
+            :calculator:assembleRelease :files:assembleRelease :gallery:assembleRelease \
+            :camera:assembleRelease :converter:assembleRelease :desktop:assembleRelease \
             :intelligence:assembleRelease :faceunlock:assembleRelease
 
       - name: Sign each APK with the AOSP test key
@@ -147,9 +179,17 @@ jobs:
           curl -fsSL "$sec/testkey.pk8" -o keys/testkey.pk8
           curl -fsSL "$sec/testkey.x509.pem" -o keys/testkey.x509.pem
           # module dir -> Soong-style app/dir name (matches collect-app-prebuilts.sh naming).
-          declare -A SOONG=( [settings]=ExperienceSettings [setupwizard]=ExperienceSetupWizard \
-                             [intelligence]=ExperienceIntelligence [faceunlock]=ExperienceFaceUnlock )
-          for m in settings setupwizard intelligence faceunlock; do
+          declare -A SOONG=( [launcher]=ExperienceLauncher [settings]=ExperienceSettings \
+                             [setupwizard]=ExperienceSetupWizard [dialer]=ExperienceDialer \
+                             [messages]=ExperienceMessages [contacts]=ExperienceContacts \
+                             [notes]=ExperienceNotes [clock]=ExperienceClock \
+                             [calendar]=ExperienceCalendar [calculator]=ExperienceCalculator \
+                             [files]=ExperienceFiles [gallery]=ExperienceGallery \
+                             [camera]=ExperienceCamera [converter]=ExperienceConverter \
+                             [desktop]=ExperienceDesktop [intelligence]=ExperienceIntelligence \
+                             [faceunlock]=ExperienceFaceUnlock )
+          for m in launcher settings setupwizard dialer messages contacts notes clock calendar \
+                   calculator files gallery camera converter desktop intelligence faceunlock; do
             in="apps/experience-suite/$m/build/outputs/apk/release/$m-release-unsigned.apk"
             [[ -f "$in" ]] || in="apps/experience-suite/$m/build/outputs/apk/release/$m-release.apk"
             [[ -f "$in" ]] || { echo "::error::no release APK for :$m"; exit 1; }
@@ -164,7 +204,7 @@ jobs:
           ( cd out-apks && sha256sum ./*.apk > SHA256SUMS && cat SHA256SUMS )
           ls -la out-apks
 
-      - name: Build the two EarthOS branding overlays (static RROs, same AOSP test key)
+      - name: Build the three EarthOS branding overlays (static RROs, same AOSP test key)
         run: |
           set -euo pipefail
           # python3-pil: build-overlays.sh renders the EarthOS spark default wallpaper INTO the
@@ -179,7 +219,7 @@ jobs:
           bash scripts/rom/earthos-branding/build-overlays.sh --build-tools "$BT" \
             --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" \
             --key keys/testkey.pk8 --cert keys/testkey.x509.pem --out out-apks \
-            --version-name 1.1 --version-code 11
+            --version-name 1.2 --version-code 12
           rm -rf keys
           ( cd out-apks && sha256sum ./*.apk > SHA256SUMS && cat SHA256SUMS )
           ls -la out-apks
@@ -209,9 +249,14 @@ jobs:
       - name: Tools and workspace
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq e2fsprogs erofs-utils erofsfuse liblz4-1 xz-utils libext2fs-dev comerr-dev gcc unzip shellcheck python3-pil > /dev/null
+          # ffmpeg: encodes the CI-synthesized EarthOS default sounds to Ogg Vorbis.
+          sudo apt-get install -y -qq e2fsprogs erofs-utils erofsfuse liblz4-1 xz-utils libext2fs-dev comerr-dev gcc unzip shellcheck python3-pil ffmpeg > /dev/null
           sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
           df -h /mnt
+          # >= 14 GB still holds for EarthOS 1.2: base .img.xz ~1.0 GB + unpacked ext4 ~2.5 GB +
+          # EROFS out <= 2.5 GB + zip ~1.4 GB ~= 7.5 GB, and the 1.2 additions (the thirteen new
+          # suite APKs at ~4-5 MB each ~= 60 MB, the Inter font ~1 MB, sounds < 1 MB) move that by
+          # well under 0.1 GB.
           (( $(df --output=avail -B1G "$WORK" | tail -1) >= 14 )) || { echo "::error::less than 14 GB free in $WORK"; exit 1; }
 
       - name: Cache the pinned PE13 base download
@@ -246,36 +291,74 @@ jobs:
           name: earthos-apps-${{ github.run_id }}
           path: "/tmp/earthos-apps"
 
-      - name: Stage the EarthOS app add-manifests, branding, boot animation and phh-su
+      - name: Stage the EarthOS app add-manifests, branding, fonts, sounds, boot animation and phh-su
         run: |
           set -euo pipefail
           APKS=/tmp/earthos-apps
-          # Verify the four signed APKs and the two signed branding overlays arrived.
-          for a in ExperienceSettings ExperienceSetupWizard ExperienceIntelligence ExperienceFaceUnlock \
-                   treble-overlay-earthos-framework treble-overlay-earthos-settingsprovider; do
+          # Verify the seventeen signed suite APKs and the three signed branding overlays arrived.
+          for a in ExperienceLauncher ExperienceSettings ExperienceSetupWizard ExperienceDialer \
+                   ExperienceMessages ExperienceContacts ExperienceNotes ExperienceClock \
+                   ExperienceCalendar ExperienceCalculator ExperienceFiles ExperienceGallery \
+                   ExperienceCamera ExperienceConverter ExperienceDesktop ExperienceIntelligence \
+                   ExperienceFaceUnlock \
+                   treble-overlay-earthos-framework treble-overlay-earthos-settingsprovider \
+                   treble-overlay-earthos-systemui; do
             test -s "$APKS/$a.apk" || { echo "::error::missing APK $a.apk from the apps job"; exit 1; }
           done
-          # One add-manifest per app via the same make-add-manifest.py the Updater uses. Settings,
-          # Intelligence and Face Unlock go to /system/app; the Setup Wizard is a privileged app
-          # (/system/priv-app). Each lands its signed APK with the standard system_file:s0 label.
-          mkdir -p "$WORK/apps/settings" "$WORK/apps/setupwizard" "$WORK/apps/intelligence" "$WORK/apps/faceunlock"
-          python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$APKS/ExperienceSettings.apk" \
-            --app-name ExperienceSettings --app-id com.experience.settings --out "$WORK/apps/settings/add.json"
-          python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$APKS/ExperienceSetupWizard.apk" \
-            --app-name ExperienceSetupWizard --app-id com.experience.setupwizard --priv-app --out "$WORK/apps/setupwizard/add.json"
-          python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$APKS/ExperienceIntelligence.apk" \
-            --app-name ExperienceIntelligence --app-id com.experience.intelligence --out "$WORK/apps/intelligence/add.json"
-          python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$APKS/ExperienceFaceUnlock.apk" \
-            --app-name ExperienceFaceUnlock --app-id com.experience.faceunlock --out "$WORK/apps/faceunlock/add.json"
+          # One add-manifest per app via the same make-add-manifest.py the Updater uses; each lands
+          # its signed APK with the standard system_file:s0 label. PLACEMENT RULE (EarthOS 1.2): an
+          # app goes to /system/priv-app ONLY when its own AndroidManifest requests privileged/
+          # signature permissions the priv-app grant path is needed for; everything else is a plain
+          # /system/app. Per app:
+          #   setupwizard priv-app: provisioning (WRITE_SECURE_SETTINGS, MANAGE_ROLE_HOLDERS,
+          #               NETWORK_SETUP_WIZARD, STATUS_BAR) — unchanged from 1.0/1.1.
+          #   launcher    priv-app: MODIFY_QUIET_MODE (signature|privileged) for work-profile pause.
+          #   dialer      priv-app: CALL_PRIVILEGED, READ_PRIVILEGED_PHONE_STATE, MODIFY_PHONE_STATE.
+          #   settings    /system/app: it DOES request privileged permissions (WRITE_SECURE_SETTINGS,
+          #               CHANGE_OVERLAY_PACKAGES, ...) but shipped in 1.1 as /system/app and
+          #               degrades per-feature; moving it is a deliberate later decision, not 1.2's.
+          #   files       /system/app: MANAGE_EXTERNAL_STORAGE is signature|appop — granted through
+          #               AppOps ("All files access"), priv-app would not change the grant.
+          #   messages, contacts, notes, clock, calendar, calculator, gallery, camera, converter,
+          #   desktop, intelligence, faceunlock: dangerous/normal permissions only -> /system/app.
+          # No privapp-permissions allowlist is shipped (test-signed apps): the base does not
+          # enforce ro.control_privapp_permissions (EarthOS 1.0 booted with the priv-app setup
+          # wizard), so a denied privileged grant degrades per-feature instead of failing the boot.
+          while read -r m soong app_id part; do
+            [[ -z "$m" || "$m" == \#* ]] && continue
+            mkdir -p "$WORK/apps/$m"
+            pa=()
+            [[ "$part" == priv-app ]] && pa=(--priv-app)
+            python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$APKS/$soong.apk" \
+              --app-name "$soong" --app-id "$app_id" "${pa[@]}" --out "$WORK/apps/$m/add.json"
+          done <<'APPTABLE'
+          launcher     ExperienceLauncher     com.experience.launcher     priv-app
+          settings     ExperienceSettings     com.experience.settings     app
+          setupwizard  ExperienceSetupWizard  com.experience.setupwizard  priv-app
+          dialer       ExperienceDialer       com.experience.dialer       priv-app
+          messages     ExperienceMessages     com.experience.messages     app
+          contacts     ExperienceContacts     com.experience.contacts     app
+          notes        ExperienceNotes        com.experience.notes        app
+          clock        ExperienceClock        com.experience.clock        app
+          calendar     ExperienceCalendar     com.experience.calendar     app
+          calculator   ExperienceCalculator   com.experience.calculator   app
+          files        ExperienceFiles        com.experience.files        app
+          gallery      ExperienceGallery      com.experience.gallery      app
+          camera       ExperienceCamera       com.experience.camera       app
+          converter    ExperienceConverter    com.experience.converter    app
+          desktop      ExperienceDesktop      com.experience.desktop      app
+          intelligence ExperienceIntelligence com.experience.intelligence app
+          faceunlock   ExperienceFaceUnlock   com.experience.faceunlock   app
+          APPTABLE
           # EarthOS Intelligence spark boot animation (our own orbit-spark mark; no third-party
           # trademark) at the phone's real portrait resolution, at /system/product/media where Android
           # loads it ahead of the base's /system/media one.
           mkdir -p "$WORK/bootanim"
           python3 -I scripts/gsi/make-earthos-bootanimation.py --out "$WORK/bootanim/bootanimation.zip" --width 1080 --height 2340
           python3 -I scripts/gsi/earthos-extras/make-bootanim-manifest.py --zip "$WORK/bootanim/bootanimation.zip" --out-dir "$WORK/bootanim"
-          # EarthOS 1.1 branding: the wallpaper VARIANTS (the default ships inside the framework
-          # overlay APK, rendered in the apps job), the branding add-manifest (the two static RROs
-          # flat in /system/product/overlay + the variants in /system/product/media/
+          # EarthOS 1.2 branding: the wallpaper VARIANTS (the default ships inside the framework
+          # overlay APK, rendered in the apps job), the branding add-manifest (the three static
+          # RROs flat in /system/product/overlay + the variants in /system/product/media/
           # earthos-wallpapers) and the Harmony identity props file, each line of which the build
           # and compare steps pass to make-erofs-system.py as a --system-prop-add.
           python3 -I scripts/rom/earthos-branding/make-earthos-wallpaper.py \
@@ -283,9 +366,36 @@ jobs:
           python3 -I scripts/rom/earthos-branding/make-branding-manifest.py \
             --overlay "$APKS/treble-overlay-earthos-framework.apk" \
             --overlay "$APKS/treble-overlay-earthos-settingsprovider.apk" \
+            --overlay "$APKS/treble-overlay-earthos-systemui.apk" \
             --wallpapers-dir "$WORK/wallpapers" --out-dir "$WORK/branding"
           python3 -I scripts/rom/earthos-branding/make-branding-props.py --build-id "$BUILD_ID" \
-            --version 1.1 --out "$WORK/branding/branding.props"
+            --version 1.2 --out "$WORK/branding/branding.props"
+          # EarthOS 1.2 system typeface source: the OFL Inter variable font, fetched from its
+          # SHA-256-pinned upstream release (zip, TTF and LICENSE each pinned). The base-aware
+          # fonts_customization.xml manifest is generated in the build step, after the base mounts.
+          INTER_URL="https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip"
+          INTER_ZIP_SHA256="9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e"
+          INTER_TTF_SHA256="4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf"
+          INTER_LICENSE_SHA256="262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a"
+          mkdir -p "$WORK/fontsrc"
+          curl -fsSL --retry 5 -o "$WORK/fontsrc/inter.zip" "$INTER_URL"
+          echo "$INTER_ZIP_SHA256  $WORK/fontsrc/inter.zip" | sha256sum -c -
+          unzip -q -o "$WORK/fontsrc/inter.zip" InterVariable.ttf LICENSE.txt -d "$WORK/fontsrc"
+          echo "$INTER_TTF_SHA256  $WORK/fontsrc/InterVariable.ttf" | sha256sum -c -
+          echo "$INTER_LICENSE_SHA256  $WORK/fontsrc/LICENSE.txt" | sha256sum -c -
+          # EarthOS 1.2 default sounds: ORIGINAL, synthesized deterministically (stdlib additive
+          # synthesis, no copied audio), encoded to Ogg Vorbis. The base-aware audio manifest is
+          # generated in the build step.
+          python3 -I scripts/rom/earthos-branding/make-earthos-sounds.py --out-dir "$WORK/soundsrc"
+          mkdir -p "$WORK/sounds"
+          for kind in ringtones notifications alarms; do
+            mkdir -p "$WORK/sounds/$kind"
+            for w in "$WORK/soundsrc/$kind"/*.wav; do
+              ffmpeg -v error -y -i "$w" -c:a libvorbis -q:a 5 \
+                "$WORK/sounds/$kind/$(basename "${w%.wav}").ogg"
+            done
+          done
+          ls -laR "$WORK/sounds"
 
       - name: Build the EROFS system image (PE 13 base + EarthOS apps, branding, debloat, phh-su, boot animation; lowest patch kept)
         run: |
@@ -296,18 +406,30 @@ jobs:
           [[ "$BASE" =~ ^[0-9]+$ ]] || { echo "::error::cannot read ro.system.build.date.utc from the base GSI"; exit 1; }
           SYS_PLUS=$(( $(date -u +%s) - BASE ))
           (( SYS_PLUS >= 1 )) || SYS_PLUS=1
-          # phh-su + the four EarthOS app add-manifests + the boot animation + the branding
-          # add-manifest (overlays + wallpapers), plus the build-time date bump. No
-          # --system-date-utc-plus beyond this, and no security-patch change: the patch stays at
-          # the base's lowest value.
-          add=(--add-manifest scripts/gsi/phh-su/manifest.json \
-               --add-manifest "$WORK/apps/settings/add.json" \
-               --add-manifest "$WORK/apps/setupwizard/add.json" \
-               --add-manifest "$WORK/apps/intelligence/add.json" \
-               --add-manifest "$WORK/apps/faceunlock/add.json" \
-               --add-manifest "$WORK/bootanim/bootanim-add.json" \
-               --add-manifest "$WORK/branding/branding-add.json" \
-               --system-date-utc-plus "$SYS_PLUS")
+          # Mount the base FIRST: the 1.2 fonts and sounds manifests are base-aware (they declare
+          # only directories the base does not already have, and the fonts manifest merges a base
+          # fonts_customization.xml instead of discarding it).
+          sudo mkdir -p "$WORK/base" "$WORK/emnt" "$WORK/out"
+          sudo mount -o ro,loop "$WORK/pe.img" "$WORK/base"
+          python3 -I scripts/rom/earthos-branding/make-fonts-manifest.py \
+            --font "$WORK/fontsrc/InterVariable.ttf" --license "$WORK/fontsrc/LICENSE.txt" \
+            --base "$WORK/base" --out-dir "$WORK/fonts"
+          python3 -I scripts/rom/earthos-branding/make-sounds-manifest.py \
+            --sounds-dir "$WORK/sounds" --base "$WORK/base" --out-dir "$WORK/sounds-man"
+          # phh-su + the SEVENTEEN EarthOS suite app add-manifests + the boot animation + the
+          # branding add-manifest (three overlays + wallpapers) + the 1.2 fonts and sounds
+          # add-manifests, plus the build-time date bump. No --system-date-utc-plus beyond this,
+          # and no security-patch change: the patch stays at the base's lowest value.
+          add=(--add-manifest scripts/gsi/phh-su/manifest.json)
+          for m in launcher settings setupwizard dialer messages contacts notes clock calendar \
+                   calculator files gallery camera converter desktop intelligence faceunlock; do
+            add+=(--add-manifest "$WORK/apps/$m/add.json")
+          done
+          add+=(--add-manifest "$WORK/bootanim/bootanim-add.json" \
+                --add-manifest "$WORK/branding/branding-add.json" \
+                --add-manifest "$WORK/fonts/fonts-add.json" \
+                --add-manifest "$WORK/sounds-man/sounds-add.json" \
+                --system-date-utc-plus "$SYS_PLUS")
           echo "ADD=${add[*]}" >> "$GITHUB_ENV"
           # The Harmony identity properties. They go through a FILE, not the whitespace-split ADD
           # env, because ro.build.display.id carries spaces; the compare step rebuilds the same
@@ -327,9 +449,14 @@ jobs:
           # Replace the base GSI's product boot animation with the EarthOS one (exclude + add of the
           # same path tells make-erofs to drop the base's file and use ours).
           excl+=(--exclude /system/product/media/bootanimation.zip)
-          sudo mkdir -p "$WORK/base" "$WORK/emnt" "$WORK/out"
-          sudo mount -o ro,loop "$WORK/pe.img" "$WORK/base"
-          # EarthOS 1.1 Google-app debloat: remove-google-earthos.txt FILTERED against the mounted
+          # The fonts manifest replaces the base's fonts_customization.xml ONLY when the base has
+          # one (the merged file is the addition); excludes.txt is empty otherwise. This is the
+          # single replace the 1.2 deep layer makes — 1.2 removes NOTHING new from the base.
+          while read -r p; do
+            [[ -z "$p" ]] && continue
+            excl+=(--exclude "$p")
+          done < "$WORK/fonts/excludes.txt"
+          # EarthOS 1.1 Google-app debloat (kept EXACTLY as 1.1 shipped it): remove-google-earthos.txt FILTERED against the mounted
           # base — a listed path the slim base does not have is skipped (tolerated), not an error.
           # Play Store, Play services, GSF, WebView/Chrome, YouTube (if ever present) and every
           # sole-provider app are never in that list. The kept/removed record goes to
@@ -378,18 +505,37 @@ jobs:
           sudo python3 -I scripts/gsi/make-erofs-system.py compare --base "$WORK/base" --image-dir "$WORK/emnt" \
             "${excl[@]}" "${add[@]}" "${props[@]}" --expect-release 13 --expect-sdk 33 --expect-security-patch "$SECURITY_PATCH" \
             --report "$WORK/out/verification.json"
-          # EarthOS 1.1 sets EXACTLY these branding keys (updated deliberately from the pre-1.1
+          # EarthOS 1.2 sets EXACTLY these branding keys (updated deliberately from the pre-1.1
           # "no ro.experience.* at all" rule; the namespace itself stays load-bearing).
           sudo grep -qx 'ro.experience.os=EarthOS' "$WORK/emnt/system/build.prop" || { echo "::error::ro.experience.os=EarthOS missing"; exit 1; }
-          sudo grep -qx 'ro.experience.version=1.1' "$WORK/emnt/system/build.prop" || { echo "::error::ro.experience.version=1.1 missing"; exit 1; }
+          sudo grep -qx 'ro.experience.version=1.2' "$WORK/emnt/system/build.prop" || { echo "::error::ro.experience.version=1.2 missing"; exit 1; }
           n="$(sudo grep -c '^ro\.experience\.' "$WORK/emnt/system/build.prop")"
           [[ "$n" == 2 ]] || { echo "::error::expected exactly 2 ro.experience.* properties, found $n"; exit 1; }
           sudo grep -qx 'ro.product.system.manufacturer=Harmony' "$WORK/emnt/system/build.prop" || { echo "::error::Harmony manufacturer identity missing"; exit 1; }
-          sudo grep -q '^ro\.build\.display\.id=EarthOS 1\.1 (EOS13\.[0-9]\{12\})$' "$WORK/emnt/system/build.prop" || { echo "::error::EarthOS 1.1 display id missing"; exit 1; }
+          sudo grep -q '^ro\.build\.display\.id=EarthOS 1\.2 (EOS13\.[0-9]\{12\})$' "$WORK/emnt/system/build.prop" || { echo "::error::EarthOS 1.2 display id missing"; exit 1; }
+          # The 1.2 deep system layer really landed (the compare above already verified each byte).
+          sudo grep -qx 'ro.config.ringtone=Spark.ogg' "$WORK/emnt/system/build.prop" || { echo "::error::EarthOS default ringtone prop missing"; exit 1; }
+          sudo test -s "$WORK/emnt/system/product/fonts/InterVariable.ttf" || { echo "::error::EarthOS typeface missing"; exit 1; }
+          sudo test -s "$WORK/emnt/system/product/fonts/InterVariable-LICENSE.txt" || { echo "::error::font LICENSE missing"; exit 1; }
+          sudo test -s "$WORK/emnt/system/product/etc/fonts_customization.xml" || { echo "::error::fonts_customization.xml missing"; exit 1; }
+          sudo test -s "$WORK/emnt/system/product/overlay/treble-overlay-earthos-systemui.apk" || { echo "::error::SystemUI overlay missing"; exit 1; }
+          sudo test -s "$WORK/emnt/system/product/media/audio/ringtones/Spark.ogg" || { echo "::error::EarthOS ringtone missing"; exit 1; }
+          # The full seventeen-app suite really landed where the placement table put it.
+          for p in priv-app/ExperienceLauncher priv-app/ExperienceSetupWizard priv-app/ExperienceDialer \
+                   app/ExperienceSettings app/ExperienceMessages app/ExperienceContacts \
+                   app/ExperienceNotes app/ExperienceClock app/ExperienceCalendar \
+                   app/ExperienceCalculator app/ExperienceFiles app/ExperienceGallery \
+                   app/ExperienceCamera app/ExperienceConverter app/ExperienceDesktop \
+                   app/ExperienceIntelligence app/ExperienceFaceUnlock; do
+            sudo test -s "$WORK/emnt/system/$p/$(basename "$p").apk" || { echo "::error::suite app missing: /system/$p"; exit 1; }
+          done
           # Debloat record: what was removed, what was listed but absent, and every app dir still in
           # the image — published as google-apps.txt so the next pass can tighten the list.
           {
-            echo "# EarthOS 1.1 Google-app debloat record (scripts/gsi/devices/jkm-lx2/remove-google-earthos.txt)."
+            echo "# EarthOS 1.2 Google-app debloat record (scripts/gsi/devices/jkm-lx2/remove-google-earthos.txt,"
+            echo "# kept EXACTLY as 1.1 shipped it: 1.2 removes nothing new from the base; the base"
+            echo "# dialer/SMS/camera stay as side-by-side fallbacks until the EarthOS ones are"
+            echo "# confirmed on the device - stripping duplicates is the 1.3 decision)."
             echo "# Kept on purpose: Play Store (Phonesky), Play services (PrebuiltGmsCore), GSF,"
             echo "# WebView/Chrome, and every sole-provider app (keyboard, dialer, SMS, contacts,"
             echo "# camera, clock, calculator, TalkBack). YouTube is NOT in the slim base and is not"
@@ -418,7 +564,7 @@ jobs:
           openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
             -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
           python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
-            --out "$WORK/zip" --name "$NAME" --title "EarthOS 1.1 (Android 13 on a Pixel Experience 13 base, keeps data)" \
+            --out "$WORK/zip" --name "$NAME" --title "EarthOS 1.2 (Android 13 on a Pixel Experience 13 base, keeps data)" \
             --update-binary scripts/gsi/devices/jkm-lx2/update-binary-pe13 --split-mib 128 \
             --readme scripts/gsi/devices/jkm-lx2/README-pe13.txt \
             --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
@@ -511,10 +657,11 @@ jobs:
           notes += f"- Fingerprint (the base's, unchanged): `{m['base_fingerprint']}`; security patch `{m['security_patch']}` (lowest, unchanged)\n"
           notes += (f"- system.img: EROFS, {m['image_bytes']:,} bytes; {m['free_bytes'] / 2**20:.1f} MiB below the "
                     f"{m['partition_bytes']:,}-byte STOCK JKM-LX2 system partition; SHA-256 `{m['image_sha256']}`\n")
-          notes += "- Added on top of the pure base: EarthOS Settings, Setup Wizard (priv-app), Intelligence and Face Unlock; phh-su; the EarthOS Intelligence spark boot animation (v2: the blades fly in, merge in a pinkish bloom, settle as the four-point spark)\n"
-          notes += "- Branding (EarthOS 1.1): Harmony identity in /system/build.prop (manufacturer/brand Harmony, model EarthOS One, device genesis, display id `EarthOS 1.1 (EOS13.<stamp>)`, flavor earthos-user, ro.experience.os/version), two static RRO overlays in /system/product/overlay (framework: EarthOS accent palette + spark default wallpaper; SettingsProvider: device name \"EarthOS One\") and EarthOS wallpaper variants in /system/product/media/earthos-wallpapers\n"
-          notes += "- Debloat: Google apps removed EXCEPT Play Store, Play services, GSF, WebView/Chrome and every sole-provider app (see google-apps.txt for the exact removed/remaining lists); YouTube is not in the slim base and is NOT embedded - install it from the Play Store\n"
-          notes += "- **A malformed static framework overlay can bootloop.** Nothing here is boot-tested; if EarthOS 1.1 does not boot, flash back the previous full zip (pe13-su or the prior EarthOS build) from recovery - it writes only the system partition, so data, recovery and kernel are untouched\n"
+          notes += "- Added on top of the pure base: the ENTIRE seventeen-app EarthOS suite - Launcher (priv-app), Settings, Setup Wizard (priv-app), Dialer (priv-app), Messages, Contacts, Notes, Clock, Calendar, Calculator, Files, Gallery, Camera, Converter, Desktop, Intelligence and Face Unlock (priv-app ONLY where the app's own manifest needs it); phh-su; the EarthOS Intelligence spark boot animation (v2: the blades fly in, merge in a pinkish bloom, settle as the four-point spark)\n"
+          notes += "- Branding (Altura design, EarthOS 1.2): Harmony identity in /system/build.prop (manufacturer/brand Harmony, model EarthOS One, device genesis, display id `EarthOS 1.2 (EOS13.<stamp>)`, flavor earthos-user, ro.experience.os/version, ro.config default sounds), three static RRO overlays in /system/product/overlay (framework: Altura altitude palette + horizon default wallpaper + icon mask + power menu + typography configs; SettingsProvider: device name \"EarthOS One\"; SystemUI: big rounded 2-column quick settings) and EarthOS wallpaper variants in /system/product/media/earthos-wallpapers\n"
+          notes += "- Deep system layer (EarthOS 1.2): the OFL Inter variable font as the system typeface via /system/product/etc/fonts_customization.xml + /system/product/fonts (new named families - a missing family degrades to the default font, it cannot crash the boot), and ORIGINAL CI-synthesized default sounds in /system/product/media/audio (Spark ringtone, Glint notification, Dawnrise alarm). SystemUI code/layouts untouched: config-level restyle only\n"
+          notes += "- Debloat unchanged from 1.1: Google apps removed EXCEPT Play Store, Play services, GSF, WebView/Chrome and every sole-provider app (see google-apps.txt); 1.2 removes NOTHING new - the base dialer/SMS/camera stay as side-by-side fallbacks next to the EarthOS ones until the owner confirms them on the device (stripping duplicates is the 1.3 decision); YouTube is not in the slim base and is NOT embedded - install it from the Play Store\n"
+          notes += "- **The static framework/SystemUI overlays and the font registration are the likeliest bootloop candidates.** Nothing here is boot-tested; if EarthOS 1.2 does not boot, flash back the previous full zip (the 1.1/1.0 EarthOS zip or pe13-su) from recovery - it writes only the system partition, so data, recovery and kernel are untouched\n"
           ok = sum(1 for c in v.get("checks", []) if c["ok"])
           notes += f"- Static image checks: {ok}/{len(v.get('checks', []))} passed (verification.json), including every kept path identical to the base\n"
           notes += "- **Not boot-tested. Not tried on a phone.**\n"
@@ -584,7 +731,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          title="EarthOS 1.1 for the owner's Huawei Y9 2019 (JKM-LX2): Android 13 on a Pixel Experience 13 base - keeps data - not boot-tested (pre-release)"
+          title="EarthOS 1.2 for the owner's Huawei Y9 2019 (JKM-LX2): Android 13 on a Pixel Experience 13 base - keeps data - not boot-tested (pre-release)"
           # publish-release.sh deletes every asset of an existing release that is not in this build:
           # never let it remove another build's zip (manifest entries may point at it).
           err="$(mktemp)"

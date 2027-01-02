@@ -121,7 +121,10 @@ private fun rememberSystemTheme(): SystemTheme {
 }
 
 /**
- * Root theme for every EarthOS application.
+ * Root theme for every EarthOS application: the **Altura** design language
+ * (docs/design/altura-design.md). The MaterialTheme slots below are the mechanism
+ * only — the values they carry (the altitude palette, the horizon-cut shape family
+ * and the Altura type ramp) are Altura's own, not Material 3's.
  *
  * @param seedOverride use a fixed seed instead of the system one (previews, tests).
  */

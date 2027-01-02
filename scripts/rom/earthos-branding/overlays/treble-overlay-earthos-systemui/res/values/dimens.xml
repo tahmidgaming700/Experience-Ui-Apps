@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- EarthOS quick-settings tile geometry (verified A13 SystemUI dimens.xml names; AOSP defaults
+     in parentheses). Taller full-pill tiles with more air between them:
+       qs_tile_height 96dp (80dp), qs_corner_radius 48dp (28dp) = height/2 -> full pill,
+       qs_tile_margin_horizontal 10dp (8dp), qs_tile_margin_vertical -> follows horizontal,
+       qs_tile_padding 16dp (12dp), qs_panel_padding 20dp (16dp).
+     NOT overlaid (SystemUI code/layout, not config — the honest GSI-repack limit): the QQS tile
+     count and brightness-slider position, tile label text sizes, the shade/header layout, the
+     media player, and the footer buttons. -->
+<resources>
+    <dimen name="qs_tile_height">96dp</dimen>
+    <dimen name="qs_corner_radius">48dp</dimen>
+    <dimen name="qs_tile_margin_horizontal">10dp</dimen>
+    <dimen name="qs_tile_margin_vertical">@dimen/qs_tile_margin_horizontal</dimen>
+    <dimen name="qs_tile_padding">16dp</dimen>
+    <dimen name="qs_panel_padding">20dp</dimen>
+</resources>

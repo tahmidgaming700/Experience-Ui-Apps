@@ -42,7 +42,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * EarthOS glass-design material (second generation, EarthOS 1.0.3).
+ * The Altura glass surface (EarthOS's flat layered translucency; second generation,
+ * EarthOS 1.0.3 — see docs/design/altura-design.md).
  *
  * Android 11 has no window-level blur for apps (RenderEffect arrives in 12), so the
  * glass is built from what every supported API level can draw, in the order light

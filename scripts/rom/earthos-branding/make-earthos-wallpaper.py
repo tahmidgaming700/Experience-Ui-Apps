@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """EarthOS spark wallpapers for the EarthOS (JKM-LX2) build — needs only Pillow.
 
-Same visual language as scripts/gsi/make-earthos-bootanimation.py (the four-point spark with the
-concave 0.42 waist, glow + halo bloom on the #0B0B0D near-black ground), at the phone's real
-portrait resolution (1080x2340). No wordmark and no third-party artwork: the spark is our own
-drawing (a repo test bans third-party logos/trademarks in build artifacts).
+EarthOS 1.2 styles them as ALTURA DESIGN "altitude horizons" (our own design language, not
+Material 3): an indigo sky falling to an orange horizon glow, with a teal high-altitude band at
+the top — the Altura "altitude" palette is exactly the 1.1 accent trio (spark orange #FF6A00 /
+indigo / teal, unchanged values). The four-point spark (concave 0.42 waist, glow + halo, same
+geometry as scripts/gsi/make-earthos-bootanimation.py) hangs above the horizon on the #0B0B0D
+near-black ground, at the phone's real portrait resolution (1080x2340). No wordmark and no
+third-party artwork: the spark is our own drawing (a repo test bans third-party logos/trademarks
+in build artifacts).
 
 How the DEFAULT wallpaper is delivered: a static RRO can only serve resources packed inside its
 own APK, so build-overlays.sh calls this script with --default-out to render the default into
@@ -32,13 +36,22 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 BG = (11, 11, 13)             # #0B0B0D, the boot animation's near-black
 WAIST = 0.42                  # the spark's concave waist (same geometry as the boot animation)
 
-# name -> vertical gradient stops through the spark (top -> bottom). "default" leads with the
-# EarthOS spark orange #FF6A00 so monet extracts the orange accent family.
+# name -> (vertical "altitude" gradient stops top -> bottom, horizon glow color). Each variant is
+# an Altura altitude horizon: a teal high-altitude band up top, a sky falling into a glowing
+# horizon line. "default" keeps the horizon (and the spark) ORANGE-dominant on purpose: monet
+# extracts the system palette from the wallpaper, so the accent matches the spark-orange fallback
+# palette the same overlay sets. The hues are the 1.1 accent trio, values unchanged.
 PALETTES = {
-    "default": [(255, 136, 51), (255, 106, 0), (226, 78, 201), (126, 86, 232)],
-    "indigo": [(58, 123, 255), (126, 86, 232), (82, 30, 220), (42, 203, 190)],
-    "bloom": [(226, 78, 201), (255, 128, 186), (150, 92, 235)],
-    "teal": [(42, 203, 190), (86, 220, 209), (58, 123, 255)],
+    "default": [(42, 203, 190), (58, 123, 255), (126, 86, 232), (255, 106, 0), (255, 136, 51)],
+    "indigo": [(42, 203, 190), (58, 123, 255), (126, 86, 232), (82, 30, 220)],
+    "bloom": [(150, 92, 235), (226, 78, 201), (255, 128, 186)],
+    "teal": [(58, 123, 255), (86, 220, 209), (42, 203, 190)],
+}
+HORIZON = {
+    "default": (255, 106, 0),        # the spark-orange horizon glow
+    "indigo": (126, 86, 232),
+    "bloom": (255, 128, 186),
+    "teal": (42, 203, 190),
 }
 VARIANTS = ("indigo", "bloom", "teal")
 
@@ -84,7 +97,15 @@ def vignette(w, h, cx, cy, r):
     return m.filter(ImageFilter.GaussianBlur(int(r * 0.9)))
 
 
-def render(w, h, stops):
+def horizon_glow(w, h, y, color, thickness):
+    """The Altura horizon: a soft glowing horizontal band at altitude y."""
+    band = Image.new("RGB", (w, h), (0, 0, 0))
+    d = ImageDraw.Draw(band)
+    d.rectangle([0, int(y - thickness / 2), w, int(y + thickness / 2)], fill=color)
+    return band.filter(ImageFilter.GaussianBlur(int(thickness * 1.2))).point(lambda v: int(v * 0.6))
+
+
+def render(w, h, stops, horizon=None):
     cx, cy = w / 2, h * 0.42
     r = min(w, h) * 0.19
     bg = Image.new("RGB", (w, h), BG)
@@ -92,6 +113,9 @@ def render(w, h, stops):
     lift = Image.new("RGB", (w, h), (0, 0, 0))
     lift.paste(gradient(w, h, 0, h, stops), (0, 0), vignette(w, h, cx, cy, r))
     img = ImageChops.screen(bg, lift.point(lambda v: int(v * 0.5)))
+    # the Altura altitude horizon: a glowing band under the spark (the "horizon" the sky falls to)
+    if horizon:
+        img = ImageChops.screen(img, horizon_glow(w, h, h * 0.68, horizon, max(4, h * 0.02)))
     # the spark, glow and halo — the boot animation's compose, one still frame
     mask = star_mask(w, h, cx, cy, r)
     spark = Image.new("RGB", (w, h), (0, 0, 0))
@@ -116,13 +140,14 @@ def main():
         ap.error("pass --default-out and/or --variants-dir")
     if a.default_out:
         os.makedirs(os.path.dirname(os.path.abspath(a.default_out)), exist_ok=True)
-        render(a.width, a.height, PALETTES["default"]).save(a.default_out, format="PNG", optimize=True)
+        render(a.width, a.height, PALETTES["default"], HORIZON["default"]).save(
+            a.default_out, format="PNG", optimize=True)
         print(f"default: {a.default_out} ({os.path.getsize(a.default_out)} bytes, {a.width}x{a.height})")
     if a.variants_dir:
         os.makedirs(a.variants_dir, exist_ok=True)
         for name in VARIANTS:
             out = os.path.join(a.variants_dir, f"earthos-spark-{name}.png")
-            render(a.width, a.height, PALETTES[name]).save(out, format="PNG", optimize=True)
+            render(a.width, a.height, PALETTES[name], HORIZON[name]).save(out, format="PNG", optimize=True)
             print(f"variant: {out} ({os.path.getsize(out)} bytes)")
 
 

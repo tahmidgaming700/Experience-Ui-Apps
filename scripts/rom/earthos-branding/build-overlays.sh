@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Build the two EarthOS static RRO branding overlays as signed APKs.
+# Build the three EarthOS static RRO branding overlays as signed APKs.
 #
 #   build-overlays.sh --build-tools DIR --android-jar JAR --key testkey.pk8 \
-#                     --cert testkey.x509.pem --out DIR [--version-name 1.1] [--version-code 11]
+#                     --cert testkey.x509.pem --out DIR [--version-name 1.2] [--version-code 12]
 #
 #  * treble-overlay-earthos-framework.apk      (com.experience.overlay.framework -> android)
 #      the EarthOS palette over the Android 13 monet-fallback/device-default accent colours, plus
@@ -12,6 +12,9 @@
 #      default_wallpaper resource is what the framework's built-in default actually resolves.
 #  * treble-overlay-earthos-settingsprovider.apk (com.experience.overlay.settingsprovider ->
 #      com.android.providers.settings): def_device_name = "EarthOS One".
+#  * treble-overlay-earthos-systemui.apk        (com.experience.overlay.systemui ->
+#      com.android.systemui): the EarthOS quick-settings restyle (big rounded 2-column toggles)
+#      — config-level only, every overlaid name verified against A13 SystemUI (EarthOS 1.2).
 #
 # Resources-only APKs (android:hasCode="false"), aapt2 compile + link against the SDK android.jar,
 # zipaligned and signed with the same AOSP test key the EarthOS app APKs use (read-only /system
@@ -21,10 +24,11 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OVERLAYS=(treble-overlay-earthos-framework treble-overlay-earthos-settingsprovider)
+OVERLAYS=(treble-overlay-earthos-framework treble-overlay-earthos-settingsprovider
+          treble-overlay-earthos-systemui)
 SDK=33
-VERSION_NAME=1.1
-VERSION_CODE=11
+VERSION_NAME=1.2
+VERSION_CODE=12
 
 usage() { sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 1; }
 

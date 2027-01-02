@@ -149,6 +149,35 @@
   "no ro.experience.*" against the image — must learn the two EarthOS 1.1 keys before it
   rebuilds/diffs a 1.1 image.
 
+## EarthOS 1.2 — full app suite + Altura-design deep system layer (2027-01-02, working tree)
+- `jkm-lx2-earthos.yml` now builds **EarthOS 1.2**: the ENTIRE seventeen-app first-party suite
+  (collect-app-prebuilts MODULES + intelligence/faceunlock) gradle-built, testkey-signed and
+  embedded via a table-driven add-manifest loop (APPTABLE heredoc). **Placement rule**: priv-app
+  ONLY where the app's own manifest needs it — setupwizard (provisioning, unchanged), launcher
+  (MODIFY_QUIET_MODE), dialer (CALL_PRIVILEGED/READ_PRIVILEGED_PHONE_STATE/MODIFY_PHONE_STATE);
+  everything else /system/app (settings kept at its shipped-1.1 /system/app; files: appop perm).
+- **1.2 removes NOTHING new from the base** — base dialer/SMS/camera stay as side-by-side
+  fallbacks (untested sole dialer = no-calls risk); stripping duplicates is the 1.3 decision.
+  tests/rom/test_earthos_suite.py PINS the two removal lists by sha256 — update deliberately in 1.3.
+- **Deep system layer (design language: "Altura design"**, owner-named, explicitly not Material 3;
+  docs/design/altura-design.md is another agent's): third static RRO
+  `treble-overlay-earthos-systemui` (QS: columns 2 pinned, max rows 3, tile 96dp, radius 48dp —
+  only A13-verified names); framework overlay grows the Altura "horizon-cut" `config_icon_mask`
+  (asymmetric r34/r14), `config_globalActionsList` (power/restart/screenshot/lockdown/emergency),
+  `rounded_corner_radius` 24dp, typography configs → `earthos-sans`(-medium).
+- **Fonts (safe method)**: OFL Inter variable (SHA-pinned release zip/TTF/LICENSE) →
+  /system/product/fonts + NEW named families via /system/product/etc/fonts_customization.xml
+  (`make-fonts-manifest.py`: deterministic, re-validated against the Android parser's fatal rules,
+  MERGES a base file — never clobbers; missing family only degrades). fonts.xml is never edited,
+  Roboto never byte-replaced (those are the bootloop gambles). Fonts/overlays flagged in the
+  release doc as the likeliest bootloop candidates; flash-back path unchanged.
+- **Sounds**: ORIGINAL stdlib-synthesized (make-earthos-sounds.py) → ffmpeg OGG →
+  /system/product/media/audio (Spark/Glint/Dawnrise) + ro.config.* keys in make-branding-props.py.
+- **Wallpapers** restyled as Altura "altitude horizons" (same trio of accent values).
+- Version 1.2 everywhere (props default, overlays 1.2/vc12, workflow asserts, doc, tests).
+  Apps job timeout 60→90 min. Compare() receives every addition (fonts/sounds manifests are
+  base-aware, generated after the base mounts). boot_tested=false throughout.
+
 ## EarthOS Update folded into Settings (shared `:updater-core`)
 - New **library** module `apps/experience-suite/updater-core` (namespace `com.experience.updater.core`)
   holds the reusable OTA core: `logic/` (Manifests/Model/Selection/RecoveryPaths/BetaEnroll/

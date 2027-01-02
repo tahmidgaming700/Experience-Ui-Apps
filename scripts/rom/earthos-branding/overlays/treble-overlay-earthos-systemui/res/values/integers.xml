@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- EarthOS quick-settings grid (verified A13 SystemUI config.xml names).
+     quick_settings_num_columns: pinned to 2 portrait columns (the big-toggle layout) so a base
+     GSI / vendor overlay cannot widen the grid under us.
+     quick_settings_max_rows: 3 instead of AOSP's 4 — fewer, larger toggles per page. -->
+<resources>
+    <integer name="quick_settings_num_columns">2</integer>
+    <integer name="quick_settings_max_rows">3</integer>
+</resources>

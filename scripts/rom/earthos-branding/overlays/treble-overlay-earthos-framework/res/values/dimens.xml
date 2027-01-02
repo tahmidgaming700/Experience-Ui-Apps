@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- EarthOS 1.2: rounded screen corners (verified A13 framework dimens.xml name,
+     AOSP default 0dp). SystemUI's ScreenDecorations draws soft 24dp corner masks when this is
+     non-zero — purely a SystemUI drawing, never boot-critical. secondary_rounded_corner_radius
+     and the per-edge variants are left alone (they fall back to this value). -->
+<resources>
+    <dimen name="rounded_corner_radius">24dp</dimen>
+</resources>

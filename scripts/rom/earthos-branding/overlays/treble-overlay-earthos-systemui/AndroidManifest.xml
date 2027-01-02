@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2027 The EarthOS (Experience UI) Project. Apache License, Version 2.0.
+
+  EarthOS SystemUI restyle: a STATIC runtime resource overlay (RRO) on com.android.systemui,
+  preinstalled at /system/product/overlay/ in the EarthOS EROFS image (EarthOS 1.2 deep system
+  layer). It reshapes the quick-settings "control center" at the CONFIG level only — big rounded
+  2-column toggles — by overlaying integers/dimens that Android 13 SystemUI really defines
+  (every name verified against frameworks/base @ android-13 / lineage-20.0:
+  packages/SystemUI/res/values/config.xml and dimens.xml). SystemUI code and layouts are NOT
+  touched: this is the honest limit of a GSI repack without an AOSP source build.
+
+  Same legitimacy as the framework overlay: Android 13 SystemUI declares no <overlayable> block
+  for these resources, and idmap2 admits PRE-INSTALLED overlays (which /product/overlay is) for a
+  target without <overlayable>; phh's treble-overlay-*.apk GSI overlays use the same mechanism.
+
+  boot_tested=false: a malformed static RRO can break SystemUI startup; structure-only checks.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.experience.overlay.systemui"
+    android:versionCode="1"
+    android:versionName="1.2">
+    <overlay android:targetPackage="com.android.systemui" android:isStatic="true"
+        android:priority="1001" />
+    <application android:hasCode="false" />
+</manifest>
