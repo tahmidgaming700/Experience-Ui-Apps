@@ -1,0 +1,502 @@
+name: JKM-LX2 EarthOS build (keeps data)
+
+# EarthOS for the owner's Huawei Y9 2019 (JKM-LX2). Modelled on the su path of
+# jkm-lx2-personal-pe13.yml: the SAME SHA-pinned ponces' Pixel Experience 13 slim GSI base
+# (v2023.09.14) at its LOWEST security patch (unchanged - no patch bump), rebuilt as EROFS with
+# phh-su, the EarthOS Intelligence spark boot animation, and the four EarthOS app APKs added:
+#   * EarthOS Settings (com.experience.settings)        -> /system/app     (carries EarthOS Update)
+#   * EarthOS Setup Wizard (com.experience.setupwizard) -> /system/priv-app (privileged)
+#   * EarthOS Intelligence (com.experience.intelligence)-> /system/app
+#   * EarthOS Face Unlock (com.experience.faceunlock)   -> /system/app
+# The standalone Experience Updater APK is NOT embedded (the update flow is folded into Settings).
+# Only what the stock 2,508,193,792-byte system partition needs is removed (remove-pe13.txt), and
+# the image is rebuilt as EROFS (the stock EMUI 9.1 system filesystem) by make-erofs-system.py,
+# which the phone's 4.9 kernel reads. The same compare() that checks every kept path is identical
+# to the base also receives the additions, so the EarthOS apps + phh-su are verified, not hidden.
+#
+# Published as a PRE-RELEASE (never "latest") under its own tag family jkm-lx2-earthos*. The offer
+# goes into pixel-experience-jkm-lx2.json (schema 2, asset of the permanent "ota" release) as the
+# Android-13 build for the chosen channels, via scripts/rom/make-pe-manifest.py (display name
+# "EarthOS", ids stay com.experience.*). boot_tested stays false - CI/structure only, never run on
+# a device.
+#
+# Every workflow that rewrites pixel-experience-jkm-lx2.json uses the concurrency group
+# "ota-pixel-experience-jkm-lx2" for that job, so two publishes never overwrite each other.
+# Push only registers the workflow; the jobs run on dispatch.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/jkm-lx2-earthos.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the pre-release and offer EarthOS in pixel-experience-jkm-lx2.json"
+        type: boolean
+        default: false
+      tag:
+        description: "Release tag (a pre-release; jkm-lx2-earthos or jkm-lx2-earthos.<suffix>)"
+        default: "jkm-lx2-earthos"
+      channels:
+        description: "Channels of pixel-experience-jkm-lx2.json that offer this build"
+        type: choice
+        options:
+          - "stable and beta"
+          - "beta"
+          - "stable"
+        default: "stable and beta"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jkm-lx2-earthos
+  cancel-in-progress: false
+
+env:
+  PE_URL: https://github.com/ponces/treble_build_pe/releases/download/v2023.09.14/PixelExperience_arm64-ab-slim-13.0-20230914-UNOFFICIAL.img.xz
+  PE_FILE: PixelExperience_arm64-ab-slim-13.0-20230914-UNOFFICIAL.img.xz
+  PE_BYTES: "1055338332"
+  PE_SHA256: 61ad25bcbb451214983284ff88c1fb7289314b36c5d7881fdf2d1ec2d4a03067
+  # The base's OWN security patch, unchanged/lowest. The build stamps ro.system.build.date.utc to
+  # build time so the updater offers it as newer, but NEVER bumps this patch string.
+  SECURITY_PATCH: "2023-08-05"
+  # The STOCK JKM-LX2 system partition (no repartition). The EROFS image must fit it.
+  PARTITION_BYTES: "2508193792"
+  MIN_FREE_MB: "48"
+  TAG: ${{ inputs.tag || 'jkm-lx2-earthos' }}
+  NAME: ExperienceUpdate-jkm-lx2-earthos
+  DOC: docs/releases/jkm-lx2-earthos.md
+  MANIFEST_VERSION: EarthOS
+  OTA_MANIFEST: pixel-experience-jkm-lx2.json
+  WORK: /mnt/jkm-earthos
+
+jobs:
+  # Build and sign the four EarthOS app APKs (gradle assembleRelease), then upload them for the
+  # image build job. Same toolchain as experience-updater-release.yml. Signed with the AOSP test
+  # key: these are read-only /system apps (not in-place user updates), so a stable cert is not
+  # needed and the whole image shares the AOSP test cert (same key the flashable zip is signed with).
+  apps:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK packages
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
+
+      - name: Maven Central mirror for Gradle
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/central-mirror.gradle <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          beforeSettings { s ->
+              s.pluginManagement.repositories { maven { url mirror } }
+              s.dependencyResolutionManagement.repositories { maven { url mirror } }
+          }
+          GRADLE
+
+      - name: Build the four EarthOS app APKs (release, unsigned)
+        working-directory: apps/experience-suite
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --console=plain \
+            :settings:assembleRelease :setupwizard:assembleRelease \
+            :intelligence:assembleRelease :faceunlock:assembleRelease
+
+      - name: Sign each APK with the AOSP test key
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          sec="https://raw.githubusercontent.com/LineageOS/android_build/lineage-18.1/target/product/security"
+          mkdir -p keys out-apks
+          curl -fsSL "$sec/testkey.pk8" -o keys/testkey.pk8
+          curl -fsSL "$sec/testkey.x509.pem" -o keys/testkey.x509.pem
+          # module dir -> Soong-style app/dir name (matches collect-app-prebuilts.sh naming).
+          declare -A SOONG=( [settings]=ExperienceSettings [setupwizard]=ExperienceSetupWizard \
+                             [intelligence]=ExperienceIntelligence [faceunlock]=ExperienceFaceUnlock )
+          for m in settings setupwizard intelligence faceunlock; do
+            in="apps/experience-suite/$m/build/outputs/apk/release/$m-release-unsigned.apk"
+            [[ -f "$in" ]] || in="apps/experience-suite/$m/build/outputs/apk/release/$m-release.apk"
+            [[ -f "$in" ]] || { echo "::error::no release APK for :$m"; exit 1; }
+            "$BT/zipalign" -p -f 4 "$in" "out-apks/aligned.apk"
+            "$BT/apksigner" sign --v4-signing-enabled false \
+              --key keys/testkey.pk8 --cert keys/testkey.x509.pem \
+              --out "out-apks/${SOONG[$m]}.apk" "out-apks/aligned.apk"
+            rm -f "out-apks/aligned.apk"
+            "$BT/apksigner" verify --print-certs "out-apks/${SOONG[$m]}.apk" | sed -n 's/.*SHA-256 digest: /cert /p' | head -1
+          done
+          rm -rf keys
+          ( cd out-apks && sha256sum ./*.apk > SHA256SUMS && cat SHA256SUMS )
+          ls -la out-apks
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: earthos-apps-${{ github.run_id }}
+          path: out-apks/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+  build:
+    needs: apps
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Release tag is this build's own EarthOS tag (jkm-lx2-earthos*)
+        run: |
+          # publish-release.sh deletes every asset of the release that is not in this build's assets;
+          # EarthOS is its own tag family so it never takes another build's release.
+          [[ "$TAG" =~ ^jkm-lx2-earthos([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-earthos or jkm-lx2-earthos.<suffix> / -<suffix> (got '$TAG')"; exit 1; }
+
+      - uses: actions/checkout@v5
+
+      - name: Tools and workspace
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq e2fsprogs erofs-utils erofsfuse liblz4-1 xz-utils libext2fs-dev comerr-dev gcc unzip shellcheck python3-pil > /dev/null
+          sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
+          df -h /mnt
+          (( $(df --output=avail -B1G "$WORK" | tail -1) >= 14 )) || { echo "::error::less than 14 GB free in $WORK"; exit 1; }
+
+      - name: Cache the pinned PE13 base download
+        uses: actions/cache@v4
+        with:
+          path: /mnt/pe13-base-cache
+          key: pe13-base-xz-${{ env.PE_SHA256 }}
+
+      - name: Download and verify the Pixel Experience 13 base (size and SHA-256 pinned, cached)
+        run: |
+          set -euo pipefail
+          cd "$WORK"
+          CACHE=/mnt/pe13-base-cache
+          mkdir -p "$CACHE"
+          if [ ! -f "$CACHE/$PE_FILE" ]; then
+            curl -fsSL --retry 5 -o "$CACHE/$PE_FILE.part" "$PE_URL"
+            mv "$CACHE/$PE_FILE.part" "$CACHE/$PE_FILE"
+          else
+            echo "base .img.xz restored from cache"
+          fi
+          test "$(stat -c %s "$CACHE/$PE_FILE")" = "$PE_BYTES"
+          echo "$PE_SHA256  $CACHE/$PE_FILE" | sha256sum -c -
+          xz -dc "$CACHE/$PE_FILE" > pe.img
+          echo "BUILD_ID=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_ENV"
+          ls -la
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: earthos-apps-${{ github.run_id }}
+          path: "/tmp/earthos-apps"
+
+      - name: Stage the EarthOS app add-manifests, boot animation and phh-su
+        run: |
+          set -euo pipefail
+          APKS=/tmp/earthos-apps
+          # Verify the four signed APKs arrived.
+          for a in ExperienceSettings ExperienceSetupWizard ExperienceIntelligence ExperienceFaceUnlock; do
+            test -s "$APKS/$a.apk" || { echo "::error::missing app APK $a.apk from the apps job"; exit 1; }
+          done
+          # One add-manifest per app via the same make-add-manifest.py the Updater uses. Settings,
+          # Intelligence and Face Unlock go to /system/app; the Setup Wizard is a privileged app
+          # (/system/priv-app). Each lands its signed APK with the standard system_file:s0 label.
+          mkdir -p "$WORK/apps/settings" "$WORK/apps/setupwizard" "$WORK/apps/intelligence" "$WORK/apps/faceunlock"
+          python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$APKS/ExperienceSettings.apk" \
+            --app-name ExperienceSettings --app-id com.experience.settings --out "$WORK/apps/settings/add.json"
+          python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$APKS/ExperienceSetupWizard.apk" \
+            --app-name ExperienceSetupWizard --app-id com.experience.setupwizard --priv-app --out "$WORK/apps/setupwizard/add.json"
+          python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$APKS/ExperienceIntelligence.apk" \
+            --app-name ExperienceIntelligence --app-id com.experience.intelligence --out "$WORK/apps/intelligence/add.json"
+          python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$APKS/ExperienceFaceUnlock.apk" \
+            --app-name ExperienceFaceUnlock --app-id com.experience.faceunlock --out "$WORK/apps/faceunlock/add.json"
+          # EarthOS Intelligence spark boot animation (our own orbit-spark mark; no third-party
+          # trademark) at the phone's real portrait resolution, at /system/product/media where Android
+          # loads it ahead of the base's /system/media one.
+          mkdir -p "$WORK/bootanim"
+          python3 -I scripts/gsi/make-earthos-bootanimation.py --out "$WORK/bootanim/bootanimation.zip" --width 1080 --height 2340
+          python3 -I scripts/gsi/earthos-extras/make-bootanim-manifest.py --zip "$WORK/bootanim/bootanimation.zip" --out-dir "$WORK/bootanim"
+
+      - name: Build the EROFS system image (PE 13 base + EarthOS apps + phh-su + boot animation; lowest patch kept)
+        run: |
+          set -euo pipefail
+          # Stamp ro.system.build.date.utc to the actual BUILD TIME so the updater sees this build as
+          # newer (offset = now - the base GSI's own date). The SECURITY PATCH string is NOT touched.
+          BASE="$(debugfs -R 'cat /system/build.prop' "$WORK/pe.img" 2>/dev/null | sed -n 's/^ro\.system\.build\.date\.utc=//p' | tr -cd '0-9')" || BASE=""
+          [[ "$BASE" =~ ^[0-9]+$ ]] || { echo "::error::cannot read ro.system.build.date.utc from the base GSI"; exit 1; }
+          SYS_PLUS=$(( $(date -u +%s) - BASE ))
+          (( SYS_PLUS >= 1 )) || SYS_PLUS=1
+          # phh-su + the four EarthOS app add-manifests + the boot animation, plus the build-time
+          # date bump. No --system-date-utc-plus beyond this, and no security-patch change: the patch
+          # stays at the base's lowest value.
+          add=(--add-manifest scripts/gsi/phh-su/manifest.json \
+               --add-manifest "$WORK/apps/settings/add.json" \
+               --add-manifest "$WORK/apps/setupwizard/add.json" \
+               --add-manifest "$WORK/apps/intelligence/add.json" \
+               --add-manifest "$WORK/apps/faceunlock/add.json" \
+               --add-manifest "$WORK/bootanim/bootanim-add.json" \
+               --system-date-utc-plus "$SYS_PLUS")
+          echo "ADD=${add[*]}" >> "$GITHUB_ENV"
+          python3 -I scripts/gsi/pe-pure-base-manifest.py --profile earthos13 --image "$WORK/pe.img" \
+            --base-file "$PE_FILE" --base-sha256 "$PE_SHA256" --build-id "$BUILD_ID" --out "$WORK/base-manifest.json"
+          excl=()
+          while read -r p _; do
+            [[ -z "$p" || "$p" == \#* ]] && continue
+            excl+=(--exclude "$p")
+          done < scripts/gsi/devices/jkm-lx2/remove-pe13.txt
+          # Replace the base GSI's product boot animation with the EarthOS one (exclude + add of the
+          # same path tells make-erofs to drop the base's file and use ours).
+          excl+=(--exclude /system/product/media/bootanimation.zip)
+          echo "EXCLUDES=${excl[*]}" >> "$GITHUB_ENV"
+          sudo mkdir -p "$WORK/base" "$WORK/emnt" "$WORK/out"
+          sudo mount -o ro,loop "$WORK/pe.img" "$WORK/base"
+          sudo python3 -I scripts/gsi/make-erofs-system.py build --src "$WORK/base" --out "$WORK/out/system.img" \
+            "${excl[@]}" "${add[@]}" --partition-bytes "$PARTITION_BYTES" --min-free-mb "$MIN_FREE_MB" \
+            --base-manifest "$WORK/base-manifest.json" --manifest-out "$WORK/out/repack-manifest.json" \
+            --device jkm-lx2 --device-label "Huawei Y9 2019 (JKM-LX2)"
+          sudo chown -R "$(id -u):$(id -g)" "$WORK/out"
+
+      - name: Static image checks (identical to the base except the removals and the EarthOS additions)
+        run: |
+          set -euo pipefail
+          read -r -a excl <<< "$EXCLUDES"
+          read -r -a add <<< "$ADD"
+          test "$(stat -c %s "$WORK/out/system.img")" -le "$PARTITION_BYTES" || { echo "::error::EROFS system.img is larger than the stock partition ($PARTITION_BYTES bytes)"; exit 1; }
+          if ! sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"; then
+            echo "::error::erofsfuse cannot mount the EROFS image; the xattr comparison needs a mount"; exit 1
+          fi
+          sudo mountpoint -q "$WORK/emnt" && sudo test -f "$WORK/emnt/system/build.prop" || { echo "::error::the EROFS mount shows no system/build.prop"; exit 1; }
+          # The same compare receives the additions, so the EarthOS apps + phh-su are verified against
+          # their pins, and the security patch is asserted to still be the base's lowest value.
+          sudo python3 -I scripts/gsi/make-erofs-system.py compare --base "$WORK/base" --image-dir "$WORK/emnt" \
+            "${excl[@]}" "${add[@]}" --expect-release 13 --expect-sdk 33 --expect-security-patch "$SECURITY_PATCH" \
+            --report "$WORK/out/verification.json"
+          # EarthOS adds apps, NOT properties: no ro.experience.* keys are written into the image.
+          if sudo grep -n '^ro\.experience\.' "$WORK/emnt/system/build.prop"; then
+            echo "::error::unexpected Experience properties in the image"; exit 1
+          fi
+          sudo umount "$WORK/emnt" || true
+          rm -f "$WORK/pe.img"
+
+      - name: Build the TWRP zip (AOSP test key)
+        run: |
+          set -euo pipefail
+          sec="https://raw.githubusercontent.com/LineageOS/android_build/lineage-18.1/target/product/security"
+          mkdir -p "$WORK/keys"
+          curl -fsSL "$sec/testkey.pk8" -o "$WORK/keys/testkey.pk8"
+          curl -fsSL "$sec/testkey.x509.pem" -o "$WORK/keys/testkey.x509.pem"
+          openssl pkcs8 -inform DER -in "$WORK/keys/testkey.pk8" -out "$WORK/keys/testkey.key" -nocrypt
+          openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
+            -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
+          python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
+            --out "$WORK/zip" --name "$NAME" --title "EarthOS (Android 13 on a Pixel Experience 13 base, keeps data)" \
+            --update-binary scripts/gsi/devices/jkm-lx2/update-binary-pe13 --split-mib 128 \
+            --readme scripts/gsi/devices/jkm-lx2/README-pe13.txt \
+            --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
+            --manifest "$WORK/out/repack-manifest.json"
+
+      - name: Check the installer inside the zip
+        run: |
+          set -euo pipefail
+          shellcheck -S warning scripts/gsi/devices/jkm-lx2/update-binary-pe13 scripts/gsi/devices/jkm-lx2/check-installer-pe13.sh
+          bash scripts/gsi/devices/jkm-lx2/check-installer-pe13.sh "$WORK/zip/$NAME.zip" "$WORK/out/system.img" \
+            "$PARTITION_BYTES" | tee "$WORK/installer-check.txt"
+          python3 -m unittest discover -s tests/rom -p 'test_pe13.py' -v 2>&1 | tee -a "$WORK/installer-check.txt"
+
+      - name: Collect assets
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          cp "$WORK/zip/$NAME.zip" "$WORK/zip/$NAME.zip.sha256" "$WORK/out/repack-manifest.json" \
+            "$WORK/out/verification.json" "$WORK/installer-check.txt" assets/
+          cp "$DOC" assets/jkm-lx2-earthos.md
+          # The image's own build.prop: make-pe-manifest.py reads ro.system.build.date.utc from it so
+          # the updater recognises the installed build. Read it from the EROFS image with erofsfuse.
+          sudo mkdir -p "$WORK/emnt"
+          sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"
+          sudo cp "$WORK/emnt/system/build.prop" assets/system-build.prop
+          sudo chown "$(id -u):$(id -g)" assets/system-build.prop
+          sudo umount "$WORK/emnt" || true
+          grep -q '^ro\.system\.build\.date\.utc=[0-9]' assets/system-build.prop
+          # The security patch in the image is still the base's lowest value (no bump).
+          grep -qx "ro.build.version.security_patch=$SECURITY_PATCH" assets/system-build.prop \
+            || sudo grep -q "ro.build.version.security_patch=$SECURITY_PATCH" "$WORK/out/repack-manifest.json" \
+            || echo "::notice::security patch left at the base value $SECURITY_PATCH (lowest, unchanged)"
+          ( cd assets && sha256sum "$NAME.zip" repack-manifest.json verification.json installer-check.txt system-build.prop > SHA256SUMS )
+          ls -la assets
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jkm-lx2-earthos-${{ github.run_id }}
+          path: assets/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: ota-pixel-experience-jkm-lx2
+      cancel-in-progress: false
+    env:
+      OFFER_CHANNELS: ${{ inputs.channels }}
+    steps:
+      - name: Release tag is this build's own EarthOS tag (jkm-lx2-earthos*)
+        run: |
+          [[ "$TAG" =~ ^jkm-lx2-earthos([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-earthos or jkm-lx2-earthos.<suffix> / -<suffix> (got '$TAG')"; exit 1; }
+
+      - uses: actions/checkout@v5
+
+      - name: The manifest writer is there
+        run: |
+          test -f scripts/rom/make-pe-manifest.py || { echo "::error::scripts/rom/make-pe-manifest.py is missing"; exit 1; }
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: jkm-lx2-earthos-${{ github.run_id }}
+          path: assets
+
+      - name: Release notes and changelog
+        run: |
+          set -euo pipefail
+          python3 -I - "$DOC" <<'PY'
+          import json, sys
+          doc = open(sys.argv[1]).read()
+          m = json.load(open("assets/repack-manifest.json"))
+          v = json.load(open("assets/verification.json"))
+          start, end = "<!-- changelog -->", "<!-- /changelog -->"
+          log = doc[doc.index(start) + len(start):doc.index(end)].strip()
+          log = " ".join(line.strip() for line in log.splitlines() if line.strip())
+          assert log.startswith("EarthOS (Android 13)") and "Keeps your data - back up first." in log, log[:120]
+          assert "lowest security patch" in log.lower() and "not boot-tested" in log.lower(), log
+          assert "com.experience.settings" in log and "com.experience.faceunlock" in log, log
+          open("changelog.txt", "w").write(log + "\n")
+          notes = doc.replace(start, "").replace(end, "").rstrip() + "\n\n## This build\n\n"
+          notes += f"- Build number (for the updater only; not written into the image): `{m['build_number']}`\n"
+          notes += f"- Base: `{m['base_image']}` (SHA-256 `{m['base_image_sha256']}`), PE 13 slim GSI rebuilt as EarthOS\n"
+          notes += f"- Fingerprint (the base's, unchanged): `{m['base_fingerprint']}`; security patch `{m['security_patch']}` (lowest, unchanged)\n"
+          notes += (f"- system.img: EROFS, {m['image_bytes']:,} bytes; {m['free_bytes'] / 2**20:.1f} MiB below the "
+                    f"{m['partition_bytes']:,}-byte STOCK JKM-LX2 system partition; SHA-256 `{m['image_sha256']}`\n")
+          notes += "- Added on top of the pure base: EarthOS Settings, Setup Wizard (priv-app), Intelligence and Face Unlock; phh-su; the EarthOS Intelligence spark boot animation\n"
+          ok = sum(1 for c in v.get("checks", []) if c["ok"])
+          notes += f"- Static image checks: {ok}/{len(v.get('checks', []))} passed (verification.json), including every kept path identical to the base\n"
+          notes += "- **Not boot-tested. Not tried on a phone.**\n"
+          notes += "\n### Checksums\n\n```\n" + open("assets/SHA256SUMS").read().strip() + "\n```\n"
+          notes += "\n---\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n"
+          open("release-notes.md", "w").write(notes)
+          print(log)
+          PY
+
+      - name: Write pixel-experience-jkm-lx2.json (EarthOS as the Android-13 offer in the chosen channels)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip="assets/$NAME.zip"
+          bn="$(python3 -I -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
+          [[ "$bn" =~ ^EOS13\.[0-9]{12}$ ]] || { echo "::error::unexpected build number $bn"; exit 1; }
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$NAME.zip"
+          case "$OFFER_CHANNELS" in
+            "stable and beta") channels=stable,beta; only=() ;;
+            beta|stable) channels="$OFFER_CHANNELS"; only=("$OFFER_CHANNELS") ;;
+            *) echo "::error::unknown channels '$OFFER_CHANNELS'"; exit 1 ;;
+          esac
+          # Base: the live manifest, or (only while none is published) the repository's seed.
+          bash scripts/ci/pe-manifest-base.sh "$OTA_MANIFEST" live
+          # EarthOS becomes the Android-13 (sdk 33) offer in the chosen channels. --allow-older lets
+          # it replace an existing sdk-33 entry (e.g. a pe13 pure/su build) whose build number sorts
+          # lexically above EOS13 - intended: the owner wants EarthOS offered as the Android-13 build.
+          # Builds of other Android versions and the other channel are kept (via --base-manifest).
+          python3 -I scripts/rom/make-pe-manifest.py --file "$zip" --url "$url" --channels "$channels" \
+            --version "$MANIFEST_VERSION" --android-version 13 --sdk 33 --build-number "$bn" \
+            --changelog "$(cat changelog.txt)" --data keep --from-sdk 32,33 --not-from-experience-ui \
+            --build-prop assets/system-build.prop --allow-older \
+            --extra-flash "The zip does not restart the phone: when the recovery says Done, tap Reboot system now. If Android 13 then keeps restarting: recovery > Factory data reset (erases the phone) > Reboot system now." \
+            --base-manifest "live/$OTA_MANIFEST" --out "$OTA_MANIFEST"
+          # Only the chosen channels changed; other Android versions in them and the other channel kept.
+          python3 -I - "live/$OTA_MANIFEST" "$OTA_MANIFEST" "$bn" "$channels" <<'PY'
+          import json, sys
+          live_p, new_p, bn, chans = sys.argv[1:]
+          chans = chans.split(",")
+          new = json.load(open(new_p))
+          live = json.load(open(live_p))
+          assert {k: v for k, v in new.items() if k != "channels"} == {k: v for k, v in live.items() if k != "channels"}, "root changed"
+          for name, builds in live.get("channels", {}).items():
+              if name not in chans:
+                  assert new["channels"].get(name) == builds, f"channel {name} changed"
+              else:
+                  others = [b for b in builds if b.get("sdk") != 33]
+                  assert all(b in new["channels"][name] for b in others), f"{name}: another Android version's build was dropped"
+          for ch in chans:
+              mine = [b for b in new["channels"][ch] if b["build_number"] == bn]
+              assert len(mine) == 1, ch
+              b = mine[0]
+              assert b["boot_tested"] is False and b["data"] == "keep" and b["sdk"] == 33, b
+              assert b["version"] == "EarthOS", b["version"]
+              assert b["requires"] == {"from_sdk": [32, 33], "experience_ui": False}, b["requires"]
+              assert b["changelog"].startswith("EarthOS (Android 13)") and "Keeps your data - back up first." in b["changelog"], b["changelog"][:80]
+              # The Android-13 slot in this channel is EarthOS only (one build per Android version).
+              assert len([x for x in new["channels"][ch] if x.get("sdk") == 33]) == 1, ch
+          print(new_p, "channels", chans, "->", bn)
+          PY
+          echo "PE_BN=$bn" >> "$GITHUB_ENV"
+          echo "PE_ONLY=${only[*]}" >> "$GITHUB_ENV"
+
+      - name: Publish the pre-release (never latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="EarthOS for the owner's Huawei Y9 2019 (JKM-LX2): Android 13 on a Pixel Experience 13 base - keeps data - not boot-tested (pre-release)"
+          # publish-release.sh deletes every asset of an existing release that is not in this build:
+          # never let it remove another build's zip (manifest entries may point at it).
+          err="$(mktemp)"
+          if zips="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name | select(endswith(".zip"))' 2>"$err")"; then
+            other="$(printf '%s\n' "$zips" | grep -vxF "$NAME.zip" || true)"
+            [[ -z "$other" ]] || { echo "::error::release $TAG already holds another zip ($other); refusing to replace it"; exit 1; }
+          elif ! grep -q 'HTTP 404' "$err"; then
+            cat "$err"; echo "::error::cannot read release $TAG"; exit 1
+          fi
+          bash scripts/ci/publish-release.sh "$TAG" "$title" release-notes.md assets true false
+
+      - name: Upload pixel-experience-jkm-lx2.json to the ota release and check it end to end
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          read -r -a only <<< "$PE_ONLY"
+          bash scripts/ci/publish-ota.sh "$OTA_MANIFEST" "$PE_BN" "$TAG" "${only[@]}"
+
+      - name: Point the tag at this build's commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          cur="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)"
+          if [[ "$cur" == "$GITHUB_SHA" ]]; then
+            echo "$TAG already points at $GITHUB_SHA"
+          elif gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true > /dev/null; then
+            echo "moved $TAG from ${cur:-?} to $GITHUB_SHA"
+          else
+            echo "::warning::could not move $TAG to $GITHUB_SHA"
+          fi
+
+      - name: After a failure here
+        if: ${{ failure() }}
+        run: |
+          echo "::error::If the pre-release was already published, pixel-experience-jkm-lx2.json may still describe the previous $NAME.zip. Re-run the failed jobs of this run (same tag and channels) so the manifest matches the release again."
