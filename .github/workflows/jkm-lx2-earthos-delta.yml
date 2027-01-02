@@ -1,0 +1,685 @@
+name: JKM-LX2 EarthOS security-patch DELTA build (keeps data)
+
+# ============================================================================
+#  WHAT THIS IS
+# ----------------------------------------------------------------------------
+# Ships the FIRST security-patch DELTA for the owner's Huawei Y9 2019 (JKM-LX2)
+# EarthOS ROM: it rebuilds EarthOS on a NEWER ponces Pixel Experience arm64-ab-
+# slim 13 GSI base (same four EarthOS app APKs + the EarthOS Intelligence spark
+# boot animation + phh-su), then bsdiffs the CURRENT published EarthOS system
+# image (tag jkm-lx2-earthos, asset ExperienceUpdate-jkm-lx2-earthos.zip, build
+# EOS13.202701021014) UP TO the newer one, jar-signs the delta (the SAME AOSP
+# test key the full zip uses - NOT the old HARMSIG1 trailer, which the owner's
+# recovery rejected as "updater script corrupt"), publishes a pre-release, and
+# OFFERS the delta in pixel-experience-jkm-lx2.json with the full zip kept as the
+# fallback. Modelled on jkm-lx2-earthos.yml. boot_tested stays false - CI /
+# structure only, never run on a phone.
+#
+# ============================================================================
+#  *** HONEST-ABORT NOTICE (read before dispatching) ***
+# ----------------------------------------------------------------------------
+# A real security-patch delta needs a ponces slim-13 GSI whose security patch is
+# NEWER than the current EarthOS base's 2023-08-05. Research on 2027-01-02
+# (ponces/treble_build_pe releases, via the public GitHub API) found that NO such
+# release exists:
+#
+#   * The newest ponces release of ANY kind is v2023.09.14 / v2023.09.14-plus
+#     (published 2023-09-14). ponces stopped releasing after that.
+#   * The newest arm64-ab-slim 13 asset is
+#     PixelExperience_arm64-ab-slim-13.0-20230914-UNOFFICIAL.img.xz  (v2023.09.14)
+#     - which is ALREADY the live EarthOS base (see jkm-lx2-earthos.yml PE_URL).
+#   * v2023.09.14's own notes: "Google has not yet pushed September security
+#     patch so this release is just a minor bump of the August release", i.e. its
+#     security_patch is the August 2023 level = 2023-08-05. NOT newer.
+#
+# So there is nothing to rebase onto. The NEW_PE_* env vars below are therefore
+# EMPTY, and the `verify-newer-base` job ABORTS the whole run with that finding.
+# This is deliberate: the Sunday (2027-01-03) dispatch will fail loudly rather
+# than ship a fake patch.
+#
+# DO NOT make this pass by inventing a URL/SHA or bumping the patch string. When
+# (and only when) ponces - or another source the owner trusts - publishes a real
+# arm64-ab-slim 13 GSI whose security_patch > 2023-08-05, pin its exact
+# download URL, byte size, SHA-256 and patch into NEW_PE_* and the gate will let
+# the real delta build proceed. Never fake a patch-level bump.
+#
+# ============================================================================
+#  REALISTIC DELTA SIZE (honesty)
+# ----------------------------------------------------------------------------
+# Unlike a one-app or single-build.prop change (whose bsdiff delta is ~MB), a
+# BASE REBASE onto a newer ponces build rewrites most of /system. The bsdiff of
+# old->new system image will therefore be a FEW HUNDRED MB, not tiny - smaller
+# than the full ~1.37 GB image, but substantial. That is expected, and it suits
+# the owner's stated preference for substantial (not sub-MB) update packages. The
+# full zip is always published and offered as the fallback.
+#
+# Push only registers the workflow; the jobs run on dispatch. Every job that
+# rewrites pixel-experience-jkm-lx2.json uses the ota-pixel-experience-jkm-lx2
+# concurrency group so two publishes never overwrite each other.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/jkm-lx2-earthos-delta.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the pre-release and offer the delta (+ full fallback) in pixel-experience-jkm-lx2.json"
+        type: boolean
+        default: false
+      tag:
+        description: "Release tag (a pre-release; jkm-lx2-earthos or jkm-lx2-earthos.<suffix>/-<suffix>)"
+        default: "jkm-lx2-earthos-delta"
+      channels:
+        description: "Channels of pixel-experience-jkm-lx2.json that offer this build"
+        type: choice
+        options:
+          - "stable and beta"
+          - "beta"
+          - "stable"
+        default: "stable and beta"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jkm-lx2-earthos-delta
+  cancel-in-progress: false
+
+env:
+  # --- The CURRENT (FROM) EarthOS base, for the gate's reference only. ---
+  # The live EarthOS GSI base SHA and its security patch (see jkm-lx2-earthos.yml).
+  CUR_PE_SHA256: 61ad25bcbb451214983284ff88c1fb7289314b36c5d7881fdf2d1ec2d4a03067
+  CUR_SECURITY_PATCH: "2023-08-05"
+
+  # --- The NEWER (TO) base. Pin these ONLY from a real ponces arm64-ab-slim 13 ---
+  # --- GSI release whose security_patch > 2023-08-05. As of 2027-01-02 NO such  ---
+  # --- release exists (see the HONEST-ABORT NOTICE above), so these are EMPTY    ---
+  # --- and verify-newer-base aborts the run. Never invent these or fake a patch. ---
+  NEW_PE_URL: ""
+  NEW_PE_FILE: ""
+  NEW_PE_BYTES: ""
+  NEW_PE_SHA256: ""
+  # The NEW base's OWN (lowest) security patch, kept as-is - the real patch, never bumped.
+  NEW_PE_SECURITY_PATCH: ""
+
+  # The STOCK JKM-LX2 system partition (no repartition). The EROFS image must fit it.
+  PARTITION_BYTES: "2508193792"
+  MIN_FREE_MB: "48"
+
+  # FROM: the current published EarthOS release this delta starts from.
+  FROM_TAG: jkm-lx2-earthos
+  FROM_ZIP: ExperienceUpdate-jkm-lx2-earthos.zip
+  FROM_BUILD: EOS13.202701021014
+
+  TAG: ${{ inputs.tag || 'jkm-lx2-earthos-delta' }}
+  NAME: ExperienceUpdate-jkm-lx2-earthos
+  DOC: docs/releases/jkm-lx2-earthos.md
+  MANIFEST_VERSION: EarthOS
+  OTA_MANIFEST: pixel-experience-jkm-lx2.json
+  SYS_PART: /dev/block/bootdevice/by-name/system
+  BZIP2_URL: https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
+  BZIP2_SHA256: ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269
+  WORK: /mnt/jkm-earthos-delta
+
+jobs:
+  # ------------------------------------------------------------------------
+  # Gate: refuse to build anything unless a GENUINELY NEWER base is pinned.
+  # This is what makes the Sunday run abort honestly instead of faking a patch.
+  # ------------------------------------------------------------------------
+  verify-newer-base:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: A real base newer than 2023-08-05 must be pinned (else abort, do not fake a patch)
+        run: |
+          set -euo pipefail
+          miss=0
+          for v in NEW_PE_URL NEW_PE_FILE NEW_PE_BYTES NEW_PE_SHA256 NEW_PE_SECURITY_PATCH; do
+            if [ -z "${!v}" ]; then echo "  unset: $v"; miss=1; fi
+          done
+          if [ "$miss" = 1 ]; then
+            echo "::error::No newer ponces arm64-ab-slim 13 GSI is pinned. As researched 2027-01-02, ponces' newest slim-13 build is v2023.09.14 (already the live EarthOS base) at the August 2023 patch (2023-08-05) - nothing newer exists. There is no real security patch to ship, so this run ABORTS rather than fake a patch. Pin a genuinely newer base (URL/size/SHA-256/patch) into NEW_PE_* only when one is published."
+            exit 1
+          fi
+          # The new base's patch must be a valid date STRICTLY newer than the current base's.
+          echo "$NEW_PE_SECURITY_PATCH" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' \
+            || { echo "::error::NEW_PE_SECURITY_PATCH '$NEW_PE_SECURITY_PATCH' is not a YYYY-MM-DD date"; exit 1; }
+          # ISO dates sort lexically, so a plain string '>' is a correct date comparison.
+          if [[ ! "$NEW_PE_SECURITY_PATCH" > "$CUR_SECURITY_PATCH" ]]; then
+            echo "::error::NEW_PE_SECURITY_PATCH $NEW_PE_SECURITY_PATCH is not newer than the current base patch $CUR_SECURITY_PATCH. A delta that does not raise the security patch is not a security update - refusing. Never bump the patch string to pass this."
+            exit 1
+          fi
+          # The new base must genuinely differ from the current one (not the same image relabelled).
+          if [ "$NEW_PE_SHA256" = "$CUR_PE_SHA256" ]; then
+            echo "::error::NEW_PE_SHA256 equals the current base SHA-256 - that is the SAME base, not a newer one. Refusing to build a no-op 'patch'."
+            exit 1
+          fi
+          echo "$NEW_PE_BYTES" | grep -Eq '^[0-9]+$' || { echo "::error::NEW_PE_BYTES must be a byte count"; exit 1; }
+          echo "$NEW_PE_SHA256" | grep -Eiq '^[0-9a-f]{64}$' || { echo "::error::NEW_PE_SHA256 must be 64 hex"; exit 1; }
+          echo "Newer base pinned: $NEW_PE_FILE ($NEW_PE_BYTES bytes), patch $NEW_PE_SECURITY_PATCH > $CUR_SECURITY_PATCH. Proceeding."
+
+  # ------------------------------------------------------------------------
+  # Build and sign the four EarthOS app APKs (identical to jkm-lx2-earthos.yml).
+  # ------------------------------------------------------------------------
+  apps:
+    needs: verify-newer-base
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK packages
+        run: |
+          set -eu
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
+
+      - name: Maven Central mirror for Gradle
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/central-mirror.gradle <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          beforeSettings { s ->
+              s.pluginManagement.repositories { maven { url mirror } }
+              s.dependencyResolutionManagement.repositories { maven { url mirror } }
+          }
+          GRADLE
+
+      - name: Build the four EarthOS app APKs (release, unsigned)
+        working-directory: apps/experience-suite
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --console=plain \
+            :settings:assembleRelease :setupwizard:assembleRelease \
+            :intelligence:assembleRelease :faceunlock:assembleRelease
+
+      - name: Sign each APK with the AOSP test key
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          sec="https://raw.githubusercontent.com/LineageOS/android_build/lineage-18.1/target/product/security"
+          mkdir -p keys out-apks
+          curl -fsSL "$sec/testkey.pk8" -o keys/testkey.pk8
+          curl -fsSL "$sec/testkey.x509.pem" -o keys/testkey.x509.pem
+          declare -A SOONG=( [settings]=ExperienceSettings [setupwizard]=ExperienceSetupWizard \
+                             [intelligence]=ExperienceIntelligence [faceunlock]=ExperienceFaceUnlock )
+          for m in settings setupwizard intelligence faceunlock; do
+            in="apps/experience-suite/$m/build/outputs/apk/release/$m-release-unsigned.apk"
+            [[ -f "$in" ]] || in="apps/experience-suite/$m/build/outputs/apk/release/$m-release.apk"
+            [[ -f "$in" ]] || { echo "::error::no release APK for :$m"; exit 1; }
+            "$BT/zipalign" -p -f 4 "$in" "out-apks/aligned.apk"
+            "$BT/apksigner" sign --v4-signing-enabled false \
+              --key keys/testkey.pk8 --cert keys/testkey.x509.pem \
+              --out "out-apks/${SOONG[$m]}.apk" "out-apks/aligned.apk"
+            rm -f "out-apks/aligned.apk"
+            "$BT/apksigner" verify --print-certs "out-apks/${SOONG[$m]}.apk" | sed -n 's/.*SHA-256 digest: /cert /p' | head -1
+          done
+          rm -rf keys
+          ( cd out-apks && sha256sum ./*.apk > SHA256SUMS && cat SHA256SUMS )
+          ls -la out-apks
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: earthos-delta-apps-${{ github.run_id }}
+          path: out-apks/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+  # ------------------------------------------------------------------------
+  # Build EarthOS on the NEWER base, then bsdiff the CURRENT EarthOS system
+  # image up to it and jar-sign the delta.
+  # ------------------------------------------------------------------------
+  build:
+    needs: apps
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Release tag is this build's own EarthOS tag (jkm-lx2-earthos*)
+        run: |
+          [[ "$TAG" =~ ^jkm-lx2-earthos([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-earthos or jkm-lx2-earthos.<suffix> / -<suffix> (got '$TAG')"; exit 1; }
+          # This delta's own tag must NOT be the FROM tag, or publish-release.sh would delete the
+          # current EarthOS zip that the delta (and its fallback) is diffed from.
+          [[ "$TAG" != "$FROM_TAG" ]] || { echo "::error::this delta build must not publish onto $FROM_TAG (the current EarthOS release it deltas from)"; exit 1; }
+
+      - uses: actions/checkout@v5
+
+      - name: Tools and workspace
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq e2fsprogs erofs-utils erofsfuse liblz4-1 xz-utils libext2fs-dev comerr-dev gcc gcc-aarch64-linux-gnu bsdiff unzip shellcheck python3-pil jq > /dev/null
+          sudo mkdir -p "$WORK" && sudo chown "$(id -u):$(id -g)" "$WORK"
+          df -h /mnt
+          (( $(df --output=avail -B1G "$WORK" | tail -1) >= 20 )) || { echo "::error::less than 20 GB free in $WORK (need room for old + new image + delta)"; exit 1; }
+
+      - name: Cache the pinned NEWER base download
+        uses: actions/cache@v4
+        with:
+          path: /mnt/pe13-newbase-cache
+          key: pe13-newbase-xz-${{ env.NEW_PE_SHA256 }}
+
+      - name: Download and verify the NEWER Pixel Experience 13 base (size + SHA-256 pinned, cached)
+        run: |
+          set -euo pipefail
+          cd "$WORK"
+          [ -n "$NEW_PE_URL" ] && [ -n "$NEW_PE_SHA256" ] || { echo "::error::no newer base pinned (verify-newer-base should have caught this)"; exit 1; }
+          CACHE=/mnt/pe13-newbase-cache
+          sudo mkdir -p "$CACHE" && sudo chown "$(id -u):$(id -g)" "$CACHE"
+          if [ ! -f "$CACHE/$NEW_PE_FILE" ]; then
+            curl -fsSL --retry 5 -o "$CACHE/$NEW_PE_FILE.part" "$NEW_PE_URL"
+            mv "$CACHE/$NEW_PE_FILE.part" "$CACHE/$NEW_PE_FILE"
+          else
+            echo "newer base .img.xz restored from cache"
+          fi
+          test "$(stat -c %s "$CACHE/$NEW_PE_FILE")" = "$NEW_PE_BYTES"
+          echo "$NEW_PE_SHA256  $CACHE/$NEW_PE_FILE" | sha256sum -c -
+          xz -dc "$CACHE/$NEW_PE_FILE" > pe.img
+          echo "BUILD_ID=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_ENV"
+          ls -la
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: earthos-delta-apps-${{ github.run_id }}
+          path: "/tmp/earthos-apps"
+
+      - name: Stage the EarthOS app add-manifests, boot animation and phh-su
+        run: |
+          set -euo pipefail
+          APKS=/tmp/earthos-apps
+          for a in ExperienceSettings ExperienceSetupWizard ExperienceIntelligence ExperienceFaceUnlock; do
+            test -s "$APKS/$a.apk" || { echo "::error::missing app APK $a.apk from the apps job"; exit 1; }
+          done
+          mkdir -p "$WORK/apps/settings" "$WORK/apps/setupwizard" "$WORK/apps/intelligence" "$WORK/apps/faceunlock"
+          python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$APKS/ExperienceSettings.apk" \
+            --app-name ExperienceSettings --app-id com.experience.settings --out "$WORK/apps/settings/add.json"
+          python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$APKS/ExperienceSetupWizard.apk" \
+            --app-name ExperienceSetupWizard --app-id com.experience.setupwizard --priv-app --out "$WORK/apps/setupwizard/add.json"
+          python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$APKS/ExperienceIntelligence.apk" \
+            --app-name ExperienceIntelligence --app-id com.experience.intelligence --out "$WORK/apps/intelligence/add.json"
+          python3 -I scripts/gsi/updater-app/make-add-manifest.py --apk "$APKS/ExperienceFaceUnlock.apk" \
+            --app-name ExperienceFaceUnlock --app-id com.experience.faceunlock --out "$WORK/apps/faceunlock/add.json"
+          mkdir -p "$WORK/bootanim"
+          python3 -I scripts/gsi/make-earthos-bootanimation.py --out "$WORK/bootanim/bootanimation.zip" --width 1080 --height 2340
+          python3 -I scripts/gsi/earthos-extras/make-bootanim-manifest.py --zip "$WORK/bootanim/bootanimation.zip" --out-dir "$WORK/bootanim"
+
+      - name: Build the EROFS system image (NEWER PE 13 base + EarthOS apps + phh-su + boot anim; the NEW base's real lowest patch kept)
+        run: |
+          set -euo pipefail
+          # Stamp ro.system.build.date.utc to the BUILD TIME so the updater sees this build as newer;
+          # the SECURITY PATCH string stays at the NEW base's own (real) value - never bumped.
+          BASE="$(debugfs -R 'cat /system/build.prop' "$WORK/pe.img" 2>/dev/null | sed -n 's/^ro\.system\.build\.date\.utc=//p' | tr -cd '0-9')" || BASE=""
+          [[ "$BASE" =~ ^[0-9]+$ ]] || { echo "::error::cannot read ro.system.build.date.utc from the newer base GSI"; exit 1; }
+          SYS_PLUS=$(( $(date -u +%s) - BASE ))
+          (( SYS_PLUS >= 1 )) || SYS_PLUS=1
+          add=(--add-manifest scripts/gsi/phh-su/manifest.json \
+               --add-manifest "$WORK/apps/settings/add.json" \
+               --add-manifest "$WORK/apps/setupwizard/add.json" \
+               --add-manifest "$WORK/apps/intelligence/add.json" \
+               --add-manifest "$WORK/apps/faceunlock/add.json" \
+               --add-manifest "$WORK/bootanim/bootanim-add.json" \
+               --system-date-utc-plus "$SYS_PLUS")
+          echo "ADD=${add[*]}" >> "$GITHUB_ENV"
+          python3 -I scripts/gsi/pe-pure-base-manifest.py --profile earthos13 --image "$WORK/pe.img" \
+            --base-file "$NEW_PE_FILE" --base-sha256 "$NEW_PE_SHA256" --build-id "$BUILD_ID" --out "$WORK/base-manifest.json"
+          excl=()
+          while read -r p _; do
+            [[ -z "$p" || "$p" == \#* ]] && continue
+            excl+=(--exclude "$p")
+          done < scripts/gsi/devices/jkm-lx2/remove-pe13.txt
+          excl+=(--exclude /system/product/media/bootanimation.zip)
+          echo "EXCLUDES=${excl[*]}" >> "$GITHUB_ENV"
+          sudo mkdir -p "$WORK/base" "$WORK/emnt" "$WORK/out"
+          sudo mount -o ro,loop "$WORK/pe.img" "$WORK/base"
+          sudo python3 -I scripts/gsi/make-erofs-system.py build --src "$WORK/base" --out "$WORK/out/system.img" \
+            "${excl[@]}" "${add[@]}" --partition-bytes "$PARTITION_BYTES" --min-free-mb "$MIN_FREE_MB" \
+            --base-manifest "$WORK/base-manifest.json" --manifest-out "$WORK/out/repack-manifest.json" \
+            --device jkm-lx2 --device-label "Huawei Y9 2019 (JKM-LX2)"
+          sudo chown -R "$(id -u):$(id -g)" "$WORK/out"
+
+      - name: Static image checks (identical to the NEWER base except the removals and EarthOS additions; carries the NEW patch)
+        run: |
+          set -euo pipefail
+          read -r -a excl <<< "$EXCLUDES"
+          read -r -a add <<< "$ADD"
+          test "$(stat -c %s "$WORK/out/system.img")" -le "$PARTITION_BYTES" || { echo "::error::EROFS system.img is larger than the stock partition ($PARTITION_BYTES bytes)"; exit 1; }
+          if ! sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"; then
+            echo "::error::erofsfuse cannot mount the EROFS image; the xattr comparison needs a mount"; exit 1
+          fi
+          sudo mountpoint -q "$WORK/emnt" && sudo test -f "$WORK/emnt/system/build.prop" || { echo "::error::the EROFS mount shows no system/build.prop"; exit 1; }
+          # The compare asserts every kept path is identical to the NEWER base AND that the image
+          # carries the NEW base's real security patch (the one the gate proved is > 2023-08-05).
+          sudo python3 -I scripts/gsi/make-erofs-system.py compare --base "$WORK/base" --image-dir "$WORK/emnt" \
+            "${excl[@]}" "${add[@]}" --expect-release 13 --expect-sdk 33 --expect-security-patch "$NEW_PE_SECURITY_PATCH" \
+            --report "$WORK/out/verification.json"
+          if sudo grep -n '^ro\.experience\.' "$WORK/emnt/system/build.prop"; then
+            echo "::error::unexpected Experience properties in the image"; exit 1
+          fi
+          sudo umount "$WORK/emnt" || true
+          rm -f "$WORK/pe.img"
+
+      - name: Build the TWRP zip (AOSP test key)
+        run: |
+          set -euo pipefail
+          sec="https://raw.githubusercontent.com/LineageOS/android_build/lineage-18.1/target/product/security"
+          mkdir -p "$WORK/keys"
+          curl -fsSL "$sec/testkey.pk8" -o "$WORK/keys/testkey.pk8"
+          curl -fsSL "$sec/testkey.x509.pem" -o "$WORK/keys/testkey.x509.pem"
+          openssl pkcs8 -inform DER -in "$WORK/keys/testkey.pk8" -out "$WORK/keys/testkey.key" -nocrypt
+          openssl pkcs12 -export -in "$WORK/keys/testkey.x509.pem" -inkey "$WORK/keys/testkey.key" \
+            -name testkey -out "$WORK/keys/testkey.p12" -passout pass:android
+          python3 -I scripts/gsi/make-flashable-zip.py --image "$WORK/out/system.img" \
+            --out "$WORK/zip" --name "$NAME" --title "EarthOS (Android 13 on a NEWER Pixel Experience 13 base, keeps data)" \
+            --update-binary scripts/gsi/devices/jkm-lx2/update-binary-pe13 --split-mib 128 \
+            --readme scripts/gsi/devices/jkm-lx2/README-pe13.txt \
+            --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
+            --manifest "$WORK/out/repack-manifest.json"
+
+      - name: Check the installer inside the zip
+        run: |
+          set -euo pipefail
+          shellcheck -S warning scripts/gsi/devices/jkm-lx2/update-binary-pe13 scripts/gsi/devices/jkm-lx2/check-installer-pe13.sh
+          bash scripts/gsi/devices/jkm-lx2/check-installer-pe13.sh "$WORK/zip/$NAME.zip" "$WORK/out/system.img" \
+            "$PARTITION_BYTES" | tee "$WORK/installer-check.txt"
+          python3 -m unittest discover -s tests/rom -p 'test_pe13.py' -v 2>&1 | tee -a "$WORK/installer-check.txt"
+
+      - name: Collect assets
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          cp "$WORK/zip/$NAME.zip" "$WORK/zip/$NAME.zip.sha256" "$WORK/out/repack-manifest.json" \
+            "$WORK/out/verification.json" "$WORK/installer-check.txt" assets/
+          cp "$DOC" assets/jkm-lx2-earthos.md
+          sudo mkdir -p "$WORK/emnt"
+          sudo erofsfuse "$WORK/out/system.img" "$WORK/emnt"
+          sudo cp "$WORK/emnt/system/build.prop" assets/system-build.prop
+          sudo chown "$(id -u):$(id -g)" assets/system-build.prop
+          sudo umount "$WORK/emnt" || true
+          grep -q '^ro\.system\.build\.date\.utc=[0-9]' assets/system-build.prop
+          # The image carries the NEW base's real patch (the gate proved it is newer than 2023-08-05).
+          grep -qx "ro.build.version.security_patch=$NEW_PE_SECURITY_PATCH" assets/system-build.prop \
+            || sudo grep -q "ro.build.version.security_patch=$NEW_PE_SECURITY_PATCH" "$WORK/out/repack-manifest.json" \
+            || { echo "::error::image does not carry the expected NEW base patch $NEW_PE_SECURITY_PATCH"; exit 1; }
+          ( cd assets && sha256sum "$NAME.zip" repack-manifest.json verification.json installer-check.txt system-build.prop > SHA256SUMS )
+          ls -la assets
+
+      # --------------------------------------------------------------------
+      # The DELTA: bsdiff the CURRENT EarthOS system image up to this build's.
+      # Modelled on jkm-lx2-personal-pe13.yml's incremental step. A base rebase
+      # rewrites most of /system, so this delta is a FEW HUNDRED MB, not tiny.
+      # ADD-ONLY: any failure here only WARNS; the full zip still ships. But note
+      # that for a security-patch release the delta is the point, so a warning
+      # here means re-run once the cause is fixed.
+      # --------------------------------------------------------------------
+      - name: Incremental OTA delta FROM the current EarthOS build TO this newer one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          note() { echo "::warning::EarthOS security-patch delta: $*"; }
+          rm -f "assets/$NAME-delta.zip" assets/incremental.json
+          (
+            set -euo pipefail
+
+            # 1. Fetch the CURRENT published EarthOS full zip (the delta's FROM source).
+            PREV_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$FROM_TAG/$FROM_ZIP"
+            mkdir -p "$WORK/prev"
+            curl -fsSL --retry 3 -o "$WORK/prev/prev.zip" "$PREV_URL" \
+              || { echo "::error::cannot fetch the current EarthOS zip $FROM_TAG/$FROM_ZIP to delta from"; exit 1; }
+
+            # 2. Reassemble the current EROFS system.img from its 128-MiB pieces (system.img.NNN).
+            mkdir -p "$WORK/prev/ex"
+            unzip -o "$WORK/prev/prev.zip" 'system.img.*' -d "$WORK/prev/ex" >/dev/null
+            ls "$WORK/prev/ex"/system.img.[0-9][0-9][0-9] >/dev/null 2>&1 || { echo "current EarthOS zip has no system.img.NNN pieces"; exit 1; }
+            cat "$WORK/prev/ex"/system.img.[0-9][0-9][0-9] > "$WORK/prev/system.prev.img"
+            rm -rf "$WORK/prev/ex" "$WORK/prev/prev.zip"
+
+            if cmp -s "$WORK/prev/system.prev.img" "$WORK/out/system.img"; then
+              echo "::error::the current EarthOS system image is identical to this build - there is no change to ship as a patch"; exit 1
+            fi
+
+            # 3. Read both builds' ro.system.build.date.utc (the manifest keys the delta on FROM).
+            sudo mkdir -p "$WORK/pemnt"
+            sudo erofsfuse "$WORK/prev/system.prev.img" "$WORK/pemnt"
+            FROM_DATE="$(sudo sed -n 's/^ro\.system\.build\.date\.utc=//p' "$WORK/pemnt/system/build.prop" | tr -cd '0-9')"
+            sudo umount "$WORK/pemnt" || true
+            TO_DATE="$(sed -n 's/^ro\.system\.build\.date\.utc=//p' assets/system-build.prop | tr -cd '0-9')"
+            [[ "$FROM_DATE" =~ ^[0-9]+$ && "$TO_DATE" =~ ^[0-9]+$ ]] || { echo "could not read system build dates (from='$FROM_DATE' to='$TO_DATE')"; exit 1; }
+
+            # 4. Build a STATIC aarch64 bspatch (the phone CPU) from the vendored source, linked
+            #    against a cross-built static libbz2 (bzip2, pinned). The delta zip embeds it.
+            mkdir -p "$WORK/bsp" && ( cd "$WORK/bsp"
+              curl -fsSL --retry 5 -o bzip2.tgz "$BZIP2_URL"
+              echo "$BZIP2_SHA256  bzip2.tgz" | sha256sum -c -
+              tar xf bzip2.tgz
+              make -s -C bzip2-1.0.8 CC=aarch64-linux-gnu-gcc AR=aarch64-linux-gnu-ar RANLIB=aarch64-linux-gnu-ranlib libbz2.a
+              aarch64-linux-gnu-gcc -O2 -static -I bzip2-1.0.8 -o "$WORK/bspatch" \
+                "$GITHUB_WORKSPACE/mobile/harmony-recovery/tools/bspatch.c" bzip2-1.0.8/libbz2.a
+              aarch64-linux-gnu-strip "$WORK/bspatch" 2>/dev/null || true )
+            file "$WORK/bspatch" | grep -q 'ARM aarch64' || { echo "bspatch is not a static aarch64 binary"; exit 1; }
+
+            # 5. Build the delta FROM the current EarthOS image TO this newer one. The bsdiff CLI
+            #    makes the patch; make-incremental-ota.py proves the round-trip, embeds bin/bspatch
+            #    and JAR-signs the zip with the SAME AOSP test key as the full zip (testkey.p12) so
+            #    the recovery installs it through the proven path - NOT the HARMSIG1 trailer, which
+            #    the owner's recovery rejected as "updater script corrupt".
+            python3 -I scripts/rom/make-incremental-ota.py \
+              --from-img "$WORK/prev/system.prev.img" --to-img "$WORK/out/system.img" \
+              --bspatch-bin "$WORK/bspatch" --partition "$SYS_PART" \
+              --keystore "$WORK/keys/testkey.p12" --storepass android --alias testkey \
+              --name "ExperienceIncrementalUpdate-jkm-lx2-earthos" \
+              --out "assets/$NAME-delta.zip" > "$WORK/delta.json"
+            cat "$WORK/delta.json"
+
+            # 6. Write assets/incremental.json (integers for the two build dates + sizes).
+            FROM_SIZE="$(stat -c %s "$WORK/prev/system.prev.img")"
+            TO_SIZE="$(stat -c %s "$WORK/out/system.img")"
+            FROM_SHA="$(sha256sum "$WORK/prev/system.prev.img" | cut -d' ' -f1)"
+            TO_SHA="$(sha256sum "$WORK/out/system.img" | cut -d' ' -f1)"
+            DELTA_SIZE="$(stat -c %s "assets/$NAME-delta.zip")"
+            DELTA_SHA="$(sha256sum "assets/$NAME-delta.zip" | cut -d' ' -f1)"
+            DELTA_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$NAME-delta.zip"
+            jq -n \
+              --argjson fd "$FROM_DATE" --arg fsha "$FROM_SHA" --argjson fsz "$FROM_SIZE" \
+              --argjson td "$TO_DATE" --arg tsha "$TO_SHA" --argjson tsz "$TO_SIZE" \
+              --arg part "$SYS_PART" --arg durl "$DELTA_URL" --argjson dsz "$DELTA_SIZE" --arg dsha "$DELTA_SHA" \
+              '{from_system_build_date_utc:$fd, from_sha256:$fsha, from_size:$fsz,
+                to_system_build_date_utc:$td, to_sha256:$tsha, to_size:$tsz,
+                partition:$part, delta_url:$durl, delta_size:$dsz, delta_sha256:$dsha, boot_tested:false}' \
+              > assets/incremental.json
+            cat assets/incremental.json
+            ( cd assets && sha256sum "$NAME-delta.zip" incremental.json >> SHA256SUMS )
+            MB=$(( DELTA_SIZE / 1048576 ))
+            echo "delta OTA built: $NAME-delta.zip (${DELTA_SIZE} bytes ~= ${MB} MiB) from build date $FROM_DATE -> $TO_DATE"
+            echo "::notice::a base rebase rewrites most of /system, so this delta (~${MB} MiB) is a few hundred MB, not sub-MB - expected."
+          ) || { note "step failed (exit $?) - publishing the full zip only, no delta this run"; rm -f "assets/$NAME-delta.zip" assets/incremental.json; }
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jkm-lx2-earthos-delta-${{ github.run_id }}
+          path: assets/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+  # ------------------------------------------------------------------------
+  # Publish the pre-release and OFFER the delta (full zip kept as fallback).
+  # ------------------------------------------------------------------------
+  release:
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: ota-pixel-experience-jkm-lx2
+      cancel-in-progress: false
+    env:
+      OFFER_CHANNELS: ${{ inputs.channels }}
+    steps:
+      - name: Release tag is this build's own EarthOS tag (jkm-lx2-earthos*, not the FROM tag)
+        run: |
+          [[ "$TAG" =~ ^jkm-lx2-earthos([.-][A-Za-z0-9._-]+)?$ ]] || { echo "::error::tag must be jkm-lx2-earthos or jkm-lx2-earthos.<suffix> / -<suffix> (got '$TAG')"; exit 1; }
+          [[ "$TAG" != "$FROM_TAG" ]] || { echo "::error::this delta build must not publish onto $FROM_TAG"; exit 1; }
+
+      - uses: actions/checkout@v5
+
+      - name: The manifest writer is there
+        run: |
+          test -f scripts/rom/make-pe-manifest.py || { echo "::error::scripts/rom/make-pe-manifest.py is missing"; exit 1; }
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: jkm-lx2-earthos-delta-${{ github.run_id }}
+          path: assets
+
+      - name: A delta must actually have been produced (this is a security-patch DELTA release)
+        run: |
+          set -euo pipefail
+          test -f assets/incremental.json && test -f "assets/$NAME-delta.zip" \
+            || { echo "::error::no delta was produced (assets/incremental.json / $NAME-delta.zip missing). This workflow exists to ship a delta; refusing to publish a full-only release under the delta tag. Fix the delta step and re-run."; exit 1; }
+
+      - name: Release notes and changelog
+        run: |
+          set -euo pipefail
+          python3 -I - "$DOC" <<'PY'
+          import json, sys
+          doc = open(sys.argv[1]).read()
+          m = json.load(open("assets/repack-manifest.json"))
+          v = json.load(open("assets/verification.json"))
+          inc = json.load(open("assets/incremental.json"))
+          start, end = "<!-- changelog -->", "<!-- /changelog -->"
+          log = doc[doc.index(start) + len(start):doc.index(end)].strip()
+          log = " ".join(line.strip() for line in log.splitlines() if line.strip())
+          assert log.startswith("EarthOS (Android 13)") and "Keeps your data - back up first." in log, log[:120]
+          assert "not boot-tested" in log.lower(), log
+          open("changelog.txt", "w").write(log + "\n")
+          notes = doc.replace(start, "").replace(end, "").rstrip() + "\n\n## This build (security-patch delta)\n\n"
+          notes += f"- Build number (for the updater only; not written into the image): `{m['build_number']}`\n"
+          notes += f"- Base: `{m['base_image']}` (SHA-256 `{m['base_image_sha256']}`), a NEWER PE 13 slim GSI rebuilt as EarthOS\n"
+          notes += f"- Security patch `{m['security_patch']}` (the NEW base's real, lowest patch - never a fake bump)\n"
+          notes += (f"- system.img: EROFS, {m['image_bytes']:,} bytes; {m['free_bytes'] / 2**20:.1f} MiB below the "
+                    f"{m['partition_bytes']:,}-byte STOCK JKM-LX2 system partition; SHA-256 `{m['image_sha256']}`\n")
+          notes += (f"- Delta: bsdiff FROM the current EarthOS build (system date {inc['from_system_build_date_utc']}) "
+                    f"TO this one, {inc['delta_size']:,} bytes. A base rebase rewrites most of /system, so this is a few "
+                    f"hundred MB - smaller than the full ~1.37 GB image, not a tiny delta. The full zip is the fallback.\n")
+          notes += "- Delta JAR-signed with the AOSP test key (same as the full zip; no HARMSIG1 trailer)\n"
+          ok = sum(1 for c in v.get("checks", []) if c["ok"])
+          notes += f"- Static image checks: {ok}/{len(v.get('checks', []))} passed (verification.json), incl. every kept path identical to the newer base and the new security patch asserted\n"
+          notes += "- **Not boot-tested. Not tried on a phone.**\n"
+          notes += "\n### Checksums\n\n```\n" + open("assets/SHA256SUMS").read().strip() + "\n```\n"
+          notes += "\n---\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n"
+          open("release-notes.md", "w").write(notes)
+          print(log)
+          PY
+
+      - name: Write pixel-experience-jkm-lx2.json (EarthOS Android-13 offer; delta offered, full zip fallback)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip="assets/$NAME.zip"
+          bn="$(python3 -I -c "import json;print(json.load(open('assets/repack-manifest.json'))['build_number'])")"
+          [[ "$bn" =~ ^EOS13\.[0-9]{12}$ ]] || { echo "::error::unexpected build number $bn"; exit 1; }
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$NAME.zip"
+          case "$OFFER_CHANNELS" in
+            "stable and beta") channels=stable,beta; only=() ;;
+            beta|stable) channels="$OFFER_CHANNELS"; only=("$OFFER_CHANNELS") ;;
+            *) echo "::error::unknown channels '$OFFER_CHANNELS'"; exit 1 ;;
+          esac
+          bash scripts/ci/pe-manifest-base.sh "$OTA_MANIFEST" live
+          # The full zip is the Android-13 (sdk 33) entry (the fallback); --incremental-json links the
+          # delta so the updater offers the small(er) delta to phones on the current EarthOS build and
+          # falls back to this full zip otherwise. --allow-older replaces the current EOS13 entry.
+          python3 -I scripts/rom/make-pe-manifest.py --file "$zip" --url "$url" --channels "$channels" \
+            --version "$MANIFEST_VERSION" --android-version 13 --sdk 33 --build-number "$bn" \
+            --changelog "$(cat changelog.txt)" --data keep --from-sdk 32,33 --not-from-experience-ui \
+            --build-prop assets/system-build.prop --allow-older --incremental-json assets/incremental.json \
+            --extra-flash "The zip does not restart the phone: when the recovery says Done, tap Reboot system now. If Android 13 then keeps restarting: recovery > Factory data reset (erases the phone) > Reboot system now." \
+            --base-manifest "live/$OTA_MANIFEST" --out "$OTA_MANIFEST"
+          # Verify: root unchanged, other channels/versions kept, and THIS entry offers the delta.
+          python3 -I - "live/$OTA_MANIFEST" "$OTA_MANIFEST" "$bn" "$channels" <<'PY'
+          import json, sys
+          live_p, new_p, bn, chans = sys.argv[1:]
+          chans = chans.split(",")
+          new = json.load(open(new_p))
+          live = json.load(open(live_p))
+          assert {k: v for k, v in new.items() if k != "channels"} == {k: v for k, v in live.items() if k != "channels"}, "root changed"
+          for name, builds in live.get("channels", {}).items():
+              if name not in chans:
+                  assert new["channels"].get(name) == builds, f"channel {name} changed"
+              else:
+                  others = [b for b in builds if b.get("sdk") != 33]
+                  assert all(b in new["channels"][name] for b in others), f"{name}: another Android version's build was dropped"
+          for ch in chans:
+              mine = [b for b in new["channels"][ch] if b["build_number"] == bn]
+              assert len(mine) == 1, ch
+              b = mine[0]
+              assert b["boot_tested"] is False and b["data"] == "keep" and b["sdk"] == 33, b
+              assert b["version"] == "EarthOS", b["version"]
+              assert b["requires"] == {"from_sdk": [32, 33], "experience_ui": False}, b["requires"]
+              # The full zip stays as the entry url (fallback) AND the delta is offered.
+              assert b["url"].endswith(".zip") and not b["url"].endswith("-delta.zip"), b["url"]
+              assert isinstance(b.get("incremental"), dict), "delta not offered on this entry"
+              assert b["incremental"]["url"].endswith("-delta.zip"), b["incremental"]["url"]
+              assert len([x for x in new["channels"][ch] if x.get("sdk") == 33]) == 1, ch
+          print(new_p, "channels", chans, "->", bn, "(delta offered, full fallback)")
+          PY
+          echo "PE_BN=$bn" >> "$GITHUB_ENV"
+          echo "PE_ONLY=${only[*]}" >> "$GITHUB_ENV"
+
+      - name: Publish the pre-release (never latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="EarthOS security-patch DELTA for the owner's Huawei Y9 2019 (JKM-LX2): Android 13 on a newer Pixel Experience 13 base - keeps data - not boot-tested (pre-release)"
+          # publish-release.sh deletes assets of the release not in this build: the full zip AND this
+          # build's own delta are both ours, so allow both and refuse any other zip.
+          err="$(mktemp)"
+          if zips="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name | select(endswith(".zip"))' 2>"$err")"; then
+            other="$(printf '%s\n' "$zips" | grep -vxF "$NAME.zip" | grep -vxF "$NAME-delta.zip" || true)"
+            [[ -z "$other" ]] || { echo "::error::release $TAG already holds another zip ($other); refusing to replace it"; exit 1; }
+          elif ! grep -q 'HTTP 404' "$err"; then
+            cat "$err"; echo "::error::cannot read release $TAG"; exit 1
+          fi
+          bash scripts/ci/publish-release.sh "$TAG" "$title" release-notes.md assets true false
+
+      - name: Upload pixel-experience-jkm-lx2.json to the ota release and check it end to end
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          read -r -a only <<< "$PE_ONLY"
+          bash scripts/ci/publish-ota.sh "$OTA_MANIFEST" "$PE_BN" "$TAG" "${only[@]}"
+
+      - name: Point the tag at this build's commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          cur="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)"
+          if [[ "$cur" == "$GITHUB_SHA" ]]; then
+            echo "$TAG already points at $GITHUB_SHA"
+          elif gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true > /dev/null; then
+            echo "moved $TAG from ${cur:-?} to $GITHUB_SHA"
+          else
+            echo "::warning::could not move $TAG to $GITHUB_SHA"
+          fi
+
+      - name: After a failure here
+        if: ${{ failure() }}
+        run: |
+          echo "::error::If the pre-release was already published, pixel-experience-jkm-lx2.json may still describe the previous build. Re-run the failed jobs of this run (same tag and channels) so the manifest matches the release again."
