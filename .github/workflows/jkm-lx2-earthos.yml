@@ -184,7 +184,10 @@ jobs:
           set -euo pipefail
           cd "$WORK"
           CACHE=/mnt/pe13-base-cache
-          mkdir -p "$CACHE"
+          # /mnt is root-owned; on a cache MISS actions/cache does not pre-create this dir, so a
+          # plain mkdir fails with "Permission denied". Create it with sudo and take ownership
+          # (idempotent: on a cache HIT the dir already exists and chown just re-asserts it).
+          sudo mkdir -p "$CACHE" && sudo chown "$(id -u):$(id -g)" "$CACHE"
           if [ ! -f "$CACHE/$PE_FILE" ]; then
             curl -fsSL --retry 5 -o "$CACHE/$PE_FILE.part" "$PE_URL"
             mv "$CACHE/$PE_FILE.part" "$CACHE/$PE_FILE"
