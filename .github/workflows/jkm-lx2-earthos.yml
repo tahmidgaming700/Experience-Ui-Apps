@@ -91,7 +91,9 @@ jobs:
 
       - name: Android SDK packages
         run: |
-          set -euo pipefail
+          set -eu
+          # No pipefail here: `yes | sdkmanager` makes `yes` exit with SIGPIPE, which pipefail
+          # would treat as a failure (the updater release workflow does the same without pipefail).
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
           echo "sdk.dir=$ANDROID_HOME" > apps/experience-suite/local.properties
