@@ -76,6 +76,7 @@ val Page.icon: ImageVector
         Page.LOCATION -> Icons.Outlined.LocationOn
         Page.SYSTEM -> Icons.Outlined.SettingsSuggest
         Page.UPDATES -> Icons.Outlined.SystemUpdate
+        Page.EARTHOS_UPDATE -> Icons.Outlined.SystemUpdate
         Page.ABOUT -> Icons.Outlined.Info
     }
 
@@ -98,6 +99,7 @@ val Page.color: Color
         Page.LOCATION -> BadgeColors.red
         Page.SYSTEM -> BadgeColors.slate
         Page.UPDATES -> BadgeColors.purple
+        Page.EARTHOS_UPDATE -> BadgeColors.blue
         Page.ABOUT -> BadgeColors.slate
     }
 
