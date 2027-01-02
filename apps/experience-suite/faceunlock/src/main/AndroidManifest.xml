@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Convenience-grade look-to-unlock. Matching is ON-DEVICE only: there is deliberately NO
+         INTERNET permission, so face data can never leave the phone. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- The brief unlock scan runs in a short-lived foreground service with a notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Re-arm the screen-on watcher after a reboot. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
+
+    <application
+        android:name=".FaceUnlockApplication"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.EarthOS">
+
+        <!-- Home: status, honest security framing, enrol/delete and the toggles. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Enrolment: front-camera preview that captures a few frames and derives the template. -->
+        <activity
+            android:name=".EnrollActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
+        <!-- Shown OVER the keyguard on a confident match; asks the system to dismiss it. It cannot
+             bypass PIN/pattern: the system still enforces the credential. Transparent, no history. -->
+        <activity
+            android:name=".unlock.DismissKeyguardActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.EarthOS.Transparent" />
+
+        <!-- The brief front-camera scan after the screen turns on. -->
+        <service
+            android:name=".service.ScreenUnlockService"
+            android:exported="false"
+            android:foregroundServiceType="camera" />
+
+        <!-- Re-arms the screen-on watcher at boot (ACTION_SCREEN_ON cannot be manifest-registered,
+             so the service registers it at runtime). -->
+        <receiver
+            android:name=".service.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Optional Device-Admin: lets the service be a trusted lock-screen component. It requests
+             NO policy that could weaken security (no wipe, no password reset); it only marks the app
+             as an active admin so the OS treats its screen-on unlock scan as a first-class action. -->
+        <receiver
+            android:name=".service.UnlockAdminReceiver"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EarthOS Face Unlock</string>
+    <string name="channel_unlock">Face unlock scan</string>
+    <string name="device_admin_label">EarthOS Face Unlock</string>
+    <string name="device_admin_description">Lets EarthOS Face Unlock run its brief look-to-unlock camera scan at the lock screen. It cannot reset your PIN/pattern, lock, or wipe the phone.</string>
+</resources>

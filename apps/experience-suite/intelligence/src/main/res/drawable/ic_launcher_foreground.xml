@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- EarthOS Intelligence mark: an original four-point "spark" (a concave-sided star) with a small
+     companion spark, on the EarthOS blue. Inside the 66dp safe zone. Not any vendor's logo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- main spark: a four-point star whose sides curve inward toward the centre -->
+    <path android:pathData="M54,28 C56,44 64,52 80,54 C64,56 56,64 54,80 C52,64 44,56 28,54 C44,52 52,44 54,28 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="54" android:centerY="54" android:gradientRadius="30">
+                <item android:offset="0" android:color="#FF7FA6FF" />
+                <item android:offset="0.55" android:color="#FF2E6BFF" />
+                <item android:offset="1" android:color="#FF143A9E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- companion spark, upper-right -->
+    <path android:fillColor="#FF8FB3FF"
+        android:pathData="M74,34 C75,40 77,42 83,43 C77,44 75,46 74,52 C73,46 71,44 65,43 C71,42 73,40 74,34 Z" />
+</vector>

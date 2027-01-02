@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Intentionally EMPTY policy set. EarthOS Face Unlock requests no device-admin power that could
+     weaken security: no force-lock, no wipe-data, no reset-password, no password-quality policy.
+     Being an active admin only lets the OS treat the app as a legitimate lock-screen component for
+     its brief unlock scan. The PIN/pattern remains the real credential. -->
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-policies />
+</device-admin>

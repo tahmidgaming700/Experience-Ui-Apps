@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon for the unlock-scan notification (white, 24dp). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M9,4H6A2,2 0 0,0 4,6V9H6V6H9V4M15,4V6H18V9H20V6A2,2 0 0,0 18,4H15M6,15H4V18A2,2 0 0,0 6,20H9V18H6V15M18,15V18H15V20H18A2,2 0 0,0 20,18V15H18M9,9A1,1 0 0,0 8,10A1,1 0 0,0 9,11A1,1 0 0,0 10,10A1,1 0 0,0 9,9M15,9A1,1 0 0,0 14,10A1,1 0 0,0 15,11A1,1 0 0,0 16,10A1,1 0 0,0 15,9M9,14C9.5,15.5 10.7,16.5 12,16.5C13.3,16.5 14.5,15.5 15,14H9Z" />
+</vector>
