@@ -1,0 +1,78 @@
+# EarthOS 1.1 Google-app debloat for the ponces Pixel Experience 13 slim GSI (v2023.09.14).
+# Read ONLY by .github/workflows/jkm-lx2-earthos.yml, which FILTERS this list against the mounted
+# base before passing --exclude to make-erofs-system.py: unlike remove-pe13.txt, a path listed
+# here that the base does not have is SKIPPED (logged and reported in google-apps.txt), not an
+# error — the slim base cannot be enumerated locally, so likely GApps locations are listed
+# generously and the per-build google-apps.txt (every app dir remaining in the image) is how the
+# list is tightened on the next pass. One path per line; "#" starts a comment.
+#
+# Owner's rule: keep only the Play Store and YouTube, plus what they need to function.
+# HARD KEEPS (never list here):
+#   * Play Store (product/priv-app/Phonesky), Play services (PrebuiltGmsCore), Google Services
+#     Framework (GoogleServicesFramework) — the Play Store dies without them.
+#   * WebView / Chrome (the sole webview provider is system-critical; Chrome may be the Trichrome
+#     provider and is also the only browser).
+#   * YouTube — NOT in the slim base (ponces' slim.patch ships no YouTube); it is NOT embedded
+#     either (no redistributing proprietary APKs in this public repo): install it from the Play
+#     Store. If a future base ships it, it stays (it is not listed below).
+#   * Sole providers (a phone without them is bricked in practice): Gboard (the only keyboard),
+#     GoogleDialer (the only dialer), PrebuiltBugle/Messages (the only SMS app), Contacts, the
+#     camera (Aperture), the only clock, the only calculator, TalkBack (accessibility),
+#     GoogleExtShared/GoogleExtServices (role holders), ConfigUpdater, permission/package
+#     infrastructure.
+#
+# REMOVED (where present). First-boot note: with the Google setup wizard gone, provisioning is the
+# EarthOS Setup Wizard's job (test-signed priv-app) — honesty/risk note in the release doc.
+
+# Google setup / restore / migration (the EarthOS Setup Wizard replaces them)
+/system/product/priv-app/SetupWizardPrebuilt
+/system/product/priv-app/PixelSetupWizard
+/system/system_ext/priv-app/SetupWizardPrebuilt
+/system/product/priv-app/GoogleRestore
+/system/product/priv-app/GoogleRestorePrebuilt
+/system/product/priv-app/AndroidMigratePrebuilt
+/system/product/priv-app/GooglePartnerSetup
+/system/product/priv-app/PartnerSetupPrebuilt
+/system/product/priv-app/GoogleOneTimeInitializer
+/system/product/priv-app/GoogleFeedback
+
+# Google apps (not present in the slim base = skipped automatically; listed in case)
+/system/product/priv-app/Velvet
+/system/product/app/Velvet
+/system/product/app/PrebuiltGmail
+/system/product/app/Gmail2
+/system/product/app/Maps
+/system/product/app/MapsPrebuilt
+/system/product/app/Drive
+/system/product/app/PrebuiltDrive
+/system/product/app/Duo
+/system/product/app/PrebuiltDuo
+/system/product/app/GoogleMeet
+/system/product/app/Photos
+/system/product/app/PrebuiltGooglePhotos
+
+# Google Calendar (removable per the owner: not boot-critical; re-installable from the Play Store)
+/system/product/app/CalendarGooglePrebuilt
+/system/product/app/GoogleCalendarSyncAdapter
+
+# Files by Google (DocumentsUI, always in /system, stays the file manager)
+/system/product/app/FilesPrebuilt
+/system/product/app/FilesGoogle
+
+# Digital Wellbeing / Personal Safety / Device Health (optional Google services)
+/system/product/priv-app/WellbeingPrebuilt
+/system/product/priv-app/SafetyHubPrebuilt
+/system/product/priv-app/TurboPrebuilt
+
+# Android System Intelligence + Private Compute Services (Live Caption / smart text selection go
+# with them; the Play Store and YouTube do not need them)
+/system/product/priv-app/DevicePersonalizationServices
+/system/product/priv-app/DevicePersonalizationPrebuiltPixel2021
+/system/product/priv-app/DevicePersonalizationPrebuiltPixel2022
+/system/product/app/PrivateComputeServicesGooglePrebuilt
+/system/product/app/PrebuiltPcs
+
+# Location history / misc Google telemetry
+/system/product/app/GoogleLocationHistoryPrebuilt
+/system/product/app/MarkupGoogle
+/system/product/app/SoundPickerPrebuilt

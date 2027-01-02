@@ -117,6 +117,38 @@
   — custom splash, color scheme, restyled UI, OrangeFox-style presentation on the TWRP base,
   keeping ORS + the Harmony signed lockdown. No third-party trademarked assets.
 
+## EarthOS 1.1 — manufacturer-level branding + debloat (2027-01-02, working tree)
+- **Owner-reported: the previous EarthOS zip BOOTED on the Y9** (owner statement; every new build
+  still ships `boot_tested=false` — nothing is claimed per-build).
+- `jkm-lx2-earthos.yml` now builds **EarthOS 1.1**: Harmony identity props in /system/build.prop
+  via `scripts/rom/earthos-branding/make-branding-props.py` → `make-erofs-system.py
+  --system-prop-add` (build AND compare; props ride a FILE, not the whitespace-split ADD env,
+  because the display id has spaces): manufacturer/brand `Harmony`, model `EarthOS One`, name
+  `earthos`, device `genesis`, `ro.build.display.id=EarthOS 1.1 (EOS13.<stamp>)`,
+  `ro.build.flavor=earthos-user`, `ro.experience.os=EarthOS`, `ro.experience.version=1.1`.
+  Security patch / sdk / release / fingerprints untouched (script refuses them). make-erofs
+  compare's "no ro.experience.*" check now allows EXACTLY the declared --system-prop-add keys.
+- **Static RROs** (sources `scripts/rom/earthos-branding/overlays/`, built by `build-overlays.sh`
+  in the apps job, testkey-signed, laid flat into /system/product/overlay via
+  `make-branding-manifest.py`): `treble-overlay-earthos-framework.apk` (EarthOS palette over the
+  A13 monet-fallback `system_accent1/2/3_*` + device-default accents — orange #FF6A00 / indigo /
+  teal — plus the spark `default_wallpaper` drawable INSIDE the APK) and
+  `treble-overlay-earthos-settingsprovider.apk` (`def_device_name=EarthOS One`). Wallpaper
+  variants (`make-earthos-wallpaper.py`) → /system/product/media/earthos-wallpapers/.
+- **Google debloat**: `scripts/gsi/devices/jkm-lx2/remove-google-earthos.txt`, FILTERED against
+  the mounted base (missing paths tolerated); keeps Play Store/GMS/GSF/WebView/Chrome and all
+  sole providers; YouTube not in the slim base and NOT embedded (Play Store). Per-build
+  `google-apps.txt` release asset lists removed/remaining for tightening.
+- **Boot animation v2** (`make-earthos-bootanimation.py`, shared with the pe-su builds): three
+  acts — blades fly in (cool palette, 14f), merge under a pinkish magenta→pink→violet bloom
+  (14f), loop holds the four-point spark in pink (28f), outro fade (14f); same desc/STORED format
+  that booted. Original artwork, no third-party logo.
+- A malformed static framework RRO **can bootloop**; flash-back path documented in
+  `docs/releases/jkm-lx2-earthos.md` (system-only zip: flash the previous full zip back).
+- NOTE for the delta workflow (`jkm-lx2-earthos-delta.yml`, other agent): it still greps
+  "no ro.experience.*" against the image — must learn the two EarthOS 1.1 keys before it
+  rebuilds/diffs a 1.1 image.
+
 ## EarthOS Update folded into Settings (shared `:updater-core`)
 - New **library** module `apps/experience-suite/updater-core` (namespace `com.experience.updater.core`)
   holds the reusable OTA core: `logic/` (Manifests/Model/Selection/RecoveryPaths/BetaEnroll/

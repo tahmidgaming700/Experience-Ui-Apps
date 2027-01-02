@@ -362,7 +362,13 @@ jobs:
           sudo python3 -I scripts/gsi/make-erofs-system.py compare --base "$WORK/base" --image-dir "$WORK/emnt" \
             "${excl[@]}" "${add[@]}" --expect-release 13 --expect-sdk 33 --expect-security-patch "$NEW_PE_SECURITY_PATCH" \
             --report "$WORK/out/verification.json"
-          if sudo grep -n '^ro\.experience\.' "$WORK/emnt/system/build.prop"; then
+          # EarthOS 1.1+ images legitimately carry exactly two declared keys
+          # (ro.experience.os, ro.experience.version) via --system-prop-add; any OTHER
+          # ro.experience.* line is a leak. NOTE: when this workflow is activated with a real
+          # newer base, sync its build steps with jkm-lx2-earthos.yml's branding pass
+          # (make-branding-props.py, overlays, debloat) so the delta target matches the live OS.
+          if sudo grep '^ro\.experience\.' "$WORK/emnt/system/build.prop" \
+               | grep -vE '^ro\.experience\.(os|version)='; then
             echo "::error::unexpected Experience properties in the image"; exit 1
           fi
           sudo umount "$WORK/emnt" || true

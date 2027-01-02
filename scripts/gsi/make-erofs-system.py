@@ -878,8 +878,15 @@ def cmd_compare(a):
     if a.expect_security_patch:
         check("security patch level is the base's", props.get("ro.build.version.security_patch") == a.expect_security_patch,
               props.get("ro.build.version.security_patch", ""))
-    exp = sorted(k for k in props if k.startswith("ro.experience."))
-    check("no ro.experience.* properties", not exp, ", ".join(exp[:5]))
+    # ro.experience.* keys are forbidden UNLESS this compare was explicitly given them as
+    # --system-prop-add (the EarthOS branding build): each given key is separately verified
+    # byte-level above (the expected build.prop hash and the per-key checks), so this narrows the
+    # forbidden set to exactly the declared keys — it never silently loosens the check.
+    expected_exp = sorted(k for k, _ in prop_adds if k.startswith("ro.experience."))
+    exp = sorted(k for k in props if k.startswith("ro.experience.") and k not in expected_exp)
+    check("no ro.experience.* properties"
+          + (f" beyond the --system-prop-add keys ({', '.join(expected_exp)})" if expected_exp else ""),
+          not exp, ", ".join(exp[:5]))
     su = [p for p in ("system/bin/su", "system/xbin/su", "system/bin/phh-su", "system/etc/init/su.rc")
           if p in img and p not in expected_adds]
     check("no su" + (" other than the additions" if adds else ""), not su, ", ".join(su))

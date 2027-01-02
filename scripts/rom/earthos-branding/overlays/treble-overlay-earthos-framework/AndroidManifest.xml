@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2027 The EarthOS (Experience UI) Project. Apache License, Version 2.0.
+
+  EarthOS framework branding: a STATIC runtime resource overlay (RRO) on the framework
+  (targetPackage "android"), preinstalled at /system/product/overlay/ in the EarthOS EROFS image,
+  enabled from first boot and not user-switchable (android:isStatic="true").
+
+  Why this is allowed to overlay these resources: Android 13 framework-res declares no
+  <overlayable> block for the monet-fallback palette (system_accent1/2/3_*), the device-default
+  accents or default_wallpaper, and idmap2's policy for a target without <overlayable> admits
+  PRE-INSTALLED overlays (which /product/overlay is) for any resource. This is exactly the
+  mechanism phh's treble-overlay-*.apk GSI overlays use on the same base. android:priority is set
+  above the base GSI's own treble overlays so the EarthOS values win among the static overlays.
+
+  SystemUI's ThemeOverlayController (monet) still regenerates the system_accent*/system_neutral*
+  palettes from the wallpaper at boot and on wallpaper change; these values are the framework's
+  FALLBACK palette (and the pre-monet device-default accents), and the overlay also ships the
+  EarthOS spark default_wallpaper, so the wallpaper monet extracts from is the EarthOS one.
+
+  boot_tested=false: a malformed static RRO on the framework can bootloop; structure-only checks.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.experience.overlay.framework"
+    android:versionCode="1"
+    android:versionName="1.1">
+    <overlay android:targetPackage="android" android:isStatic="true" android:priority="1001" />
+    <application android:hasCode="false" />
+</manifest>

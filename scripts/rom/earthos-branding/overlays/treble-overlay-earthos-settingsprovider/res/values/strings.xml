@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2027 The EarthOS (Experience UI) Project. Apache License, Version 2.0.
+  def_device_name is the string SettingsProvider's DatabaseHelper/SettingsProvider reads (with
+  Build.MANUFACTURER/Build.MODEL as format arguments) to seed the default device name. A plain
+  string with no format specifiers is returned unchanged, so the device name is exactly this. -->
+<resources>
+    <string name="def_device_name" translatable="false">EarthOS One</string>
+</resources>

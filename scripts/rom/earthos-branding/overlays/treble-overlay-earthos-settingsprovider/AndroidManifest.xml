@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2027 The EarthOS (Experience UI) Project. Apache License, Version 2.0.
+
+  EarthOS SettingsProvider branding: a STATIC runtime resource overlay on
+  com.android.providers.settings, preinstalled at /system/product/overlay/. It overlays only
+  def_device_name, the default value SettingsProvider seeds Settings.Global.DEVICE_NAME with on
+  first boot, so the phone introduces itself as "EarthOS One" (Bluetooth name, Settings > About).
+  SettingsProvider on Android 13 declares no <overlayable>, so a pre-installed overlay may change
+  its resources (same idmap2 policy as the framework overlay). boot_tested=false.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.experience.overlay.settingsprovider"
+    android:versionCode="1"
+    android:versionName="1.1">
+    <overlay android:targetPackage="com.android.providers.settings" android:isStatic="true"
+        android:priority="1001" />
+    <application android:hasCode="false" />
+</manifest>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2027 The EarthOS (Experience UI) Project. Apache License, Version 2.0.
+
+  The EarthOS palette over the Android 13 framework's monet-fallback tonal palettes and
+  device-default accents (all present in framework-res on Android 13; none behind <overlayable>):
+
+    system_accent1_*  spark orange  #FF6A00 (the EarthOS primary accent family)
+    system_accent2_*  indigo        #7E56E8 (the boot-animation indigo stop)
+    system_accent3_*  teal          #2ACBBE (the boot-animation teal stop)
+    accent_device_default_light/dark, accent_primary/secondary/tertiary_device_default
+
+  Shade -> Material tone mapping is Android's own (0=100 ... 500=49 ... 1000=0); the ramps are an
+  HLS-lightness approximation of the CAM16 tones, generated from the three base colours.
+  system_neutral1_*/system_neutral2_* are deliberately NOT overlaid: neutrals carry surfaces and
+  text, and a bad neutral ramp costs readability everywhere.
+-->
+<resources>
+    <!-- primary accent family: EarthOS spark orange #FF6A00 -->
+    <color name="system_accent1_0">#FFFFFF</color>
+    <color name="system_accent1_10">#FDFCFC</color>
+    <color name="system_accent1_50">#F8F1EC</color>
+    <color name="system_accent1_100">#F8E2D3</color>
+    <color name="system_accent1_200">#FDC49B</color>
+    <color name="system_accent1_300">#FFA666</color>
+    <color name="system_accent1_400">#FF8833</color>
+    <color name="system_accent1_500">#FA6800</color>
+    <color name="system_accent1_600">#CC5500</color>
+    <color name="system_accent1_700">#994000</color>
+    <color name="system_accent1_800">#642B02</color>
+    <color name="system_accent1_900">#2C1607</color>
+    <color name="system_accent1_1000">#000000</color>
+    <!-- secondary accent family: EarthOS indigo #7E56E8 -->
+    <color name="system_accent2_0">#FFFFFF</color>
+    <color name="system_accent2_10">#FCFCFD</color>
+    <color name="system_accent2_50">#F0EEF7</color>
+    <color name="system_accent2_100">#DFD7F4</color>
+    <color name="system_accent2_200">#BBA7F1</color>
+    <color name="system_accent2_300">#9879EC</color>
+    <color name="system_accent2_400">#764BE7</color>
+    <color name="system_accent2_500">#521EDC</color>
+    <color name="system_accent2_600">#4318B4</color>
+    <color name="system_accent2_700">#321386</color>
+    <color name="system_accent2_800">#220E58</color>
+    <color name="system_accent2_900">#130B28</color>
+    <color name="system_accent2_1000">#000000</color>
+    <!-- tertiary accent family: EarthOS teal #2ACBBE -->
+    <color name="system_accent3_0">#FFFFFF</color>
+    <color name="system_accent3_10">#FCFDFD</color>
+    <color name="system_accent3_50">#EEF6F6</color>
+    <color name="system_accent3_100">#D9F2F0</color>
+    <color name="system_accent3_200">#ACECE7</color>
+    <color name="system_accent3_300">#80E5DC</color>
+    <color name="system_accent3_400">#56DCD1</color>
+    <color name="system_accent3_500">#2BCFC2</color>
+    <color name="system_accent3_600">#23A99E</color>
+    <color name="system_accent3_700">#1A7F76</color>
+    <color name="system_accent3_800">#13534E</color>
+    <color name="system_accent3_900">#0D2624</color>
+    <color name="system_accent3_1000">#000000</color>
+    <!-- device-default accents (the pre-monet accent; framework-res maps these to the tonal
+         palette on Android 13: light = accent1 tone 40, dark = accent1 tone 90) -->
+    <color name="accent_device_default_light">#CC5500</color>
+    <color name="accent_device_default_dark">#F8E2D3</color>
+    <color name="accent_primary_device_default">#F8E2D3</color>
+    <color name="accent_secondary_device_default">#DFD7F4</color>
+    <color name="accent_tertiary_device_default">#D9F2F0</color>
+</resources>
