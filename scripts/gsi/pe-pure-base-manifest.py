@@ -51,6 +51,15 @@ PROFILES = {
     "pe13-pure": {"release": "13", "sdk": "33", "version": "13", "build_number": "PE13.{id}",
                   "label": "ponces' Pixel Experience 13 slim GSI (treble_build_pe v2023.09.14, arm64 A/B, "
                            "2023-09-14), unmodified", "what": "Android 13 (SDK 33)"},
+    # EarthOS: the same PixelExperience 13 slim GSI base at its LOWEST security patch (unchanged),
+    # with the EarthOS app suite (settings+folded updater, setup wizard, intelligence, face unlock),
+    # phh su and the EarthOS Intelligence spark boot animation added. Separate build-number prefix
+    # (EOS13) so it is a distinct manifest entry offered alongside the pure/pe13-su builds.
+    "earthos13": {"release": "13", "sdk": "33", "version": "EarthOS", "build_number": "EOS13.{id}",
+                  "label": "ponces' Pixel Experience 13 slim GSI (treble_build_pe v2023.09.14, arm64 A/B, "
+                           "2023-09-14) rebuilt as EarthOS (app suite + phh su + spark boot animation "
+                           "added; security patch unchanged, lowest)", "what": "Android 13 (SDK 33)",
+                  "edition": "EarthOS"},
     "pixelos14-pure": {"release": "14", "sdk": "34", "version": "14", "build_number": "PX14.{id}",
                        "label": "MisterZtr's PixelOS 14 slim GSI (PixelOS_gsi v2024.08.24, treble_arm64_bN_slim, "
                                 "2024-08-24), unmodified", "what": "Android 14 (SDK 34)",
